@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from sqlalchemy import select
+from sqlalchemy import func, select
 from typer.testing import CliRunner
 
+from marketing_agent import audit
 from marketing_agent.agents.analyst import Analyst
 from marketing_agent.agents.scout import Scout, url_key
 from marketing_agent.cli import app as cli
-from marketing_agent.db import Base, CandidateRow, Database
+from marketing_agent.db import AuditRow, Base, CandidateRow, Database
 from marketing_agent.models import SignalPoint
 from marketing_agent.registry import available
 from marketing_agent.signals import upsert_points
@@ -24,6 +26,27 @@ def test_migrations_match_models(tmp_path: Path):
     with db.engine.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
     assert diff == []
+    db.dispose()
+
+
+def test_concurrent_audit_writers_keep_one_chain(tmp_path: Path):
+    # Scheduler jobs, web requests and cron-run commands append from separate sessions at the same time.
+    db = Database(f"sqlite:///{tmp_path / 'a.db'}")
+    db.create_all()
+
+    def append(worker: int) -> None:
+        for i in range(40):
+            with db.session() as session:
+                audit.record(session, f"worker-{worker}", "test.event", None, i=i)
+
+    threads = [threading.Thread(target=append, args=(n,)) for n in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    with db.session() as session:
+        assert session.scalar(select(func.count()).select_from(AuditRow)) == 160
+        assert audit.verify_chain(session) == (True, None)
     db.dispose()
 
 

@@ -2,6 +2,10 @@
 
 Each event stores the SHA-256 of the previous event's hash plus its own canonical payload, so editing or
 deleting a row in the middle of the log is detectable with :func:`verify_chain`.
+
+Appends are serialized: :func:`record` locks the chain until its transaction ends, so two writers (the
+scheduler's jobs, web requests, a cron-run CLI) never both extend the same event, which would look like
+tampering.
 """
 
 from __future__ import annotations
@@ -11,12 +15,30 @@ import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from marketing_agent.db import AuditRow, utcnow
+from marketing_agent.errors import ConfigError
 
 GENESIS = "0" * 64
+# Key for PostgreSQL's transaction-scoped advisory lock on the chain (any fixed 64-bit number works).
+CHAIN_LOCK_KEY = int.from_bytes(
+    hashlib.sha256(b"marketing-agent/audit-chain").digest()[:8], "big", signed=True
+)
+
+
+def _lock_chain(session: Session) -> None:
+    """Hold the chain until this transaction commits or rolls back, before its last event is read."""
+    dialect = session.get_bind().dialect.name
+    if dialect == "postgresql":
+        session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": CHAIN_LOCK_KEY})
+    elif dialect == "sqlite":
+        # SQLite allows one writer at a time, and any write statement takes that lock for the rest of the
+        # transaction, even one that changes no rows.
+        session.execute(text("UPDATE audit_events SET id = id WHERE 1 = 0"))
+    else:
+        raise ConfigError(f"the audit log supports SQLite and PostgreSQL databases, not {dialect}")
 
 
 def _digest(prev_hash: str, ts: datetime, actor: str, action: str, item_id: str | None, details: Any) -> str:
@@ -42,6 +64,7 @@ def record(
     item_id: str | None = None,
     **details: Any,
 ) -> AuditRow:
+    _lock_chain(session)
     last = session.scalars(select(AuditRow).order_by(AuditRow.id.desc()).limit(1)).first()
     prev_hash = last.hash if last else GENESIS
     ts = utcnow().replace(microsecond=0)
