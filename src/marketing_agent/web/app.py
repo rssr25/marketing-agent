@@ -125,7 +125,7 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
 
     @web.get("/login", response_class=HTMLResponse)
     def login_form(request: Request, next: str = "/") -> HTMLResponse:
-        return render(request, "login.html", {"next": next if next.startswith("/") else "/", "error": None})
+        return render(request, "login.html", {"next": _local_path(next), "error": None})
 
     @web.post("/login")
     def login(
@@ -142,13 +142,16 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
         time.sleep(0.3)  # slow down guessing
         if user is None or not verify_password(password, user.password_hash):
             return render(
-                request, "login.html", {"next": next, "error": "Wrong email or password."}, status=401
+                request,
+                "login.html",
+                {"next": _local_path(next), "error": "Wrong email or password."},
+                status=401,
             )
         request.session.clear()
         request.session["user"] = user.email
         with app.db.session() as session:
             audit.record(session, user.email, "user.login", None)
-        return back(next if next.startswith("/") else "/")
+        return back(_local_path(next))
 
     @web.post("/logout")
     def logout(request: Request, csrf: str = Form("")) -> Response:
@@ -652,6 +655,12 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
         return JSONResponse({"replace_original": False, "text": text})
 
     return web
+
+
+def _local_path(target: str) -> str:
+    """Where to go after signing in: a path on this dashboard, never another site. Browsers read '//host'
+    and '/\\host' as addresses of other sites."""
+    return target if target.startswith("/") and not target.startswith(("//", "/\\")) else "/"
 
 
 def _slack_secret(cfg: Any) -> str | None:

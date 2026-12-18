@@ -96,6 +96,24 @@ def test_wrong_password(client):
     assert response.status_code == 401
 
 
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("/items/abc?x=1", "/items/abc?x=1"),
+        ("//evil.example/", "/"),
+        ("/\\evil.example/", "/"),
+        ("https://evil.example/", "/"),
+    ],
+)
+def test_login_redirects_only_within_the_dashboard(client, target, expected):
+    page = client.get("/login", params={"next": target})
+    response = client.post(
+        "/login",
+        data={"email": "ana@example.org", "password": PASSWORD, "csrf": csrf_of(page.text), "next": target},
+    )
+    assert response.status_code == 303 and response.headers["location"] == expected
+
+
 def test_csrf_is_enforced(client, web_app):
     login(client)
     item_id = add_item(web_app, when=T0 + timedelta(hours=1))
