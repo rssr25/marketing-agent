@@ -26,9 +26,9 @@ from marketing_agent.clock import Clock, ensure_utc
 from marketing_agent.config import WEEKDAYS, AppConfig
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import ApprovalError
-from marketing_agent.models import ActionKind, Autonomy, CheckReport, Content, ItemStatus
+from marketing_agent.models import WAITING_FOR_DRAFT, ActionKind, Autonomy, CheckReport, Content, ItemStatus
 from marketing_agent.policy import PolicyEngine
-from marketing_agent.repository import get_item, set_content, transition
+from marketing_agent.repository import content_values, get_item, transition
 
 Purpose = Literal["approve", "reject", "veto"]
 SYSTEM_APPROVERS = ("policy:auto", "policy:auto_with_veto")
@@ -155,7 +155,7 @@ class ApprovalService:
             )
         else:
             target, values = ItemStatus.PENDING_APPROVAL, {}
-        if not transition(session, item.id, {ItemStatus.PLANNED, ItemStatus.CHECK_FAILED}, target, **values):
+        if not transition(session, item.id, WAITING_FOR_DRAFT, target, **values):
             raise ApprovalError(f"item {item.id} is no longer waiting for submission")
         audit.record(session, "agent", "item.submitted", item.id, autonomy=level.value, status=target.value)
         return target
@@ -269,6 +269,7 @@ class ApprovalService:
         }
         if item.status not in movable:
             raise ApprovalError(f"item is {item.status} and cannot be rescheduled")
+        observed = ItemStatus(item.status)
         when = ensure_utc(when)
         if when < self.clock.now():
             raise ApprovalError("the new time is in the past")
@@ -284,12 +285,13 @@ class ApprovalService:
         )
         if not decision.allowed:
             raise ApprovalError("; ".join(decision.reasons))
-        item.scheduled_for = decision.when
-        if item.status == ItemStatus.FAILED.value and item.approved_hash == item.content_hash:
-            item.status = ItemStatus.SCHEDULED.value
-            item.publish_attempts = 0
-            item.next_attempt_at = None
-        session.flush()
+        target = observed
+        values: dict[str, Any] = {"scheduled_for": decision.when}
+        if observed == ItemStatus.FAILED and item.approved_hash == item.content_hash:
+            target = ItemStatus.SCHEDULED
+            values.update(publish_attempts=0, next_attempt_at=None)
+        if not transition(session, item_id, {observed}, target, **values):
+            raise ApprovalError("the item changed while you were rescheduling it; reload and try again")
         audit.record(session, actor, "item.rescheduled", item_id, scheduled_for=decision.when)
         return decision.when
 
@@ -312,14 +314,24 @@ class ApprovalService:
         }
         if item.status not in editable:
             raise ApprovalError(f"item is {item.status} and cannot be edited")
-        before = item.content_hash
-        set_content(item, content)
-        report = check(item, content)
-        item.check_report = report.model_dump(mode="json")
-        item.approved_by = item.approved_at = item.approved_hash = None
-        item.veto_deadline = None
-        item.status = (ItemStatus.PENDING_APPROVAL if report.passed else ItemStatus.NEEDS_ATTENTION).value
-        session.flush()
+        observed, before = ItemStatus(item.status), item.content_hash
+        report = check(item, content)  # may take a while: the publisher can claim a scheduled item meanwhile
+        ok = transition(
+            session,
+            item_id,
+            {observed},
+            ItemStatus.PENDING_APPROVAL if report.passed else ItemStatus.NEEDS_ATTENTION,
+            **content_values(content),
+            check_report=report.model_dump(mode="json"),
+            approved_by=None,
+            approved_at=None,
+            approved_hash=None,
+            veto_deadline=None,
+        )
+        if not ok:
+            raise ApprovalError(
+                "the item changed while you were editing it (it may be going out right now); reload it"
+            )
         audit.record(
             session,
             actor,

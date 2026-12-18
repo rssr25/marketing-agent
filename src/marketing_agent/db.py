@@ -27,6 +27,7 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    inspect,
 )
 from sqlalchemy.engine import Dialect, Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
@@ -96,6 +97,17 @@ class ItemRow(Base):
     created_by: Mapped[str] = mapped_column(String(255), default="agent")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+@event.listens_for(ItemRow.status, "set")
+def _status_changes_go_through_transition(target: ItemRow, value: Any, oldvalue: Any, initiator: Any) -> None:
+    """A stored item changes status only through ``repository.transition``, a compare-and-set update.
+    Assigning the attribute would overwrite whatever another worker did since the row was read, for example
+    turn an item that is being sent back into a draft."""
+    if inspect(target).has_identity and value != oldvalue:
+        raise RuntimeError(
+            f"item {target.id}: change its status with repository.transition, not by assignment"
+        )
 
 
 class AuditRow(Base):

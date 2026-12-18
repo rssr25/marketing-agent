@@ -46,9 +46,16 @@ def report_of(row: ItemRow) -> CheckReport | None:
     return CheckReport.model_validate(row.check_report) if row.check_report else None
 
 
+def content_values(content: Content) -> dict[str, Any]:
+    """The columns that store ``content``, including the hash that approvals are bound to."""
+    return {"content": content.model_dump(mode="json"), "content_hash": content.canonical_hash()}
+
+
 def set_content(row: ItemRow, content: Content) -> None:
-    row.content = content.model_dump(mode="json")
-    row.content_hash = content.canonical_hash()
+    """Fill in a new item's content. To change an existing item's content, pass :func:`content_values` to
+    :func:`transition`, so the change only lands if nobody moved the item meanwhile."""
+    for column, value in content_values(content).items():
+        setattr(row, column, value)
 
 
 def transition(

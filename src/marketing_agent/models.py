@@ -40,6 +40,8 @@ ACTIVE_STATUSES = {
     ItemStatus.SCHEDULED,
     ItemStatus.PUBLISHING,
 }
+# Items the writer still has to draft.
+WAITING_FOR_DRAFT = {ItemStatus.PLANNED, ItemStatus.CHECK_FAILED}
 # Items that count against caps and cooldowns: they will go out, or already did.
 COMMITTED_STATUSES = {ItemStatus.SCHEDULED, ItemStatus.PUBLISHING, ItemStatus.PUBLISHED}
 

@@ -28,8 +28,8 @@ from marketing_agent.app import App
 from marketing_agent.clock import to_local
 from marketing_agent.db import Database, ItemRow, JobRunRow, LockRow, utcnow
 from marketing_agent.errors import LLMError
-from marketing_agent.models import CheckReport, Content, ItemStatus
-from marketing_agent.repository import get_item, set_content
+from marketing_agent.models import WAITING_FOR_DRAFT, CheckReport, Content, ItemStatus
+from marketing_agent.repository import content_values, get_item, transition
 from marketing_agent.signals import build_sources, upsert_points
 
 log = logging.getLogger(__name__)
@@ -95,7 +95,7 @@ class Pipeline:
             ids = list(
                 session.scalars(
                     select(ItemRow.id)
-                    .where(ItemRow.status.in_([ItemStatus.PLANNED.value, ItemStatus.CHECK_FAILED.value]))
+                    .where(ItemRow.status.in_([s.value for s in WAITING_FOR_DRAFT]))
                     .order_by(ItemRow.scheduled_for)
                     .limit(limit)
                 )
@@ -112,16 +112,18 @@ class Pipeline:
     def _record_error(self, item_id: str, message: str) -> None:
         with self.app.db.session() as session:
             item = get_item(session, item_id)
-            item.error = message
-            if item.scheduled_for < self.app.clock.now():
-                item.status = ItemStatus.NEEDS_ATTENTION.value
+            observed = ItemStatus(item.status)
+            if observed in WAITING_FOR_DRAFT:  # else a person moved it meanwhile; keep their decision
+                overdue = item.scheduled_for < self.app.clock.now()
+                target = ItemStatus.NEEDS_ATTENTION if overdue else observed
+                transition(session, item_id, {observed}, target, error=message)
             audit.record(session, "agent:writer", "write.failed", item_id, error=message)
 
     def prepare_one(self, item_id: str, run: PrepareRun | None = None) -> ItemStatus | None:
         run = run or PrepareRun()
         with self.app.db.session() as session:
             item = get_item(session, item_id)
-            if item.status not in (ItemStatus.PLANNED.value, ItemStatus.CHECK_FAILED.value):
+            if ItemStatus(item.status) not in WAITING_FOR_DRAFT:
                 return None
             session.expunge(item)
         max_rewrites = self.app.cfg.checks.max_rewrites
@@ -138,13 +140,22 @@ class Pipeline:
 
         with self.app.db.session() as session:
             row = get_item(session, item_id)
-            if row.status not in (ItemStatus.PLANNED.value, ItemStatus.CHECK_FAILED.value):
+            observed = ItemStatus(row.status)
+            # Store the draft only if nobody moved the item meanwhile (a person may have rejected it). The
+            # update also locks the row, so the status change below cannot lose a race either.
+            stored = observed in WAITING_FOR_DRAFT and transition(
+                session,
+                item_id,
+                {observed},
+                observed,
+                **content_values(content),
+                check_report=report.model_dump(mode="json"),
+                rewrite_count=rewrites,
+                error=None,
+            )
+            if not stored:
+                log.info("item %s changed while it was being drafted; draft dropped", item_id)
                 return None
-            set_content(row, content)
-            row.check_report = report.model_dump(mode="json")
-            row.rewrite_count = rewrites
-            row.error = None
-            session.flush()
             audit.record(
                 session,
                 "agent:writer",
@@ -160,8 +171,13 @@ class Pipeline:
                 session.refresh(row)
                 run.submitted.append(item_id)
             else:
-                row.status = ItemStatus.NEEDS_ATTENTION.value
-                row.error = f"checks still failing after {rewrites} rewrite(s)"
+                transition(
+                    session,
+                    item_id,
+                    {observed},
+                    ItemStatus.NEEDS_ATTENTION,
+                    error=f"checks still failing after {rewrites} rewrite(s)",
+                )
                 status = ItemStatus.NEEDS_ATTENTION
                 run.needs_attention.append(item_id)
         with self.app.db.session() as session:
