@@ -148,6 +148,14 @@ def test_cli_init_and_doctor(tmp_path: Path, monkeypatch):
     assert result.exit_code == 0 and "intact" in result.output
 
 
+def test_cli_version_needs_no_command():
+    from marketing_agent import __version__
+
+    result = CliRunner().invoke(cli, ["--version"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == __version__
+
+
 def test_cli_demo():
     result = CliRunner().invoke(cli, ["demo"])
     assert result.exit_code == 0, result.output

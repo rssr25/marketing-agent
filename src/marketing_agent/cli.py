@@ -60,6 +60,13 @@ def _setup_logging(verbose: bool) -> None:
     logging.getLogger("alembic").setLevel(logging.WARNING)
 
 
+def _show_version(value: bool) -> None:
+    # Eager, so it runs while the arguments are parsed, before a missing command is an error.
+    if value:
+        typer.echo(__version__)
+        raise typer.Exit()
+
+
 @app.callback()
 def _root(
     ctx: typer.Context,
@@ -67,11 +74,11 @@ def _root(
         Path, typer.Option("--config", "-c", envvar="MA_CONFIG", help="Path to config.yaml")
     ] = Path("config.yaml"),
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help="Debug logging")] = False,
-    version: Annotated[bool, typer.Option("--version", help="Show the version and exit")] = False,
+    version: Annotated[
+        bool,
+        typer.Option("--version", help="Show the version and exit", is_eager=True, callback=_show_version),
+    ] = False,
 ) -> None:
-    if version:
-        typer.echo(__version__)
-        raise typer.Exit()
     _setup_logging(verbose)
     ctx.obj = {"config": config}
 
