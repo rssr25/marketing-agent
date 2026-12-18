@@ -66,13 +66,14 @@ class Publisher:
                 )
             )
             for item in stuck:
-                transition(
+                if not transition(  # the send may have finished since the query
                     session,
                     item.id,
                     {ItemStatus.PUBLISHING},
                     ItemStatus.NEEDS_ATTENTION,
                     error="publishing was interrupted; check the provider before trying again",
-                )
+                ):
+                    continue
                 audit.record(session, "agent:publisher", "item.stuck", item.id)
                 run.flagged.append(item.id)
         for item_id in run.flagged:
@@ -107,13 +108,14 @@ class Publisher:
                 audit.record(session, "agent:publisher", "publish.blocked", item_id, reason=problem)
                 run.flagged.append(item_id)
             content = content_of(item)
-            snapshot = (item.kind, item.channel, item.audience, item.language, item.id, item.publish_attempts)
+            snapshot = (item.kind, item.channel, item.audience, item.language, item.publish_attempts)
+            sent_hash = item.content_hash
         if problem or content is None:
             with self.app.db.session() as session:
                 self.app.notify_item("needs_attention", get_item(session, item_id))
             return
 
-        kind, channel, audience, language, _, attempts = snapshot
+        kind, channel, audience, language, attempts = snapshot
         try:
             result = self._send(ActionKind(kind), channel, audience, language, item_id, content)
         except AdapterError as exc:
@@ -128,7 +130,7 @@ class Publisher:
             return
 
         with self.app.db.session() as session:
-            transition(
+            done = transition(
                 session,
                 item_id,
                 {ItemStatus.PUBLISHING},
@@ -140,6 +142,24 @@ class Publisher:
                 next_attempt_at=None,
             )
             item = get_item(session, item_id)
+            if not done:
+                # It went out, but someone moved the item during the send (another instance flagged it as
+                # stuck, for example). Record what happened instead of a normal publication.
+                log.error("item %s was sent but is now %s; see its audit log", item_id, item.status)
+                audit.record(
+                    session,
+                    "agent:publisher",
+                    "publish.conflict",
+                    item_id,
+                    status=item.status,
+                    external_id=result.external_id,
+                    url=result.url,
+                    content_hash=sent_hash,
+                    details=result.details,
+                )
+                run.flagged.append(item_id)
+                self.app.notify_item("needs_attention", item)
+                return
             basis = None
             conf = self.app.cfg.channels.get(channel)
             if conf and audience and audience in conf.audiences:
@@ -153,7 +173,7 @@ class Publisher:
                 audience=audience,
                 legal_basis=basis,
                 external_id=result.external_id,
-                content_hash=item.content_hash,
+                content_hash=sent_hash,
                 approved_by=item.approved_by,
                 details=result.details,
             )

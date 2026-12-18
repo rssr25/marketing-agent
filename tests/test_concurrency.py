@@ -7,7 +7,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 
+from marketing_agent.db import AuditRow
 from marketing_agent.errors import ApprovalError, LLMError
 from marketing_agent.models import CheckReport, Content, Issue, ItemStatus, Severity
 from marketing_agent.pipeline import Pipeline
@@ -99,6 +101,30 @@ def test_writer_failure_keeps_a_rejection_made_meanwhile(app, monkeypatch):
         row = get_item(session, item_id)
         assert row.status == ItemStatus.REJECTED.value
         assert row.error == "not this one"
+
+
+def test_a_send_that_outlives_the_stuck_flag_is_reported(app, monkeypatch):
+    item_id = add_item(app, status=ItemStatus.PENDING_APPROVAL, when=T0)
+    with app.db.session() as session:
+        app.approvals.approve(session, item_id, "me", get_item(session, item_id).content_hash or "")
+    publisher = Pipeline(app).publisher
+    send = publisher._send
+
+    def slow_send(*args):  # another instance flags the item as stuck while this one is still sending
+        result = send(*args)
+        with app.db.session() as other:
+            transition(other, item_id, {ItemStatus.PUBLISHING}, ItemStatus.NEEDS_ATTENTION, error="stuck")
+        return result
+
+    monkeypatch.setattr(publisher, "_send", slow_send)
+    run = publisher.run()
+    assert run.published == [] and run.flagged == [item_id]
+    with app.db.session() as session:
+        assert get_item(session, item_id).status == ItemStatus.NEEDS_ATTENTION.value
+        events = {r.action: r for r in session.scalars(select(AuditRow).where(AuditRow.item_id == item_id))}
+    assert "item.published" not in events
+    conflict = events["publish.conflict"].details
+    assert conflict["status"] == ItemStatus.NEEDS_ATTENTION.value and conflict["external_id"]
 
 
 def test_item_status_changes_only_through_transition(app):
