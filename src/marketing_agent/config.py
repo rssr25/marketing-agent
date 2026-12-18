@@ -43,7 +43,7 @@ class ProjectConfig(_Strict):
     languages: list[str] = Field(default_factory=lambda: ["en"])
     default_language: str | None = None
     paused: bool = False
-    public_base_url: str = "http://localhost:8000"
+    public_base_url: str = "http://localhost:8765"
     secret_key: str = Field(min_length=16, description="Signs approval links and sessions. Keep it secret.")
     data_dir: Path = Path("./data")
     horizon_days: int = Field(default=14, ge=1, le=120)

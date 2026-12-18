@@ -243,7 +243,7 @@ def run(
 def serve(
     ctx: typer.Context,
     host: Annotated[str, typer.Option(envvar="MA_HOST")] = "127.0.0.1",
-    port: Annotated[int, typer.Option(envvar="MA_PORT")] = 8000,
+    port: Annotated[int, typer.Option(envvar="MA_PORT")] = 8765,
     scheduler: Annotated[bool, typer.Option(help="Run scheduled jobs in this process")] = True,
 ) -> None:
     """Run the dashboard (and, by default, the job scheduler)."""

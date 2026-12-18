@@ -1,7 +1,7 @@
 # Usage:
 #   marketing-agent init project --example ki-adventskalender   (or copy an example into ./project)
 #   docker compose up -d --build
-# The dashboard listens on 127.0.0.1:8000; put a TLS reverse proxy in front of it for remote access.
+# The dashboard listens on 127.0.0.1:8765; put a TLS reverse proxy in front of it for remote access.
 services:
   agent:
     build: .
@@ -15,7 +15,7 @@ services:
     volumes:
       - ./project:/project
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:8765:8765"
 
   postgres:
     image: postgres:16-alpine

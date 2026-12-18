@@ -15,11 +15,11 @@ USER agent
 WORKDIR /project
 ENV MA_CONFIG=/project/config.yaml \
     MA_HOST=0.0.0.0 \
-    MA_PORT=8000
-EXPOSE 8000
+    MA_PORT=8765
+EXPOSE 8765
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4).status == 200 else 1)"
+  CMD python -c "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=4).status == 200 else 1)"
 
 ENTRYPOINT ["marketing-agent"]
 CMD ["serve"]

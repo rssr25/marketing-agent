@@ -14,7 +14,7 @@ Run `marketing-agent doctor` after every change; `--online` also tests credentia
 | `timezone` | `UTC` | All rules and schedules use this zone. |
 | `languages` | `[en]` | Languages content may be written in. |
 | `default_language` | first language | Used when a channel or audience sets none. |
-| `public_base_url` | `http://localhost:8000` | Base for links in notifications and unsubscribe links. |
+| `public_base_url` | `http://localhost:8765` | Base for links in notifications and unsubscribe links. |
 | `secret_key` | required | At least 16 characters; signs approval links and sessions. |
 | `data_dir` | `./data` | Outbox, reports, SQLite database. |
 | `horizon_days` | 14 | How far ahead the planner plans. |

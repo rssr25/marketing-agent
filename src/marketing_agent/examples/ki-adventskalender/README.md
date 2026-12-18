@@ -6,6 +6,6 @@
    `git clone https://github.com/mankidev/antialgorithm skills/antialgorithm`
 3. Fill the "fill in" fields in `knowledge/facts.yaml`.
 4. `marketing-agent -c config.yaml doctor`, then `marketing-agent -c config.yaml db upgrade`.
-5. `marketing-agent -c config.yaml serve` and open http://localhost:8000.
+5. `marketing-agent -c config.yaml serve` and open http://localhost:8765.
 
 All channels start in dry-run mode (`type: console`). Switch them one at a time.

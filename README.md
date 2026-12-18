@@ -77,7 +77,7 @@ marketing-agent init my-project      # quickstart example; or: --example ki-adve
 cd my-project
 marketing-agent doctor
 marketing-agent db upgrade
-marketing-agent serve                # dashboard on http://127.0.0.1:8000 plus the job scheduler
+marketing-agent serve                # dashboard on http://127.0.0.1:8765 plus the job scheduler
 ```
 
 The quickstart runs without any accounts: a deterministic offline model and console channels that write to
