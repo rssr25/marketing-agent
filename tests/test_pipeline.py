@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from marketing_agent import audit
+from marketing_agent.db import AuditRow, ItemRow
+from marketing_agent.errors import TransientAdapterError
+from marketing_agent.models import ActionKind, Content, ItemStatus, SignalPoint
+from marketing_agent.pipeline import Pipeline, acquire_lock, release_lock
+from marketing_agent.repository import PAUSE_KEY, get_item, set_content, set_setting
+from marketing_agent.season import Moment
+from marketing_agent.signals import upsert_points
+from tests.conftest import T0, add_item
+
+
+def approve_all(app) -> list[str]:
+    with app.db.session() as session:
+        pending = list(
+            session.scalars(select(ItemRow).where(ItemRow.status == ItemStatus.PENDING_APPROVAL.value))
+        )
+        for item in pending:
+            item.scheduled_for = app.clock.now()
+        session.flush()
+        for item in pending:
+            app.approvals.approve(session, item.id, "me", item.content_hash or "")
+        return [i.id for i in pending]
+
+
+def test_full_cycle_offline(app):
+    pipeline = Pipeline(app)
+    plan = pipeline.run_job("plan")
+    assert plan["created"] == 2
+    prepared = pipeline.run_job("prepare")
+    assert prepared["submitted"] == 2
+    ids = approve_all(app)
+    published = pipeline.run_job("publish")
+    assert published["published"] == 2
+    outbox = app.cfg.data_dir / "outbox"
+    files = sorted(p.name for p in outbox.iterdir())
+    assert any(f.endswith(".eml") for f in files) and any(f.endswith(".json") for f in files)
+    with app.db.session() as session:
+        for item_id in ids:
+            assert get_item(session, item_id).status == ItemStatus.PUBLISHED.value
+        ok, bad = audit.verify_chain(session)
+        assert ok, bad
+        actions = {r.action for r in session.scalars(select(AuditRow))}
+    assert {"item.planned", "item.drafted", "item.submitted", "item.approved", "item.published"} <= actions
+
+
+def test_planner_respects_weekly_budget(app):
+    pipeline = Pipeline(app)
+    pipeline.run_job("plan")
+    second = pipeline.run_job("plan")
+    assert second["created"] <= 1  # one social slot left at most, email budget (1/week) used
+
+
+def test_publisher_refuses_changed_content(app):
+    item_id = add_item(app, status=ItemStatus.PENDING_APPROVAL, when=T0 + timedelta(minutes=5))
+    with app.db.session() as session:
+        row = get_item(session, item_id)
+        app.approvals.approve(session, item_id, "me", row.content_hash or "")
+        row = get_item(session, item_id)
+        set_content(row, Content(body="Sneaky change https://example.org/"))
+    app.clock.advance(minutes=10)
+    run = Pipeline(app).publisher.run()
+    assert run.flagged == [item_id]
+    with app.db.session() as session:
+        row = get_item(session, item_id)
+        assert row.status == ItemStatus.NEEDS_ATTENTION.value
+        assert "changed after it was approved" in (row.error or "")
+
+
+def test_kill_switch(app):
+    item_id = add_item(app, status=ItemStatus.PENDING_APPROVAL, when=T0)
+    with app.db.session() as session:
+        app.approvals.approve(session, item_id, "me", get_item(session, item_id).content_hash or "")
+        set_setting(session, PAUSE_KEY, True, actor="test")
+    run = Pipeline(app).publisher.run()
+    assert run.paused and not run.published
+    with app.db.session() as session:
+        assert get_item(session, item_id).status == ItemStatus.SCHEDULED.value
+
+
+def test_publish_is_claimed_once(app):
+    item_id = add_item(app, status=ItemStatus.PENDING_APPROVAL, when=T0)
+    with app.db.session() as session:
+        app.approvals.approve(session, item_id, "me", get_item(session, item_id).content_hash or "")
+    publisher = Pipeline(app).publisher
+    publisher.publish_one(item_id)
+    publisher.publish_one(item_id)  # second call finds it no longer scheduled
+    outbox = list((app.cfg.data_dir / "outbox").glob(f"*{item_id}*"))
+    assert len(outbox) == 1
+
+
+def test_transient_failure_retries_then_fails(app, monkeypatch):
+    item_id = add_item(app, status=ItemStatus.PENDING_APPROVAL, when=T0)
+    with app.db.session() as session:
+        app.approvals.approve(session, item_id, "me", get_item(session, item_id).content_hash or "")
+    channel = app.social_channel("linkedin")
+
+    def boom(*args, **kwargs):
+        raise TransientAdapterError("HTTP 503")
+
+    monkeypatch.setattr(channel, "publish", boom)
+    publisher = Pipeline(app).publisher
+    for attempt in range(1, 4):
+        run = publisher.run()
+        with app.db.session() as session:
+            row = get_item(session, item_id)
+        if attempt < 3:
+            assert run.retrying == [item_id]
+            assert row.status == ItemStatus.SCHEDULED.value
+            app.clock.set(row.next_attempt_at)
+        else:
+            assert run.failed == [item_id]
+            assert row.status == ItemStatus.FAILED.value
+
+
+def test_stuck_publishing_is_flagged(app):
+    item_id = add_item(app, status=ItemStatus.PUBLISHING, when=T0)
+    with app.db.session() as session:
+        get_item(session, item_id).updated_at = T0 - timedelta(hours=1)
+    run = Pipeline(app).publisher.run()
+    assert run.flagged == [item_id]
+
+
+def test_moments_are_created_once(app):
+    app.season.moments.append(
+        Moment(
+            id="launch",
+            date=date(2027, 3, 5),
+            title="Launch",
+            brief="We launch",
+            channels=["linkedin", "bluesky"],
+            cta_link="register",
+        )
+    )
+    pipeline = Pipeline(app)
+    first = pipeline.planner.run()
+    assert len(first.created) >= 2
+    with app.db.session() as session:
+        keys = set(session.scalars(select(ItemRow.dedupe_key).where(ItemRow.dedupe_key.like("moment:%"))))
+    assert keys == {"moment:launch:linkedin:-:en", "moment:launch:bluesky:-:en"}
+    pipeline.planner.run()
+    with app.db.session() as session:
+        count = len(list(session.scalars(select(ItemRow.id).where(ItemRow.dedupe_key.like("moment:%")))))
+    assert count == 2
+
+
+def test_trigger_fires_on_signal(app):
+    with app.db.session() as session:
+        upsert_points(
+            session, "test", [SignalPoint("registrations", date(2027, 3, 1), 2, {"referral_source": "x"})]
+        )
+    result = Pipeline(app).planner.run()
+    with app.db.session() as session:
+        rows = list(session.scalars(select(ItemRow).where(ItemRow.dedupe_key.like("trigger:slow-week:%"))))
+    assert len(rows) == 1
+    assert "registrations = 2" in rows[0].brief["reason"]
+    assert result.created
+
+
+def test_signals_import_from_csv(app):
+    counts = Pipeline(app).pull_signals()
+    assert counts == {"registrations": 0}  # sample data is from Dec 2026, outside the 28-day lookback
+    app.clock.set(datetime(2026, 12, 10, 9, tzinfo=UTC))
+    assert Pipeline(app).pull_signals() == {"registrations": 4}
+
+
+def test_failed_checks_end_in_needs_attention(make_app):
+    bad = json.dumps({"text": "TODO write this https://evil.example.com", "hashtags": [], "asset_ids": []})
+    app = make_app(
+        {"llm": {"providers": {"offline": {"type": "fake", "options": {"responses": {"writer": [bad] * 3}}}}}}
+    )
+    item_id = add_item(
+        app, status=ItemStatus.PLANNED, when=T0 + timedelta(hours=1), content=Content(body="x")
+    )
+    status = Pipeline(app).prepare_one(item_id)
+    assert status == ItemStatus.NEEDS_ATTENTION
+    with app.db.session() as session:
+        row = get_item(session, item_id)
+        assert row.rewrite_count == 2
+        assert {"placeholder", "unknown_link"} <= {i["code"] for i in row.check_report["issues"]}
+
+
+def test_lock(app):
+    assert acquire_lock(app.db, "job:x", "a", timedelta(minutes=5))
+    assert not acquire_lock(app.db, "job:x", "b", timedelta(minutes=5))
+    release_lock(app.db, "job:x", "a")
+    assert acquire_lock(app.db, "job:x", "b", timedelta(minutes=5))
+
+
+def test_unknown_job(app):
+    with pytest.raises(ValueError):
+        Pipeline(app).run_job("nope")
+
+
+def test_send_test_email(app):
+    item_id = add_item(
+        app,
+        kind=ActionKind.EMAIL_CAMPAIGN,
+        channel="newsletter",
+        audience="teachers",
+        content=Content(subject="Hi", body="Hello https://example.org/"),
+    )
+    Pipeline(app).publisher.send_test(item_id, ["me@example.org"], "me@example.org")
+    tests = list((app.cfg.data_dir / "outbox").glob("newsletter-test-*.eml"))
+    assert len(tests) == 1
+    raw = tests[0].read_text()
+    assert "[TEST] Hi" in raw and "/unsubscribe/preview" in raw
+
+
+def test_quiet_hours_defer_without_using_an_attempt(app):
+    item_id = add_item(app, status=ItemStatus.PENDING_APPROVAL, when=T0)
+    with app.db.session() as session:
+        app.approvals.approve(session, item_id, "me", get_item(session, item_id).content_hash or "")
+    app.clock.set(datetime(2027, 3, 2, 21, 0, tzinfo=UTC))  # 22:00 Berlin, quiet hours
+    run = Pipeline(app).publisher.run()
+    assert run.deferred == [item_id]
+    with app.db.session() as session:
+        row = get_item(session, item_id)
+        assert row.status == ItemStatus.SCHEDULED.value and row.publish_attempts == 0
+        assert row.scheduled_for.astimezone(app.tz).hour == 7

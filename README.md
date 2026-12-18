@@ -1,0 +1,121 @@
+# marketing-agent
+
+Self-hosted marketing automation for small teams. AI agents watch your numbers, plan the next days, write
+posts and email campaigns from your own knowledge base, and check every draft. People approve anything that
+leaves the building, with one click in Slack, Teams, email or the dashboard. Adapters publish to whatever
+email provider and social networks you already use.
+
+It was built for the [KI-Adventskalender](https://ki-adventskalender.de), a small research team's free AI
+advent calendar for schools, and works for any organisation with the same problem: real marketing work,
+no marketing department.
+
+```
+ Signals ─┐
+ Knowledge base ─┼─▶ Planner ─▶ Writer ─▶ Checker ─▶ Your approval ─▶ Publisher ─▶ Mailjet, SendGrid,
+ Scout ───┤        (budget,     (voice,    (facts,     (one tap,        (the only     Brevo, Mailchimp,
+ Analyst ─┘         moments,     style      links,      named owner      part with     SMTP, LinkedIn,
+                    triggers)    skills)    dates)      per day)         credentials)  Instagram, Bluesky,
+        ▲                                                                              Mastodon, Postiz,
+        └──────────────────────── results flow back as signals ◀──────────────────────  webhooks
+```
+
+## What it does
+
+- **Plans** from a season plan (phases, weekly budgets, dated moments) and data-driven triggers, then asks a
+  model to fill the remaining budget with proposals that each carry a reason.
+- **Writes** in every configured language from a knowledge base people own (facts, voice guide, FAQ,
+  approved claims, image library). Style skills such as
+  [antialgorithm](https://github.com/mankidev/antialgorithm) keep copy from sounding generic.
+- **Checks** every draft before a person sees it: links must be in the knowledge base or allowed domains and
+  must resolve, dates must match the facts, no placeholders, no personal data in public posts, channel length
+  limits, banned phrases, required images, plus a model review for unsupported claims and tone. Failing drafts
+  are rewritten automatically, then flagged.
+- **Asks for approval** according to per-action autonomy levels. Approvals are bound to the exact content:
+  edit one character and the approval is void.
+- **Publishes** at the right time within quiet hours, blocked weekdays, blackout dates, per-channel caps and
+  audience cooldowns, with retries for transient errors and at-most-once sending.
+- **Reports** weekly on which channels and campaigns brought registrations (every own link gets UTM tags).
+- **Scouts** for listings, associations, newsletters, events and partners where your audience is, for people
+  to follow up on.
+
+## Safety model
+
+| Rule | Enforced by |
+| --- | --- |
+| Email campaigns always need a person's approval | Code ceiling (`MAX_AUTONOMY`), not config |
+| Outreach to ministries, partners or creators is draft-only; a person sends it | Code ceiling |
+| An approval only covers the exact content that was reviewed | SHA-256 of the content, re-checked before sending |
+| Nothing is sent twice | Atomic state transitions; interrupted sends are flagged, not retried |
+| Approval links cannot be triggered by link scanners | Links open a confirmation page; deciding needs a POST |
+| Only the Publisher holds provider credentials | Planner, Writer, Checker and Scout never get adapter instances |
+| Web content cannot steer the agents | Search results are passed as delimited data; the Scout has no actions |
+| One switch stops everything | `marketing-agent pause` or the dashboard's kill switch |
+| Every decision is traceable | Hash-chained audit log, verifiable with `marketing-agent audit-verify` |
+
+## Supported providers
+
+| Kind | Built in |
+| --- | --- |
+| Email | Mailjet, SendGrid, Brevo, Mailchimp, any SMTP server (own consent-tracked contact list with one-click unsubscribe), console (dry run) |
+| Social | Postiz (30+ networks), LinkedIn, Instagram, Bluesky, Mastodon, webhook (Zapier, Make, n8n, ...), console (dry run) |
+| Approvals and notifications | Dashboard, Slack (interactive buttons), Microsoft Teams, email, webhook (Mattermost and others), log |
+| Language models | Anthropic, OpenAI, any OpenAI-compatible endpoint (Azure OpenAI, Ollama, vLLM, OpenRouter, ...), offline fake |
+| Signals | CSV, JSON over HTTP, SQL |
+| Web search (Scout) | Brave, Tavily, static list |
+
+Anything else plugs in through the `marketing_agent.adapters` entry point; see [docs/adapters.md](docs/adapters.md).
+
+## Quickstart
+
+Requires Python 3.11+.
+
+```bash
+pip install git+https://github.com/rssr25/marketing-agent
+marketing-agent demo                 # full offline cycle: plan, write, check, approve, publish to files
+
+marketing-agent init my-project      # quickstart example; or: --example ki-adventskalender
+cd my-project
+marketing-agent doctor
+marketing-agent db upgrade
+marketing-agent serve                # dashboard on http://127.0.0.1:8000 plus the job scheduler
+```
+
+The quickstart runs without any accounts: a deterministic offline model and console channels that write to
+`./data/outbox`. To go live, set a real model under `llm`, switch channels from `type: console` to their
+provider, add credentials to `.env`, and run `marketing-agent doctor --online`.
+
+With Docker: put your project in `./project` and run `docker compose up -d --build`.
+
+## Everyday commands
+
+```bash
+marketing-agent run cycle            # signals -> plan -> prepare -> publish, once
+marketing-agent run analyst          # weekly report now
+marketing-agent items list --status pending_approval
+marketing-agent approve 3f2a --as ana@example.org
+marketing-agent pause                # kill switch
+marketing-agent contacts import list.csv --audience teachers --consent-source "registration form 2027"
+marketing-agent hash-password        # for auth.users[].password_hash
+```
+
+## Documentation
+
+- [Architecture](docs/architecture.md): components, item lifecycle, data model
+- [Configuration](docs/configuration.md): every section of `config.yaml`, knowledge base and season plan
+- [Adapters](docs/adapters.md): provider notes and how to write your own
+- [Security](docs/security.md): threat model, credentials, prompt injection, deployment hardening
+- [Compliance](docs/compliance.md): consent, unsubscribe, minors, platform rules (written with German/EU law in mind)
+- [Operations](docs/operations.md): deployment, scheduling, backups, upgrades, monitoring
+
+## Development
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+ruff check src tests && ruff format --check src tests && mypy
+```
+
+## License
+
+No license has been chosen yet. Until one is added, all rights are reserved by the repository owner.

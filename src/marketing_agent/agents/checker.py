@@ -1,0 +1,386 @@
+"""The Checker: deterministic rules first (links, dates, length, placeholders, personal data, banned phrases,
+media), then an optional model review for meaning. Errors block approval; warnings are shown to the approver.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from datetime import date
+from typing import Literal
+
+import httpx
+from pydantic import BaseModel, Field
+
+from marketing_agent.agents.base import context_block, language_name, render_prompt
+from marketing_agent.app import App
+from marketing_agent.channels.base import channel_max_length
+from marketing_agent.clock import to_local
+from marketing_agent.db import ItemRow
+from marketing_agent.errors import LLMError
+from marketing_agent.http import USER_AGENT
+from marketing_agent.llm import complete_json
+from marketing_agent.models import ActionKind, CheckReport, Content, Issue, Severity
+from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm
+
+log = logging.getLogger(__name__)
+
+MONTHS: dict[str, int] = {}
+for _names in (
+    "january february march april may june july august september october november december",
+    "januar februar märz april mai juni juli august september oktober november dezember",
+    "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro",
+    "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
+    "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
+):
+    for _i, _n in enumerate(_names.split(), start=1):
+        MONTHS.setdefault(_n, _i)
+MONTHS.update({"jän": 1, "jänner": 1, "maerz": 3, "marco": 3, "sept": 9})
+for _abbr, _i in {
+    "jan": 1,
+    "feb": 2,
+    "mar": 3,
+    "apr": 4,
+    "jun": 6,
+    "jul": 7,
+    "aug": 8,
+    "sep": 9,
+    "oct": 10,
+    "okt": 10,
+    "nov": 11,
+    "dec": 12,
+    "dez": 12,
+}.items():
+    MONTHS.setdefault(_abbr, _i)
+
+_MONTH_ALT = "|".join(sorted((re.escape(m) for m in MONTHS), key=len, reverse=True))
+_ISO = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
+_DOTTED = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?(?![\d])")
+_DAY_MONTH = re.compile(
+    rf"(?<!\d)(\d{{1,2}})\.?\s*(?:de\s+)?({_MONTH_ALT})\b\.?(?:\s+(?:de\s+)?(\d{{4}}))?", re.IGNORECASE
+)
+_MONTH_DAY = re.compile(
+    rf"\b({_MONTH_ALT})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?", re.IGNORECASE
+)
+
+_PLACEHOLDER = re.compile(
+    r"\b(TODO|TBD|TBA|FIXME|XXX|lorem ipsum)\b|\[(insert|your|link|name)[^\]]*\]|\{\{|\}\}", re.IGNORECASE
+)
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_PHONE = re.compile(r"(?<!\w)(?:\+|00)\d[\d\s/().-]{7,}\d")
+
+BUILTIN_PHRASES: dict[str, list[str]] = {
+    "en": [
+        "in today's fast-paced world",
+        "delve into",
+        "unlock the power",
+        "unleash",
+        "game-changer",
+        "game changer",
+        "don't miss out",
+        "embark on a journey",
+        "look no further",
+        "take it to the next level",
+        "revolutionize",
+        "ever-evolving",
+        "seamless",
+        "elevate your",
+        "cutting-edge",
+    ],
+    "de": [
+        "in der heutigen schnelllebigen welt",
+        "tauchen sie ein",
+        "taucht ein in",
+        "entdecken sie die welt",
+        "nicht verpassen",
+        "revolutionär",
+        "bahnbrechend",
+        "auf das nächste level",
+        "mehr als nur",
+    ],
+    "pt": ["no mundo acelerado de hoje", "não perca", "revolucionário", "mergulhe no mundo"],
+}
+MAX_HASHTAGS = 5
+
+
+class LLMIssue(BaseModel):
+    code: str
+    severity: Literal["error", "warning"]
+    message: str
+
+
+class ReviewOutput(BaseModel):
+    issues: list[LLMIssue] = Field(default_factory=list)
+
+
+def _infer_year(month: int, day: int, ref: date) -> date | None:
+    """Dates without a year usually point ahead (an upcoming event) or slightly back (a thank-you)."""
+    try:
+        candidate = date(ref.year, month, day)
+    except ValueError:
+        return None
+    try:
+        if (ref - candidate).days > 60:
+            candidate = candidate.replace(year=ref.year + 1)
+        elif (candidate - ref).days > 300:
+            candidate = candidate.replace(year=ref.year - 1)
+    except ValueError:  # 29 February
+        return None
+    return candidate
+
+
+def _make_date(year: str | None, month: int, day: int, ref: date) -> date | None:
+    if year:
+        y = int(year)
+        if y < 100:
+            y += 2000
+        try:
+            return date(y, month, day)
+        except ValueError:
+            return None
+    return _infer_year(month, day, ref)
+
+
+def extract_dates(text: str, ref: date) -> list[tuple[str, date]]:
+    """Find dates written as 2027-12-01, 01.12.2027, 1.12., 1. Dezember, December 1st, 1 de dezembro, ..."""
+    found: list[tuple[str, date]] = []
+    taken: list[tuple[int, int]] = []
+
+    def add(match: re.Match[str], value: date | None) -> None:
+        if value is None or any(s <= match.start() < e for s, e in taken):
+            return
+        taken.append((match.start(), match.end()))
+        found.append((match.group(0).strip(), value))
+
+    for m in _ISO.finditer(text):
+        try:
+            add(m, date(int(m.group(1)), int(m.group(2)), int(m.group(3))))
+        except ValueError:
+            continue
+    for m in _DAY_MONTH.finditer(text):
+        add(m, _make_date(m.group(3), MONTHS[m.group(2).lower()], int(m.group(1)), ref))
+    for m in _MONTH_DAY.finditer(text):
+        add(m, _make_date(m.group(3), MONTHS[m.group(1).lower()], int(m.group(2)), ref))
+    for m in _DOTTED.finditer(text):
+        day, month = int(m.group(1)), int(m.group(2))
+        if 1 <= month <= 12:
+            add(m, _make_date(m.group(3), month, day, ref))
+    return found
+
+
+class Checker:
+    def __init__(self, app: App) -> None:
+        self.app = app
+        self.cfg = app.cfg
+        self._link_cache: dict[str, Issue | None] = {}
+
+    # ------------------------------------------------------------------ public
+
+    def check(
+        self,
+        item: ItemRow,
+        content: Content,
+        *,
+        use_llm: bool | None = None,
+        verify_links: bool | None = None,
+    ) -> CheckReport:
+        issues = self.rules(
+            item, content, verify_links=self.cfg.checks.verify_links if verify_links is None else verify_links
+        )
+        run_llm = self.cfg.checks.llm_review if use_llm is None else use_llm
+        if run_llm and not any(i.severity == Severity.ERROR for i in issues):
+            issues += self.llm_review(item, content)
+        return CheckReport(
+            issues=issues, checked_at=self.app.clock.now(), content_hash=content.canonical_hash()
+        )
+
+    # ------------------------------------------------------------------ rules
+
+    def rules(self, item: ItemRow, content: Content, *, verify_links: bool) -> list[Issue]:
+        kind = ActionKind(item.kind)
+        issues: list[Issue] = []
+        text_parts = [content.subject or "", content.preheader or "", content.body]
+        full_text = "\n".join(text_parts)
+
+        def err(code: str, message: str) -> None:
+            issues.append(Issue(code=code, severity=Severity.ERROR, message=message))
+
+        def warn(code: str, message: str) -> None:
+            issues.append(Issue(code=code, severity=Severity.WARNING, message=message))
+
+        if not content.body.strip():
+            err("empty", "the draft has no text")
+
+        # Length and structure per channel.
+        if kind == ActionKind.SOCIAL_POST:
+            limit = channel_max_length(self.cfg, item.channel) or 3000
+            length = len(content.social_text())
+            if length > limit:
+                err("too_long", f"post is {length} characters; {item.channel} allows {limit}")
+            if len(content.hashtags) > MAX_HASHTAGS:
+                warn("hashtags", f"{len(content.hashtags)} hashtags; keep it to {MAX_HASHTAGS} or fewer")
+            if re.search(r"\*\*|__|^#{1,6}\s", content.body, re.MULTILINE):
+                warn("markdown", "social posts are plain text; Markdown symbols will show literally")
+        if kind in (ActionKind.EMAIL_CAMPAIGN, ActionKind.OUTREACH):
+            subject = (content.subject or "").strip()
+            if not subject:
+                err("subject_missing", "email needs a subject")
+            elif len(subject) > self.cfg.checks.email_subject_max:
+                warn(
+                    "subject_long",
+                    f"subject is {len(subject)} characters (limit {self.cfg.checks.email_subject_max})",
+                )
+        if kind == ActionKind.EMAIL_CAMPAIGN:
+            org = self.app.kb.facts.organization
+            if not org.imprint_url or not org.address:
+                err(
+                    "footer_facts",
+                    "facts.yaml needs organization.imprint_url and organization.address for the email footer",
+                )
+
+        # Placeholders.
+        for match in _PLACEHOLDER.finditer(full_text):
+            err("placeholder", f"unfinished text: {match.group(0)!r}")
+            break
+
+        # Links.
+        allowed = [d.lower() for d in self.cfg.checks.allowed_link_domains]
+        known = {strip_utm(u).rstrip("/") for u in self.app.kb.known_urls()}
+        urls = sorted(set(find_urls(full_text)))
+        for url in urls:
+            bare = strip_utm(url).rstrip("/")
+            if not (domain_matches(host_of(url), allowed) or bare in known):
+                err("unknown_link", f"link not in the knowledge base or allowed domains: {url}")
+                continue
+            if url.startswith("http://"):
+                warn("insecure_link", f"use https: {url}")
+            if verify_links:
+                problem = self._verify(url)
+                if problem:
+                    issues.append(problem)
+        cta = self.app.kb.link((item.brief or {}).get("cta_link"))
+        if cta and strip_utm(cta).rstrip("/") not in {strip_utm(u).rstrip("/") for u in urls}:
+            warn("cta_missing", f"the call-to-action link is missing: {cta}")
+
+        # Dates must come from the facts (or be the publish date / the moment's date).
+        ref = to_local(item.scheduled_for, self.app.tz).date()
+        allowed_dates = set(self.app.kb.known_dates()) | {ref}
+        moment_ref = (item.brief or {}).get("ref")
+        for moment in self.app.season.moments:
+            if moment.id == moment_ref:
+                allowed_dates.add(moment.date)
+        for phrase, value in extract_dates(full_text, ref):
+            if value not in allowed_dates:
+                message = f"date {phrase!r} ({value.isoformat()}) is not in facts.yaml"
+                if self.cfg.checks.allow_unknown_dates:
+                    warn("unknown_date", message)
+                else:
+                    err("unknown_date", message)
+
+        # Personal data in public posts.
+        if kind == ActionKind.SOCIAL_POST:
+            contact = (self.app.kb.facts.organization.contact_email or "").lower()
+            for address in _EMAIL.findall(content.body):
+                if address.lower() != contact:
+                    err("personal_data", f"email address in a public post: {address}")
+            if _PHONE.search(content.body):
+                warn("phone_number", "the post contains what looks like a phone number")
+
+        # Generic phrasing.
+        phrases = list(self.cfg.checks.banned_phrases)
+        if self.cfg.checks.builtin_style_rules:
+            phrases += BUILTIN_PHRASES.get(item.language, []) + BUILTIN_PHRASES["en"]
+        lowered = full_text.lower()
+        severity = Severity(self.cfg.checks.banned_phrase_severity)
+        for phrase in dict.fromkeys(p.lower() for p in phrases):
+            if phrase and phrase in lowered:
+                issues.append(
+                    Issue(code="banned_phrase", severity=severity, message=f"avoid the phrase {phrase!r}")
+                )
+        if self.cfg.checks.builtin_style_rules and full_text.count("!") > 2:
+            warn("exclamations", f"{full_text.count('!')} exclamation marks; one is plenty")
+
+        # Media.
+        for media in content.media:
+            if media.asset_id and self.app.kb.asset(media.asset_id) is None:
+                err("unknown_asset", f"asset {media.asset_id} is not in assets.yaml")
+            if not media.url.startswith("https://"):
+                err("media_url", f"media must be served over https: {media.url}")
+            if not media.alt:
+                warn("alt_text", "an image has no alt text")
+        channel_conf = self.cfg.channels.get(item.channel)
+        if channel_conf and channel_conf.type == "instagram" and not content.media:
+            err("media_required", "instagram posts need an image from the asset library")
+        return issues
+
+    def _verify(self, url: str) -> Issue | None:
+        if url in self._link_cache:
+            return self._link_cache[url]
+        result: Issue | None = None
+        try:
+            with httpx.Client(
+                timeout=8.0, follow_redirects=True, headers={"User-Agent": USER_AGENT}
+            ) as client:
+                response = client.head(url)
+                if response.status_code in (403, 405, 501):
+                    response = client.get(url)
+                if response.status_code >= 400:
+                    result = Issue(
+                        code="broken_link",
+                        severity=Severity.ERROR,
+                        message=f"link returns HTTP {response.status_code}: {url}",
+                    )
+        except httpx.HTTPError as exc:
+            result = Issue(
+                code="link_unverified",
+                severity=Severity.WARNING,
+                message=f"could not reach {url} ({exc.__class__.__name__})",
+            )
+        self._link_cache[url] = result
+        return result
+
+    # ------------------------------------------------------------------ model review
+
+    def llm_review(self, item: ItemRow, content: Content) -> list[Issue]:
+        system = render_prompt(
+            "checker",
+            program=self.app.kb.facts.program.name,
+            language_name=language_name(item.language),
+            voice=self.app.kb.voice_for(item.language),
+            knowledge=self.app.kb.prompt_context(),
+        )
+        audience_desc = ""
+        conf = self.cfg.channels.get(item.channel)
+        if conf and item.audience and item.audience in conf.audiences:
+            audience_desc = conf.audiences[item.audience].description
+        user = context_block(
+            {
+                "item": {
+                    "kind": item.kind,
+                    "channel": item.channel,
+                    "audience": item.audience,
+                    "audience_description": audience_desc,
+                    "language": item.language,
+                    "brief": item.brief,
+                },
+                "draft": content.model_dump(mode="json"),
+            }
+        )
+        try:
+            review = complete_json(
+                self.app.llm.for_role("checker"), system=system, user=user, schema=ReviewOutput
+            )
+        except LLMError as exc:
+            log.warning("checker model review failed for %s: %s", item.id, exc)
+            return [
+                Issue(
+                    code="review_unavailable",
+                    severity=Severity.WARNING,
+                    source="llm",
+                    message="the model review could not run; read this draft with extra care",
+                )
+            ]
+        return [
+            Issue(code=i.code, severity=Severity(i.severity), message=i.message, source="llm")
+            for i in review.issues
+        ]

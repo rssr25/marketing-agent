@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}{{ item.kind | replace('_', ' ') }}{% endblock %}
+{% block content %}
+<p class="small"><a href="/">&larr; Queue</a></p>
+<h1>{{ (content.subject if content and content.subject else item.brief.intent) | truncate(120) }}</h1>
+<div class="grid">
+  <div>
+    {% if report and report.issues %}
+    <div class="panel">
+      <h2 style="margin-top:0">Checks</h2>
+      <ul class="issues">
+        {% for i in report.issues %}<li class="{{ i.severity }}"><strong>{{ i.severity }}</strong> · {{ i.message }} <span class="muted small">({{ i.code }}, {{ i.source }})</span></li>{% endfor %}
+      </ul>
+      {% if report.errors %}<p class="small muted">Errors block approval. Fix them by editing below, or correct the knowledge base and let the agent rewrite.</p>{% endif %}
+    </div>
+    {% endif %}
+
+    <div class="panel">
+      <h2 style="margin-top:0">Preview</h2>
+      {% if not content %}
+        <p class="muted">No draft yet. The writer picks this item up on its next run.</p>
+      {% elif preview_html %}
+        <dl class="meta"><dt>Subject</dt><dd>{{ content.subject }}</dd><dt>Preheader</dt><dd>{{ content.preheader or '—' }}</dd></dl>
+        <p></p>
+        <iframe class="email" sandbox="" srcdoc="{{ preview_html }}" title="Email preview"></iframe>
+      {% elif social_text is not none %}
+        <div class="post">{{ social_text }}</div>
+        <p class="small muted">{{ social_text | length }}{% if limit %} / {{ limit }}{% endif %} characters</p>
+        {% if content.media %}<div class="media">{% for m in content.media %}<img src="{{ m.url }}" alt="{{ m.alt }}" title="{{ m.alt }}">{% endfor %}</div>{% endif %}
+      {% else %}
+        {% if content.recipient %}<p><strong>To:</strong> {{ content.recipient }}</p>{% endif %}
+        {% if content.subject %}<p><strong>Subject:</strong> {{ content.subject }}</p>{% endif %}
+        <div class="post">{{ content.body }}</div>
+      {% endif %}
+    </div>
+
+    {% if content and can_decide and item.status in ('pending_approval', 'needs_attention', 'check_failed', 'scheduled') %}
+    <div class="panel">
+      <details {% if item.status == 'needs_attention' %}open{% endif %}>
+        <summary>Edit</summary>
+        <form method="post" action="/items/{{ item.id }}/edit">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          {% if item.kind == 'outreach' %}<label>Recipient</label><input type="text" name="recipient" value="{{ content.recipient or '' }}">{% endif %}
+          {% if item.kind in ('email_campaign', 'outreach') %}
+          <label>Subject</label><input type="text" name="subject" value="{{ content.subject or '' }}">
+          {% endif %}
+          {% if item.kind == 'email_campaign' %}
+          <label>Preheader</label><input type="text" name="preheader" value="{{ content.preheader or '' }}">
+          {% endif %}
+          <label>{{ 'Body (Markdown)' if item.kind != 'social_post' else 'Text' }}</label>
+          <textarea name="body">{{ content.body }}</textarea>
+          {% if item.kind == 'social_post' %}
+          <label>Hashtags (without #, separated by spaces)</label>
+          <input type="text" name="hashtags" value="{{ content.hashtags | join(' ') }}">
+          {% if assets %}
+          <label>Images</label>
+          {% set chosen = content.media | map(attribute='asset_id') | list %}
+          {% for a in assets %}<label style="display:inline-block;margin-right:12px;color:var(--ink)"><input type="checkbox" name="asset_ids" value="{{ a.id }}" {% if a.id in chosen %}checked{% endif %}> {{ a.id }}</label>{% endfor %}
+          {% endif %}
+          {% endif %}
+          <p><button class="primary">Save and re-check</button> <span class="small muted">Saving clears any approval.</span></p>
+        </form>
+      </details>
+    </div>
+    {% endif %}
+  </div>
+
+  <div>
+    <div class="panel">
+      <dl class="meta">
+        <dt>Status</dt><dd><span class="chip {{ item.status }}">{{ item.status | replace('_', ' ') }}</span></dd>
+        <dt>Kind</dt><dd>{{ item.kind | replace('_', ' ') }}</dd>
+        <dt>Channel</dt><dd>{{ item.channel }}{% if item.audience %} / {{ item.audience }}{% endif %}</dd>
+        <dt>Language</dt><dd>{{ item.language }}</dd>
+        <dt>When</dt><dd>{{ item.scheduled_for | local }}</dd>
+        <dt>Autonomy</dt><dd>{{ item.autonomy | replace('_', ' ') }}</dd>
+        {% if approver %}<dt>Approver today</dt><dd>{{ approver }}</dd>{% endif %}
+        {% if item.approved_by %}<dt>Approved by</dt><dd>{{ item.approved_by }}, {{ item.approved_at | local("%d %b %H:%M") }}</dd>{% endif %}
+        {% if item.veto_deadline %}<dt>Veto until</dt><dd>{{ item.veto_deadline | local }}</dd>{% endif %}
+        {% if item.external_url %}<dt>Published</dt><dd><a href="{{ item.external_url }}" rel="noopener">{{ item.external_id or 'view' }}</a></dd>
+        {% elif item.external_id %}<dt>Provider id</dt><dd>{{ item.external_id }}</dd>{% endif %}
+        {% if item.error %}<dt>Note</dt><dd style="color:var(--bad)">{{ item.error }}</dd>{% endif %}
+      </dl>
+    </div>
+
+    <div class="panel">
+      <h2 style="margin-top:0">Brief</h2>
+      <p>{{ item.brief.intent }}</p>
+      {% if item.brief.angle %}<p class="small"><span class="muted">Angle:</span> {{ item.brief.angle }}</p>{% endif %}
+      {% if item.brief.reason %}<p class="small"><span class="muted">Why:</span> {{ item.brief.reason }}</p>{% endif %}
+      <p class="small muted">Source: {{ item.brief.source }}{% if item.brief.ref %} ({{ item.brief.ref }}){% endif %}</p>
+    </div>
+
+    {% if can_decide %}
+    <div class="panel">
+      <h2 style="margin-top:0">Decide</h2>
+      <div class="actions">
+        {% if item.status == 'pending_approval' and report and report.passed %}
+        <form method="post" action="/items/{{ item.id }}/approve">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="content_hash" value="{{ item.content_hash }}">
+          <button class="primary">{{ 'Approve: I will send it myself' if draft_only else 'Approve' }}</button>
+        </form>
+        {% endif %}
+        {% if item.kind == 'email_campaign' and content %}
+        <form method="post" action="/items/{{ item.id }}/test"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Send me a test</button></form>
+        {% endif %}
+        {% if vetoable %}
+        <form method="post" action="/items/{{ item.id }}/veto"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Stop it</button></form>
+        {% endif %}
+        {% if item.status == 'scheduled' %}
+        <form method="post" action="/items/{{ item.id }}/cancel"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Cancel</button></form>
+        {% endif %}
+      </div>
+      {% if item.status in ('pending_approval', 'needs_attention', 'check_failed', 'planned', 'scheduled', 'failed') %}
+      <form method="post" action="/items/{{ item.id }}/reject">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Reject with a reason (helps the planner)</label>
+        <input type="text" name="reason" placeholder="e.g. too early for this audience">
+        <p><button class="danger">Reject</button></p>
+      </form>
+      {% endif %}
+      {% if item.status in ('pending_approval', 'scheduled', 'needs_attention', 'failed') %}
+      <form method="post" action="/items/{{ item.id }}/reschedule">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Move to ({{ project.timezone }})</label>
+        <input type="datetime-local" name="when" value="{{ local_when_input }}">
+        <p><button>Reschedule</button></p>
+      </form>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="panel">
+      <h2 style="margin-top:0">History</h2>
+      <table><tbody>
+      {% for h in history %}<tr><td class="small">{{ h.ts | local("%d %b %H:%M") }}</td><td class="small">{{ h.action }}</td><td class="small muted">{{ h.actor }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,117 @@
+# Quickstart: runs fully offline. The "fake" model and the console channels write to ./data/outbox
+# instead of calling any provider, so you can try the whole flow before connecting real accounts.
+# See docs/configuration.md for every option.
+
+project:
+  name: Example Science Outreach
+  timezone: Europe/Berlin
+  languages: [en, de]
+  public_base_url: http://localhost:8000
+  secret_key: ${MA_SECRET_KEY}
+  data_dir: ./data
+  horizon_days: 14
+
+database:
+  url: sqlite:///./data/marketing-agent.db
+
+knowledge:
+  path: ./knowledge
+
+season:
+  path: ./season.yaml
+
+llm:
+  default: offline
+  providers:
+    offline:
+      type: fake
+    # claude:
+    #   type: anthropic
+    #   model: claude-sonnet-5-5
+    #   api_key: ${ANTHROPIC_API_KEY}
+    # local:
+    #   type: openai_compatible
+    #   base_url: http://localhost:11434/v1
+    #   model: llama3.1
+
+channels:
+  newsletter:
+    kind: email
+    type: console
+    description: Newsletter for teachers who opted in
+    audiences:
+      teachers:
+        description: teachers who asked to hear about new programs
+        language: en
+        basis: consent
+  linkedin:
+    kind: social
+    type: console
+    language: en
+    settings:
+      network: linkedin
+      max_length: 3000
+  bluesky:
+    kind: social
+    type: console
+    language: en
+    settings:
+      network: bluesky
+      max_length: 300
+
+approvals:
+  notifiers:
+    log:
+      type: console
+
+# Local use only: the dashboard refuses to start on anything but localhost with mode "none".
+auth:
+  mode: none
+
+policy:
+  autonomy:
+    email_campaign: one_tap
+    social_post: one_tap
+    outreach: draft_only
+    report: auto
+  caps:
+    - channel: "*"
+      kind: social_post
+      max_items: 1
+      per_days: 1
+    - channel: newsletter
+      max_items: 1
+      per_days: 7
+  audience_cooldown_days: 7
+  quiet_hours:
+    start: "21:00"
+    end: "07:00"
+  blocked_weekdays:
+    email_campaign: [sat, sun]
+
+checks:
+  allowed_link_domains: [example.org]
+  verify_links: false
+  llm_review: true
+  max_rewrites: 2
+
+utm:
+  enabled: true
+
+signals:
+  sources:
+    registrations:
+      type: csv
+      settings:
+        path: ./signals.csv
+        metric: registrations
+        date_field: date
+        value_field: count
+        dimension_fields: [referral_source]
+
+schedule:
+  signals: "0 2 * * *"
+  plan: "30 2 * * *"
+  prepare: "*/15 * * * *"
+  publish: "*/5 * * * *"
+  analyst: "0 8 * * mon"

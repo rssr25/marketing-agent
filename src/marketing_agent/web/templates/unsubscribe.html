@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Unsubscribe{% endblock %}
+{% block content %}
+<div class="panel" style="max-width:560px;margin:40px auto">
+  {% if done %}
+    <h1>You are unsubscribed</h1>
+    <p>You will not receive further emails from {{ project.name }} on this list.</p>
+  {% else %}
+    <h1>Unsubscribe</h1>
+    <p>Stop receiving emails from {{ project.name }} on this list?</p>
+    <form method="post" action="/unsubscribe/{{ token }}"><button class="primary">Unsubscribe</button></form>
+  {% endif %}
+</div>
+{% endblock %}

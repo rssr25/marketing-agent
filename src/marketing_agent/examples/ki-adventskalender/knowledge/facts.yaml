@@ -1,0 +1,33 @@
+# Only facts that are confirmed belong here. Fields marked "fill in" block emails until they are set.
+
+organization:
+  name: Deutsches Forschungszentrum für Künstliche Intelligenz (DFKI) und RPTU Kaiserslautern-Landau
+  imprint_url: null        # fill in: the calendar's imprint page
+  privacy_url: null        # fill in: the calendar's privacy page
+  contact_email: null      # fill in
+  address: null            # fill in: postal address for the email footer
+
+program:
+  name: KI-Adventskalender
+  description: >-
+    A free, web-based advent calendar for secondary school students with a small data and AI challenge
+    behind each door from 1 to 24 December.
+  audience: secondary school students and their teachers
+
+links:
+  home: https://ki-adventskalender.de/
+  home_en: https://ki-adventskalender.de/en
+
+dates:
+  door_1_2027: 2027-12-01     # confirm
+  last_door_2027: 2027-12-24  # confirm
+
+facts:
+  - Taking part is free.
+  - A new door opens every day from 1 to 24 December at midnight CET.
+  - Each door stays open for one week after it opens.
+  - Each task takes about 15 to 20 minutes and needs no special software.
+  - Students can take part individually or as a class.
+  - The calendar is a non-profit initiative of DFKI and RPTU Kaiserslautern-Landau.
+
+hashtags: [KIAdventskalender]

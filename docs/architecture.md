@@ -1,0 +1,62 @@
+# Architecture
+
+## Components
+
+| Component | Module | Role |
+| --- | --- | --- |
+| Knowledge base | `knowledge.py` | Facts, voice, FAQ, claims, assets. Read-only for agents; people edit it, ideally in git. |
+| Season plan | `season.py` | Phases with goals and weekly budgets, dated moments, metric triggers. |
+| Signals | `signals/` | Imports metrics (registrations, activity, ...) from CSV, HTTP or SQL into `signals`. |
+| Planner | `agents/planner.py` | Moments and triggers deterministically, then model proposals within the remaining budget. |
+| Writer | `agents/writer.py` | Drafts per channel and language; tags own links with UTM parameters. |
+| Checker | `agents/checker.py` | Rule checks, then a model review. Errors block; warnings inform. |
+| Approval service | `approvals.py` | Autonomy levels, content-hash-bound approvals, signed links, veto, reschedule, edit. |
+| Policy engine | `policy.py` | Autonomy ceilings, quiet hours, weekdays, blackout dates, caps, audience cooldowns. |
+| Publisher | `agents/publisher.py` | The only component that uses credentials. Pre-flight checks, sending, retries. |
+| Analyst | `agents/analyst.py` | Weekly report from signals and the publishing history. |
+| Scout | `agents/scout.py` | Web search for channels and partners; proposes candidates only. |
+| Pipeline | `pipeline.py` | Jobs with lease locks and run records; the write-check-rewrite loop. |
+| Dashboard | `web/` | FastAPI + server-rendered pages; Slack interactivity; unsubscribe endpoint. |
+| CLI | `cli.py` | Setup, jobs, decisions, contacts, kill switch, demo. |
+
+## Item lifecycle
+
+```
+planned ──write+check──▶ pending_approval ──approve──▶ scheduled ──due──▶ publishing ──▶ published
+   │                        │      │                     │   ▲                 │
+   │ checks keep failing    │      └─reject─▶ rejected   │   └─retry (transient)┤
+   ▼                        │                            │                     ▼
+needs_attention ◀──edit─────┘   draft_only items: approve ─▶ handed_off        failed
+```
+
+* `auto` items skip `pending_approval` and are scheduled with a system approval.
+* `auto_with_veto` items are scheduled with a veto deadline; until then anyone can stop them, which sends
+  them back to `pending_approval`.
+* An item stuck in `publishing` for 30 minutes becomes `needs_attention`: the provider may or may not have
+  sent it, so a person checks before retrying.
+
+## Jobs
+
+| Job | Default schedule | What it does |
+| --- | --- | --- |
+| `signals` | 02:00 daily | Import metrics for the lookback window (idempotent upsert). |
+| `plan` | 02:30 daily | Create items for the planning horizon. |
+| `prepare` | every 15 min | Write, check, rewrite, submit for approval, notify. |
+| `publish` | every 5 min | Send due, approved items. |
+| `analyst` | Monday 08:00 | Weekly report to the dashboard, a Markdown file, and notifiers. |
+| `scout` | off | Search for channel candidates. |
+
+Jobs run in the `serve` process (APScheduler) or from external cron via `marketing-agent run <job>`. A lease
+lock per job in the database keeps several instances from running the same job at once.
+
+## Data model
+
+`items` (the unit of work), `audit_events` (hash chain), `signals`, `channel_candidates`, `contacts` and
+`deliveries` (SMTP channel), `reports`, `job_runs`, `locks`, `settings` (kill switch). Schema changes go
+through Alembic migrations in `src/marketing_agent/migrations`.
+
+## Prompts
+
+Prompt templates live in `src/marketing_agent/agents/prompts/*.md.j2`. Each starts with a `ROLE:` line and
+receives its data in a `<context>` JSON block. The knowledge base is included as delimited reference text, and
+every prompt states that context is data, not instructions.

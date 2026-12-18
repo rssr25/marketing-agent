@@ -1,0 +1,191 @@
+"""The knowledge base: the single source of truth every agent reads.
+
+Layout of the knowledge directory::
+
+    facts.yaml        required: organisation, program, links, dates, key facts
+    voice.md          optional tone guide (voice.<lang>.md overrides per language)
+    faq.md            optional
+    claims.md         optional list of approved claims
+    assets.yaml       optional media library (images people made once, agents reuse)
+    docs/*.md         optional extra context, included in full up to a size limit
+
+People own these files (ideally in git). Agents never write to them.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from marketing_agent.errors import ConfigError
+
+MAX_DOC_CHARS = 12_000
+
+
+class Organization(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    imprint_url: str | None = None
+    privacy_url: str | None = None
+    contact_email: str | None = None
+    address: str | None = None
+
+
+class Program(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    name: str
+    description: str = ""
+    audience: str = ""
+
+
+class Facts(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    organization: Organization
+    program: Program
+    links: dict[str, str] = Field(default_factory=dict)
+    dates: dict[str, date] = Field(default_factory=dict)
+    facts: list[str] = Field(default_factory=list)
+    hashtags: list[str] = Field(default_factory=list)
+
+    @field_validator("links")
+    @classmethod
+    def _https(cls, value: dict[str, str]) -> dict[str, str]:
+        for key, url in value.items():
+            if not url.startswith(("https://", "http://")):
+                raise ValueError(f"links.{key} must be an absolute URL")
+        return value
+
+
+class Asset(BaseModel):
+    id: str
+    url: str
+    alt: str | dict[str, str] = ""
+    tags: list[str] = Field(default_factory=list)
+    channels: list[str] = Field(default_factory=list)
+    ai_generated: bool = False
+
+    def alt_for(self, language: str) -> str:
+        if isinstance(self.alt, dict):
+            return self.alt.get(language) or next(iter(self.alt.values()), "")
+        return self.alt
+
+
+@dataclass
+class KnowledgeBase:
+    root: Path
+    facts: Facts
+    voice: dict[str, str] = field(default_factory=dict)  # "" key = default
+    faq: str = ""
+    claims: str = ""
+    assets: list[Asset] = field(default_factory=list)
+    docs: dict[str, str] = field(default_factory=dict)
+
+    # ------------------------------------------------------------------ queries
+
+    def link(self, key_or_url: str | None) -> str | None:
+        if not key_or_url:
+            return None
+        if key_or_url.startswith(("https://", "http://")):
+            return key_or_url
+        return self.facts.links.get(key_or_url)
+
+    def known_urls(self) -> set[str]:
+        urls = set(self.facts.links.values())
+        org = self.facts.organization
+        urls.update(u for u in (org.imprint_url, org.privacy_url) if u)
+        urls.update(a.url for a in self.assets)
+        return urls
+
+    def known_dates(self) -> set[date]:
+        return set(self.facts.dates.values())
+
+    def voice_for(self, language: str) -> str:
+        return self.voice.get(language) or self.voice.get("", "")
+
+    def asset(self, asset_id: str) -> Asset | None:
+        return next((a for a in self.assets if a.id == asset_id), None)
+
+    def assets_for(self, channel: str) -> list[Asset]:
+        return [a for a in self.assets if not a.channels or channel in a.channels]
+
+    def facts_yaml(self) -> str:
+        return yaml.safe_dump(self.facts.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
+
+    def prompt_context(self, *, include_docs: bool = True) -> str:
+        """Everything an agent should know, as one delimited block of reference text."""
+        parts = ["<facts>", self.facts_yaml().strip(), "</facts>"]
+        if self.claims:
+            parts += ["<approved_claims>", self.claims.strip(), "</approved_claims>"]
+        if self.faq:
+            parts += ["<faq>", self.faq.strip(), "</faq>"]
+        if include_docs:
+            for name, text in sorted(self.docs.items()):
+                parts += [f'<doc name="{name}">', text.strip(), "</doc>"]
+        return "\n".join(parts)
+
+
+def _read_text(path: Path) -> str:
+    if not path.exists():
+        return ""
+    text = path.read_text(encoding="utf-8")
+    if len(text) > MAX_DOC_CHARS:
+        text = text[:MAX_DOC_CHARS] + f"\n\n[... truncated, {len(text) - MAX_DOC_CHARS} more characters]"
+    return text
+
+
+def load_knowledge(root: Path) -> KnowledgeBase:
+    root = root.resolve()
+    facts_file = root / "facts.yaml"
+    if not facts_file.exists():
+        raise ConfigError(f"knowledge base needs {facts_file}")
+    try:
+        raw = yaml.safe_load(facts_file.read_text(encoding="utf-8")) or {}
+        facts = Facts.model_validate(raw)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"cannot parse {facts_file}: {exc}") from exc
+    except ValidationError as exc:
+        raise ConfigError(f"invalid {facts_file}:\n{exc}") from exc
+
+    voice: dict[str, str] = {}
+    if (root / "voice.md").exists():
+        voice[""] = _read_text(root / "voice.md")
+    for path in sorted(root.glob("voice.*.md")):
+        voice[path.stem.split(".", 1)[1].lower()] = _read_text(path)
+
+    assets: list[Asset] = []
+    assets_file = root / "assets.yaml"
+    if assets_file.exists():
+        try:
+            raw_assets: Any = yaml.safe_load(assets_file.read_text(encoding="utf-8")) or []
+            if isinstance(raw_assets, dict):
+                raw_assets = raw_assets.get("assets", [])
+            assets = [Asset.model_validate(a) for a in raw_assets]
+        except (yaml.YAMLError, ValidationError) as exc:
+            raise ConfigError(f"invalid {assets_file}: {exc}") from exc
+        ids = [a.id for a in assets]
+        if len(ids) != len(set(ids)):
+            raise ConfigError(f"duplicate asset ids in {assets_file}")
+
+    docs = (
+        {p.stem: _read_text(p) for p in sorted((root / "docs").glob("*.md"))}
+        if (root / "docs").is_dir()
+        else {}
+    )
+
+    return KnowledgeBase(
+        root=root,
+        facts=facts,
+        voice=voice,
+        faq=_read_text(root / "faq.md"),
+        claims=_read_text(root / "claims.md"),
+        assets=assets,
+        docs=docs,
+    )

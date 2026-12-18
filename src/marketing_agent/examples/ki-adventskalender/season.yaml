@@ -1,0 +1,57 @@
+# Season 2027. Phases follow the rollout plan; thresholds and moments are starting points to adjust.
+campaign: ki-adventskalender-2027
+
+phases:
+  - name: prepare
+    start: 2027-01-01
+    end: 2027-01-31
+    goal: Thank participants, share results, collect what worked.
+    channels: [linkedin]
+    weekly_budget: {social_post: 1}
+
+  - name: build
+    start: 2027-02-01
+    end: 2027-06-30
+    goal: Build relationships with teachers, multipliers and partners; grow the opt-in teacher list.
+    channels: [linkedin]
+    weekly_budget: {social_post: 1}
+
+  - name: summer
+    start: 2027-07-01
+    end: 2027-08-31
+    goal: Quiet period during school holidays.
+    channels: []
+    weekly_budget: {}
+
+  - name: announce
+    start: 2027-09-01
+    end: 2027-11-30
+    goal: Teachers plan their December; get classes registered.
+    channels: [linkedin, instagram, newsletter]
+    weekly_budget: {social_post: 3, email_campaign: 1}
+
+  - name: run
+    start: 2027-12-01
+    end: 2027-12-31
+    goal: Keep participants going; early drop-off is the biggest leak, and most who reach Day 12 finish.
+    channels: [linkedin, instagram, newsletter]
+    weekly_budget: {social_post: 7, email_campaign: 1}
+
+moments:
+  - id: door-1
+    date: 2027-12-01
+    time: "07:30"
+    title: Door 1 is open
+    brief: The first door is open. Say what kind of task is behind it and how long it takes; invite classes that have not registered yet.
+    channels: [instagram, linkedin]
+    cta_link: home
+
+  - id: midpoint
+    date: 2027-12-10
+    time: "07:30"
+    title: Halfway push before Day 12
+    brief: Encourage participants who started to keep going; doors stay open for a week, so missed ones can still be done.
+    channels: [instagram]
+    cta_link: home
+
+triggers: []

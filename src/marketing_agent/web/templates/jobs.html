@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Jobs{% endblock %}
+{% block content %}
+<h1>Jobs</h1>
+<div class="panel">
+  <table>
+    <thead><tr><th>Job</th><th>Schedule ({{ project.timezone }})</th><th></th></tr></thead>
+    <tbody>
+    {% for j in jobs %}
+    <tr><td>{{ j }}</td><td class="small"><code>{{ schedule.get(j) or 'manual only' }}</code></td>
+      <td>{% if user.role == 'admin' %}<form method="post" action="/jobs/{{ j }}/run"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Run now</button></form>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Contacts stored for the SMTP channel: {{ contacts }}.</p>
+</div>
+<div class="panel">
+  <h2 style="margin-top:0">Recent runs</h2>
+  <table>
+    <thead><tr><th>Job</th><th>Started</th><th>Finished</th><th>Status</th><th>Summary</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+    <tr><td>{{ r.job }}</td><td class="small">{{ r.started_at | local("%d %b %H:%M:%S") }}</td><td class="small">{{ r.finished_at | local("%H:%M:%S") }}</td>
+        <td><span class="chip {{ 'published' if r.status == 'ok' else 'failed' if r.status == 'error' else '' }}">{{ r.status }}</span></td>
+        <td class="small muted">{{ (r.error or (r.summary | tojson)) | truncate(200) }}</td></tr>
+    {% else %}<tr><td colspan="5" class="muted">No runs yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

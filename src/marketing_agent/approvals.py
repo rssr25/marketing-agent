@@ -1,0 +1,332 @@
+"""Human approval.
+
+An approval is bound to the SHA-256 of the exact content that was reviewed. If anyone (person or agent)
+changes the content afterwards, the approval no longer matches and the publisher refuses to send it.
+
+Links in Slack, Teams and email carry short-lived HMAC-signed tokens. Following a link only opens a
+confirmation page; the decision itself needs a POST, so link scanners that pre-fetch URLs cannot approve.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Literal
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.orm import Session
+
+from marketing_agent import audit
+from marketing_agent.clock import Clock, ensure_utc
+from marketing_agent.config import WEEKDAYS, AppConfig
+from marketing_agent.db import ItemRow
+from marketing_agent.errors import ApprovalError
+from marketing_agent.models import ActionKind, Autonomy, CheckReport, Content, ItemStatus
+from marketing_agent.policy import PolicyEngine
+from marketing_agent.repository import get_item, set_content, transition
+
+Purpose = Literal["approve", "reject", "veto"]
+SYSTEM_APPROVERS = ("policy:auto", "policy:auto_with_veto")
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+class Signer:
+    def __init__(self, secret: str) -> None:
+        self._key = hashlib.sha256(b"marketing-agent/approval-links/" + secret.encode("utf-8")).digest()
+
+    def sign(self, data: dict[str, Any], *, ttl: timedelta, now: datetime) -> str:
+        payload = dict(data, exp=int((ensure_utc(now) + ttl).timestamp()))
+        body = _b64(json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+        sig = _b64(hmac.new(self._key, body.encode("ascii"), hashlib.sha256).digest())
+        return f"{body}.{sig}"
+
+    def verify(self, token: str, *, now: datetime) -> dict[str, Any]:
+        try:
+            body, sig = token.split(".", 1)
+        except ValueError as exc:
+            raise ApprovalError("malformed link") from exc
+        expected = _b64(hmac.new(self._key, body.encode("ascii"), hashlib.sha256).digest())
+        if not hmac.compare_digest(sig, expected):
+            raise ApprovalError("this link is not valid")
+        try:
+            payload: dict[str, Any] = json.loads(_unb64(body))
+        except (ValueError, json.JSONDecodeError) as exc:
+            raise ApprovalError("malformed link") from exc
+        if int(payload.get("exp", 0)) < int(ensure_utc(now).timestamp()):
+            raise ApprovalError("this link has expired; open the item in the dashboard instead")
+        return payload
+
+
+@dataclass
+class ApprovalLinks:
+    review_url: str
+    approve_url: str | None
+    reject_url: str | None
+
+
+class ApprovalService:
+    def __init__(self, cfg: AppConfig, policy: PolicyEngine, clock: Clock) -> None:
+        self.cfg = cfg
+        self.policy = policy
+        self.clock = clock
+        self.signer = Signer(cfg.project.secret_key)
+        self.tz = ZoneInfo(cfg.project.timezone)
+
+    # ------------------------------------------------------------------ people
+
+    def approver_for(self, when: datetime) -> str | None:
+        weekday = WEEKDAYS[ensure_utc(when).astimezone(self.tz).weekday()]
+        return self.cfg.approvals.rota.get(weekday)
+
+    def can_decide(self, actor: str) -> bool:
+        if self.cfg.auth.mode == "none":
+            return True
+        user = self.cfg.auth.user(actor)
+        return user is not None and user.role in ("approver", "admin")
+
+    def _require_decider(self, actor: str) -> None:
+        if not self.can_decide(actor):
+            raise ApprovalError(f"{actor} is not allowed to approve or reject items")
+
+    # ------------------------------------------------------------------ links
+
+    def token(self, item: ItemRow, purpose: Purpose, approver: str | None) -> str:
+        return self.signer.sign(
+            {"p": purpose, "i": item.id, "h": item.content_hash, "u": approver},
+            ttl=timedelta(hours=self.cfg.approvals.link_ttl_hours),
+            now=self.clock.now(),
+        )
+
+    def links(self, item: ItemRow, approver: str | None = None) -> ApprovalLinks:
+        """Approval links. Pass ``approver`` only for links delivered privately to that person; links without
+        an approver require the person who follows them to be signed in."""
+        base = self.cfg.project.public_base_url
+        review = f"{base}/items/{item.id}"
+        if item.status != ItemStatus.PENDING_APPROVAL.value:
+            return ApprovalLinks(review_url=review, approve_url=None, reject_url=None)
+        return ApprovalLinks(
+            review_url=review,
+            approve_url=f"{base}/decide/{self.token(item, 'approve', approver)}",
+            reject_url=f"{base}/decide/{self.token(item, 'reject', approver)}",
+        )
+
+    def read_token(self, token: str) -> dict[str, Any]:
+        return self.signer.verify(token, now=self.clock.now())
+
+    # ------------------------------------------------------------------ transitions
+
+    def submit(self, session: Session, item: ItemRow) -> ItemStatus:
+        """A checked item enters the approval stage according to its autonomy level."""
+        now = self.clock.now()
+        level = Autonomy(item.autonomy)
+        if level == Autonomy.AUTO:
+            target, values = (
+                ItemStatus.SCHEDULED,
+                {
+                    "approved_by": "policy:auto",
+                    "approved_at": now,
+                    "approved_hash": item.content_hash,
+                    "scheduled_for": max(item.scheduled_for, now),
+                },
+            )
+        elif level == Autonomy.AUTO_WITH_VETO:
+            deadline = now + timedelta(minutes=self.cfg.policy.veto_window_minutes)
+            target, values = (
+                ItemStatus.SCHEDULED,
+                {
+                    "approved_by": "policy:auto_with_veto",
+                    "approved_at": now,
+                    "approved_hash": item.content_hash,
+                    "veto_deadline": deadline,
+                    "scheduled_for": max(item.scheduled_for, deadline),
+                },
+            )
+        else:
+            target, values = ItemStatus.PENDING_APPROVAL, {}
+        if not transition(session, item.id, {ItemStatus.PLANNED, ItemStatus.CHECK_FAILED}, target, **values):
+            raise ApprovalError(f"item {item.id} is no longer waiting for submission")
+        audit.record(session, "agent", "item.submitted", item.id, autonomy=level.value, status=target.value)
+        return target
+
+    def approve(self, session: Session, item_id: str, actor: str, content_hash: str) -> ItemStatus:
+        self._require_decider(actor)
+        item = get_item(session, item_id)
+        if item.status != ItemStatus.PENDING_APPROVAL.value:
+            raise ApprovalError(f"item is {item.status}, not waiting for approval")
+        if not content_hash or content_hash != item.content_hash:
+            raise ApprovalError("the content changed after you reviewed it; reload and review again")
+        now = self.clock.now()
+        if Autonomy(item.autonomy) != Autonomy.DRAFT_ONLY and item.scheduled_for < now - timedelta(hours=1):
+            raise ApprovalError("the planned time has passed; reschedule the item before approving it")
+        if Autonomy(item.autonomy) == Autonomy.DRAFT_ONLY:
+            ok = transition(
+                session,
+                item.id,
+                {ItemStatus.PENDING_APPROVAL},
+                ItemStatus.HANDED_OFF,
+                approved_by=actor,
+                approved_at=now,
+                approved_hash=content_hash,
+            )
+            if not ok:
+                raise ApprovalError("item changed while approving; reload")
+            audit.record(session, actor, "item.handed_off", item.id, content_hash=content_hash)
+            return ItemStatus.HANDED_OFF
+
+        decision = self.policy.evaluate(
+            session,
+            kind=ActionKind(item.kind),
+            channel=item.channel,
+            audience=item.audience,
+            when=max(item.scheduled_for, now),
+            exclude_id=item.id,
+            include_pending=False,
+            enforce_volume=(item.brief or {}).get("source") != "moment",
+        )
+        if not decision.allowed:
+            raise ApprovalError("cannot schedule: " + "; ".join(decision.reasons) + ". Pick another time.")
+        ok = transition(
+            session,
+            item.id,
+            {ItemStatus.PENDING_APPROVAL},
+            ItemStatus.SCHEDULED,
+            approved_by=actor,
+            approved_at=now,
+            approved_hash=content_hash,
+            scheduled_for=decision.when,
+            veto_deadline=None,
+        )
+        if not ok:
+            raise ApprovalError("item changed while approving; reload")
+        audit.record(
+            session, actor, "item.approved", item.id, content_hash=content_hash, scheduled_for=decision.when
+        )
+        return ItemStatus.SCHEDULED
+
+    def reject(self, session: Session, item_id: str, actor: str, reason: str = "") -> None:
+        self._require_decider(actor)
+        allowed = {
+            ItemStatus.PENDING_APPROVAL,
+            ItemStatus.CHECK_FAILED,
+            ItemStatus.NEEDS_ATTENTION,
+            ItemStatus.PLANNED,
+            ItemStatus.SCHEDULED,
+            ItemStatus.FAILED,
+        }
+        if not transition(session, item_id, allowed, ItemStatus.REJECTED, error=reason or None):
+            item = get_item(session, item_id)
+            raise ApprovalError(f"item is {item.status} and can no longer be rejected")
+        audit.record(session, actor, "item.rejected", item_id, reason=reason)
+
+    def veto(self, session: Session, item_id: str, actor: str, reason: str = "") -> None:
+        """Stop an auto-with-veto item before its deadline; it goes back to the approval queue."""
+        self._require_decider(actor)
+        item = get_item(session, item_id)
+        if item.status != ItemStatus.SCHEDULED.value or item.approved_by != "policy:auto_with_veto":
+            raise ApprovalError("only scheduled auto-with-veto items can be vetoed")
+        ok = transition(
+            session,
+            item_id,
+            {ItemStatus.SCHEDULED},
+            ItemStatus.PENDING_APPROVAL,
+            approved_by=None,
+            approved_at=None,
+            approved_hash=None,
+            veto_deadline=None,
+        )
+        if not ok:
+            raise ApprovalError("item is already being published")
+        audit.record(session, actor, "item.vetoed", item_id, reason=reason)
+
+    def cancel(self, session: Session, item_id: str, actor: str, reason: str = "") -> None:
+        self._require_decider(actor)
+        if not transition(
+            session, item_id, {ItemStatus.SCHEDULED}, ItemStatus.CANCELLED, error=reason or None
+        ):
+            raise ApprovalError("only scheduled items can be cancelled")
+        audit.record(session, actor, "item.cancelled", item_id, reason=reason)
+
+    def reschedule(self, session: Session, item_id: str, actor: str, when: datetime) -> datetime:
+        self._require_decider(actor)
+        item = get_item(session, item_id)
+        movable = {
+            ItemStatus.PENDING_APPROVAL.value,
+            ItemStatus.SCHEDULED.value,
+            ItemStatus.NEEDS_ATTENTION.value,
+            ItemStatus.FAILED.value,
+        }
+        if item.status not in movable:
+            raise ApprovalError(f"item is {item.status} and cannot be rescheduled")
+        when = ensure_utc(when)
+        if when < self.clock.now():
+            raise ApprovalError("the new time is in the past")
+        decision = self.policy.evaluate(
+            session,
+            kind=ActionKind(item.kind),
+            channel=item.channel,
+            audience=item.audience,
+            when=when,
+            exclude_id=item.id,
+            include_pending=item.status != ItemStatus.SCHEDULED.value,
+            enforce_volume=(item.brief or {}).get("source") != "moment",
+        )
+        if not decision.allowed:
+            raise ApprovalError("; ".join(decision.reasons))
+        item.scheduled_for = decision.when
+        if item.status == ItemStatus.FAILED.value and item.approved_hash == item.content_hash:
+            item.status = ItemStatus.SCHEDULED.value
+            item.publish_attempts = 0
+            item.next_attempt_at = None
+        session.flush()
+        audit.record(session, actor, "item.rescheduled", item_id, scheduled_for=decision.when)
+        return decision.when
+
+    def edit(
+        self,
+        session: Session,
+        item_id: str,
+        actor: str,
+        content: Content,
+        check: Callable[[ItemRow, Content], CheckReport],
+    ) -> CheckReport:
+        """A person edits the content. The approval is cleared and the checks run again."""
+        self._require_decider(actor)
+        item = get_item(session, item_id)
+        editable = {
+            ItemStatus.PENDING_APPROVAL.value,
+            ItemStatus.NEEDS_ATTENTION.value,
+            ItemStatus.CHECK_FAILED.value,
+            ItemStatus.SCHEDULED.value,
+        }
+        if item.status not in editable:
+            raise ApprovalError(f"item is {item.status} and cannot be edited")
+        before = item.content_hash
+        set_content(item, content)
+        report = check(item, content)
+        item.check_report = report.model_dump(mode="json")
+        item.approved_by = item.approved_at = item.approved_hash = None
+        item.veto_deadline = None
+        item.status = (ItemStatus.PENDING_APPROVAL if report.passed else ItemStatus.NEEDS_ATTENTION).value
+        session.flush()
+        audit.record(
+            session,
+            actor,
+            "item.edited",
+            item_id,
+            before=before,
+            after=item.content_hash,
+            errors=len(report.errors),
+        )
+        return report

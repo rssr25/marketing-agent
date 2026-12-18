@@ -1,0 +1,185 @@
+# Configuration
+
+A project is a folder with `config.yaml`, a knowledge folder, an optional `season.yaml`, and `.env` for
+secrets. `${VAR}` and `${VAR:-default}` in `config.yaml` are read from the environment (and `.env` next to the
+config). Blocks with `enabled: false` are not resolved, so disabled channels need no secrets.
+
+Run `marketing-agent doctor` after every change; `--online` also tests credentials.
+
+## `project`
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `name` | required | Shown in the dashboard and emails. |
+| `timezone` | `UTC` | All rules and schedules use this zone. |
+| `languages` | `[en]` | Languages content may be written in. |
+| `default_language` | first language | Used when a channel or audience sets none. |
+| `public_base_url` | `http://localhost:8000` | Base for links in notifications and unsubscribe links. |
+| `secret_key` | required | At least 16 characters; signs approval links and sessions. |
+| `data_dir` | `./data` | Outbox, reports, SQLite database. |
+| `horizon_days` | 14 | How far ahead the planner plans. |
+| `paused` | false | Config-level kill switch (the dashboard/CLI switch is separate). |
+
+## `llm`
+
+```yaml
+llm:
+  default: claude
+  providers:
+    claude: {type: anthropic, model: claude-sonnet-5-5, api_key: "${ANTHROPIC_API_KEY}"}
+    local: {type: openai_compatible, base_url: "http://localhost:11434/v1", model: llama3.1}
+  roles:            # optional per-agent override
+    checker: claude
+    scout: local
+```
+
+Types: `anthropic`, `openai`, `openai_compatible`, `fake`. Common keys: `model`, `api_key`, `base_url`,
+`max_tokens`, `temperature`, `timeout_seconds`, `options`. For `openai_compatible`, `options` takes
+`token_param`, `auth_header` (`bearer` or `api-key`), `headers`, `query`, `body`.
+
+## `channels`
+
+```yaml
+channels:
+  newsletter:
+    kind: email
+    type: mailjet
+    settings: {api_key: "${MAILJET_API_KEY}", api_secret: "${MAILJET_API_SECRET}",
+               sender_name: Team, sender_email: news@example.org}
+    test_recipients: [team@example.org]
+    audiences:
+      teachers: {list_id: "12345", language: de, basis: consent,
+                 description: teachers who subscribed to updates}
+  linkedin:
+    kind: social
+    type: postiz
+    language: de
+    settings: {api_key: "${POSTIZ_API_KEY}", integration_id: "abc", provider: linkedin}
+```
+
+`basis` records the legal basis for mailing an audience (`consent` or `service`) in the audit log of every
+send. Provider settings are listed in [adapters.md](adapters.md).
+
+## `approvals`
+
+```yaml
+approvals:
+  rota: {mon: ana@example.org, tue: ben@example.org}   # the day's approver, shown and notified
+  link_ttl_hours: 72
+  notifiers:
+    slack:
+      type: slack
+      settings: {bot_token: "${SLACK_BOT_TOKEN}", signing_secret: "${SLACK_SIGNING_SECRET}", channel: "#approvals"}
+      events: [pending_approval, needs_attention, failed, report, vetoable]
+```
+
+Events: `pending_approval`, `needs_attention`, `published`, `failed`, `report`, `vetoable`.
+
+## `auth`
+
+| Mode | Use |
+| --- | --- |
+| `password` | Users with scrypt password hashes (`marketing-agent hash-password`). |
+| `header` | Behind an SSO proxy (oauth2-proxy, Authelia, Cloudflare Access) that sets `header_name`. Unknown users get the viewer role. |
+| `none` | Local only; `serve` refuses to bind to anything but localhost. |
+
+Roles: `admin` (everything, including resume and manual jobs), `approver` (decide, edit, pause), `viewer`.
+Link Slack users with `slack_user_id` so their button clicks count as their approval.
+
+## `policy`
+
+```yaml
+policy:
+  autonomy: {email_campaign: one_tap, social_post: one_tap, outreach: draft_only, report: auto}
+  channel_autonomy: {instagram: auto_with_veto}    # per channel, still capped by the code ceilings
+  veto_window_minutes: 120
+  caps:
+    - {channel: instagram, max_items: 1, per_days: 1}
+    - {channel: "*", kind: email_campaign, max_items: 2, per_days: 7}
+  audience_cooldown_days: 7
+  quiet_hours: {start: "20:00", end: "07:00"}
+  blocked_weekdays: {email_campaign: [sat, sun]}
+  blackout_dates: [2027-12-24]
+  max_new_items_per_run: 10
+  max_publish_attempts: 3
+```
+
+Moments from the season plan follow timing rules but are exempt from caps and cooldowns (people planned them).
+
+## `checks`, `utm`, `style`
+
+```yaml
+checks:
+  allowed_link_domains: [example.org]   # links elsewhere must be listed in facts.links
+  verify_links: true                    # HEAD/GET every link while checking
+  banned_phrases: ["world-class"]
+  builtin_style_rules: true             # built-in list of generic phrases per language
+  banned_phrase_severity: warning
+  llm_review: true
+  max_rewrites: 2
+  allow_unknown_dates: false            # dates not in facts.yaml are errors
+utm:
+  enabled: true
+  domains: [example.org]                # defaults to checks.allowed_link_domains
+style:
+  skills: [./skills/antialgorithm]      # SKILL.md folders or files; only the text is used
+```
+
+## `signals`, `scout`, `schedule`
+
+```yaml
+signals:
+  lookback_days: 28
+  sources:
+    platform:
+      type: sql
+      settings:
+        url: "${PLATFORM_DB_URL}"
+        query: |
+          SELECT date(created_at) AS day, 'registrations' AS metric, count(*) AS value, referral_source
+          FROM users WHERE created_at >= :since GROUP BY 1, 4
+scout:
+  enabled: true
+  search: {type: brave, settings: {api_key: "${BRAVE_API_KEY}", country: DE}}
+  queries: ["MINT Wettbewerbe Schule Übersicht"]
+schedule:          # cron expressions in project.timezone; null disables
+  analyst: "0 8 * * mon"
+  scout: "0 9 1 * *"
+```
+
+Signal sources: `csv` (`path`, `date_field`, `value_field`, `metric` or `metric_field`, `dimension_fields`),
+`http_json` (same mapping plus `url`, `headers`, `bearer_token`, `items_path`, `since_param`), `sql`
+(`url`, `query` returning `day`, `metric`, `value` and any dimension columns).
+
+## Knowledge base
+
+```
+knowledge/
+  facts.yaml       organization (name, imprint_url, privacy_url, contact_email, address), program,
+                   links (named URLs usable as CTAs), dates (named dates the Checker accepts), facts, hashtags
+  voice.md         tone guide; voice.de.md etc. override per language
+  faq.md, claims.md, docs/*.md
+  assets.yaml      [{id, url, alt (text or per language), tags, channels, ai_generated}]
+```
+
+Emails need `organization.imprint_url` and `organization.address` for the mandatory footer.
+
+## Season plan
+
+```yaml
+campaign: my-campaign-2027        # utm_campaign
+phases:
+  - {name: announce, start: 2027-09-01, end: 2027-11-30, goal: "...", channels: [linkedin, newsletter],
+     weekly_budget: {social_post: 3, email_campaign: 1}}
+moments:
+  - {id: door-1, date: 2027-12-01, time: "07:30", title: "Door 1", brief: "...", channels: [instagram],
+     languages: [de, en], cta_link: home}
+triggers:
+  - id: slow-week
+    metric: registrations
+    filter: {country: DE}
+    condition: {op: "<", value: 50, window_days: 7, aggregate: sum}
+    action: {channel: newsletter, audience: teachers, intent: "...", send_time: "09:00"}
+    cooldown_days: 7
+    phases: [announce]
+```

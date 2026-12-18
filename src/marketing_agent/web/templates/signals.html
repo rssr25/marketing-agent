@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Signals{% endblock %}
+{% block content %}
+<h1>Signals, last {{ days }} days</h1>
+<p class="small"><a href="?days=7">7 days</a> · <a href="?days=28">28 days</a> · <a href="?days=90">90 days</a></p>
+{% for metric, v in data.items() %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ metric }}</h2>
+  <p><strong>{{ v.this_period }}</strong> <span class="muted">vs {{ v.previous_period }} in the previous {{ days }} days</span></p>
+  {% if v.by_dimension %}
+  <table><tbody>{% for k, n in v.by_dimension.items() %}<tr><td class="small">{{ k }}</td><td class="num">{{ n }}</td></tr>{% endfor %}</tbody></table>
+  {% endif %}
+</div>
+{% else %}
+<div class="panel muted">No signals yet. Configure signals.sources and run the signals job.</div>
+{% endfor %}
+{% endblock %}

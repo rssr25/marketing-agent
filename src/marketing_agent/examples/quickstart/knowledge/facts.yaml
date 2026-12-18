@@ -1,0 +1,30 @@
+# The single source of truth. Agents may only state what is written here (and in the other knowledge files).
+
+organization:
+  name: Example Science Outreach
+  imprint_url: https://example.org/imprint
+  privacy_url: https://example.org/privacy
+  contact_email: hello@example.org
+  address: |
+    1 Example Street
+    12345 Example City
+
+program:
+  name: Example Science Challenge
+  description: A free online challenge with one short science puzzle a day, for secondary school classes.
+  audience: secondary school teachers and their classes
+
+links:
+  home: https://example.org/
+  register: https://example.org/register
+  teachers: https://example.org/teachers
+
+dates:
+  registration_opens: 2026-11-01
+
+facts:
+  - Taking part is free.
+  - Each puzzle takes about 15 minutes and needs no special software.
+  - Teachers can register a whole class or students can join alone.
+
+hashtags: [ScienceEducation, STEM]

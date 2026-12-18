@@ -1,0 +1,130 @@
+"""The application container: configuration, database, knowledge base, policy, LLMs and adapters, created
+once and shared by agents, the scheduler, the CLI and the web dashboard."""
+
+from __future__ import annotations
+
+import logging
+from zoneinfo import ZoneInfo
+
+from marketing_agent.approvals import ApprovalService
+from marketing_agent.channels.base import AdapterContext, Channel, EmailChannel, SocialChannel, build_channel
+from marketing_agent.clock import Clock, to_local
+from marketing_agent.config import AppConfig, load_config
+from marketing_agent.db import Database, ItemRow
+from marketing_agent.errors import ConfigError
+from marketing_agent.knowledge import KnowledgeBase, load_knowledge
+from marketing_agent.llm import LLMRouter
+from marketing_agent.models import ItemStatus
+from marketing_agent.notify import ItemSummary, NotificationHub, build_notifiers
+from marketing_agent.policy import PolicyEngine
+from marketing_agent.repository import content_of, is_paused, report_of
+from marketing_agent.season import SeasonPlan, load_season
+from marketing_agent.skills import StyleSkill, load_skills
+
+log = logging.getLogger(__name__)
+
+
+class App:
+    def __init__(
+        self,
+        cfg: AppConfig,
+        *,
+        clock: Clock | None = None,
+        db: Database | None = None,
+        llm: LLMRouter | None = None,
+        notifications: NotificationHub | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.clock = clock or Clock()
+        self.tz = ZoneInfo(cfg.project.timezone)
+        self.db = db or Database(cfg.database_url())
+        self.kb: KnowledgeBase = load_knowledge(cfg.knowledge_dir)
+        self.season: SeasonPlan = load_season(cfg.season_file, channels=set(cfg.enabled_channels()))
+        self.skills: list[StyleSkill] = load_skills([cfg.resolve(p) for p in cfg.style.skills])
+        self.policy = PolicyEngine(cfg)
+        self.approvals = ApprovalService(cfg, self.policy, self.clock)
+        self.llm = llm or LLMRouter(cfg)
+        self.adapter_ctx = AdapterContext(cfg=cfg, clock=self.clock, db=self.db)
+        self._channels: dict[str, Channel] = {}
+        self._notifications = notifications
+
+    @classmethod
+    def from_path(cls, path: str, **kwargs: object) -> App:
+        return cls(load_config(path), **kwargs)  # type: ignore[arg-type]
+
+    # ------------------------------------------------------------------ adapters
+
+    def channel(self, name: str) -> Channel:
+        if name not in self._channels:
+            self._channels[name] = build_channel(self.cfg, name, self.adapter_ctx)
+        return self._channels[name]
+
+    def email_channel(self, name: str) -> EmailChannel:
+        channel = self.channel(name)
+        if not isinstance(channel, EmailChannel):
+            raise ConfigError(f"channel {name!r} is not an email channel")
+        return channel
+
+    def social_channel(self, name: str) -> SocialChannel:
+        channel = self.channel(name)
+        if not isinstance(channel, SocialChannel):
+            raise ConfigError(f"channel {name!r} is not a social channel")
+        return channel
+
+    @property
+    def notifications(self) -> NotificationHub:
+        if self._notifications is None:
+            self._notifications = NotificationHub(build_notifiers(self.cfg, self.adapter_ctx))
+        return self._notifications
+
+    # ------------------------------------------------------------------ state
+
+    def paused(self) -> bool:
+        with self.db.session() as session:
+            return is_paused(session, self.cfg.project.paused)
+
+    def summary(self, item: ItemRow) -> ItemSummary:
+        content = content_of(item)
+        report = report_of(item)
+        preview = ""
+        title = ""
+        if content:
+            title = content.subject or ""
+            preview = content.social_text() if item.kind == "social_post" else content.body
+        approver = self.approvals.approver_for(item.scheduled_for)
+        return ItemSummary(
+            id=item.id,
+            kind=item.kind,
+            channel=item.channel,
+            audience=item.audience,
+            language=item.language,
+            when_local=f"{to_local(item.scheduled_for, self.tz):%a %d %b %Y %H:%M}",
+            autonomy=item.autonomy,
+            title=title,
+            preview=preview[:3000],
+            intent=(item.brief or {}).get("intent", ""),
+            warnings=[i.message for i in report.warnings] if report else [],
+            errors=[i.message for i in report.errors] if report else [],
+            approver=approver,
+            external_url=item.external_url,
+        )
+
+    def notify_item(self, event: str, item: ItemRow) -> None:
+        # Links never carry an identity: notifications often land in shared channels, so whoever follows a
+        # link signs in (or uses Slack buttons, which map to the Slack user who clicked).
+        links = self.approvals.links(item, None)
+        self.notifications.item_event(event, self.summary(item), links)
+
+    def notify_after_submit(self, item: ItemRow) -> None:
+        if item.status == ItemStatus.PENDING_APPROVAL.value:
+            self.notify_item("pending_approval", item)
+        elif item.status == ItemStatus.SCHEDULED.value and item.approved_by == "policy:auto_with_veto":
+            self.notify_item("vetoable", item)
+
+    def close(self) -> None:
+        for channel in self._channels.values():
+            try:
+                channel.close()
+            except Exception:  # pragma: no cover - best effort
+                log.debug("closing channel %s failed", channel.name, exc_info=True)
+        self.db.dispose()

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Calendar{% endblock %}
+{% block content %}
+<h1>Calendar</h1>
+<p class="muted">Campaign <strong>{{ season.campaign }}</strong>{% if phase %} · phase <strong>{{ phase.name }}</strong> ({{ phase.start }} to {{ phase.end }}){% if phase.goal %}: {{ phase.goal }}{% endif %}{% endif %}</p>
+{% for day, items in days.items() %}
+<div class="panel">
+  <h2 style="margin-top:0">{{ day }}</h2>
+  <table><tbody>
+  {% for s in items %}
+  <tr><td class="small" style="width:70px">{{ s.row.scheduled_for | local("%H:%M") }}</td>
+      <td><a href="/items/{{ s.row.id }}">{{ s.title | truncate(100) }}</a></td>
+      <td class="small">{{ s.row.channel }}{% if s.row.audience %} / {{ s.row.audience }}{% endif %} · {{ s.row.language }}</td>
+      <td><span class="chip {{ s.row.status }}">{{ s.row.status | replace('_', ' ') }}</span></td></tr>
+  {% endfor %}
+  </tbody></table>
+</div>
+{% else %}
+<div class="panel muted">Nothing planned in the next 45 days yet.</div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{{ project.name }}{% endblock %} · marketing-agent</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top"><div class="inner">
+  <a class="brand" href="/">{{ project.name }}</a>
+  {% if user %}
+  <nav>
+    <a href="/" {% if nav_counts.get('pending_approval') %}class="badge" data-count="{{ nav_counts.get('pending_approval') }}"{% endif %}>Queue</a>
+    <a href="/calendar">Calendar</a>
+    <a href="/candidates">Channels</a>
+    <a href="/signals">Signals</a>
+    <a href="/reports">Reports</a>
+    <a href="/jobs">Jobs</a>
+    <a href="/audit">Audit log</a>
+  </nav>
+  <div class="who">
+    <span>{{ user.name or user.email }} · {{ user.role }}</span>
+    {% if auth_mode == 'password' %}
+    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Sign out</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+</div></header>
+<main>
+  {% if paused and user %}
+  <div class="banner paused"><span><strong>Publishing is paused.</strong> Nothing goes out until an admin resumes it.</span>
+    {% if user.role == 'admin' %}<form method="post" action="/resume"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Resume publishing</button></form>{% endif %}
+  </div>
+  {% endif %}
+  {% if msg %}<div class="banner msg">{{ msg }}</div>{% endif %}
+  {% block content %}{% endblock %}
+</main>
+<footer>marketing-agent {{ version }}</footer>
+</body>
+</html>

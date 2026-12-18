@@ -1,0 +1,155 @@
+"""Domain types shared by agents, adapters and the web layer."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from enum import StrEnum
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+class ActionKind(StrEnum):
+    EMAIL_CAMPAIGN = "email_campaign"
+    SOCIAL_POST = "social_post"
+    OUTREACH = "outreach"
+    REPORT = "report"
+
+
+class ItemStatus(StrEnum):
+    PLANNED = "planned"
+    CHECK_FAILED = "check_failed"
+    PENDING_APPROVAL = "pending_approval"
+    SCHEDULED = "scheduled"
+    PUBLISHING = "publishing"
+    PUBLISHED = "published"
+    HANDED_OFF = "handed_off"
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+    FAILED = "failed"
+    NEEDS_ATTENTION = "needs_attention"
+
+
+ACTIVE_STATUSES = {
+    ItemStatus.PLANNED,
+    ItemStatus.CHECK_FAILED,
+    ItemStatus.PENDING_APPROVAL,
+    ItemStatus.SCHEDULED,
+    ItemStatus.PUBLISHING,
+}
+# Items that count against caps and cooldowns: they will go out, or already did.
+COMMITTED_STATUSES = {ItemStatus.SCHEDULED, ItemStatus.PUBLISHING, ItemStatus.PUBLISHED}
+
+
+class Autonomy(StrEnum):
+    """How much an action may do without a person. Ordered from most to least autonomous."""
+
+    AUTO = "auto"
+    AUTO_WITH_VETO = "auto_with_veto"
+    ONE_TAP = "one_tap"
+    DRAFT_ONLY = "draft_only"
+
+    @property
+    def rank(self) -> int:
+        return list(Autonomy).index(self)
+
+    @classmethod
+    def most_restrictive(cls, *levels: Autonomy) -> Autonomy:
+        return max(levels, key=lambda lvl: lvl.rank)
+
+
+# Hard ceilings that configuration cannot loosen.
+MAX_AUTONOMY: dict[ActionKind, Autonomy] = {
+    ActionKind.EMAIL_CAMPAIGN: Autonomy.ONE_TAP,
+    ActionKind.OUTREACH: Autonomy.DRAFT_ONLY,
+    ActionKind.SOCIAL_POST: Autonomy.AUTO,
+    ActionKind.REPORT: Autonomy.AUTO,
+}
+
+
+class Severity(StrEnum):
+    ERROR = "error"
+    WARNING = "warning"
+    INFO = "info"
+
+
+class Brief(BaseModel):
+    intent: str
+    angle: str = ""
+    reason: str = ""
+    cta_link: str | None = None
+    source: Literal["planner", "moment", "trigger", "manual"] = "planner"
+    ref: str | None = None
+    notes: str = ""
+
+
+class MediaRef(BaseModel):
+    url: str
+    alt: str = ""
+    asset_id: str | None = None
+    ai_generated: bool = False
+
+
+class Content(BaseModel):
+    """What gets published. ``body`` is Markdown for email and outreach, plain text for social posts."""
+
+    subject: str | None = None
+    preheader: str | None = None
+    body: str
+    hashtags: list[str] = Field(default_factory=list)
+    media: list[MediaRef] = Field(default_factory=list)
+    recipient: str | None = None
+
+    def canonical_hash(self) -> str:
+        payload = json.dumps(self.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def social_text(self) -> str:
+        text = self.body.strip()
+        missing = [h for h in self.hashtags if h and f"#{h.lstrip('#')}".lower() not in text.lower()]
+        if missing:
+            text += "\n\n" + " ".join(f"#{h.lstrip('#')}" for h in missing)
+        return text
+
+
+class Issue(BaseModel):
+    code: str
+    severity: Severity
+    message: str
+    source: Literal["rules", "llm"] = "rules"
+
+
+class CheckReport(BaseModel):
+    issues: list[Issue] = Field(default_factory=list)
+    checked_at: datetime | None = None
+    content_hash: str | None = None
+
+    @property
+    def errors(self) -> list[Issue]:
+        return [i for i in self.issues if i.severity == Severity.ERROR]
+
+    @property
+    def warnings(self) -> list[Issue]:
+        return [i for i in self.issues if i.severity == Severity.WARNING]
+
+    @property
+    def passed(self) -> bool:
+        return not self.errors
+
+
+@dataclass
+class PublishResult:
+    external_id: str | None = None
+    url: str | None = None
+    details: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class SignalPoint:
+    metric: str
+    day: Any  # datetime.date
+    value: float
+    dims: dict[str, str] = field(default_factory=dict)

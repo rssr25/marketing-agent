@@ -1,0 +1,152 @@
+"""The Writer turns a brief into a draft for one channel and language, using the knowledge base, the voice
+guide and any style skills (for example antialgorithm). Your own links get UTM tags afterwards."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+from marketing_agent.agents.base import context_block, language_name, render_prompt
+from marketing_agent.agents.checker import MAX_HASHTAGS
+from marketing_agent.app import App
+from marketing_agent.channels.base import channel_max_length
+from marketing_agent.clock import to_local
+from marketing_agent.db import ItemRow
+from marketing_agent.llm import complete_json
+from marketing_agent.models import ActionKind, Content, Issue, MediaRef
+from marketing_agent.skills import skills_prompt
+from marketing_agent.utm import slug, tag_links
+
+KIND_LABELS = {
+    ActionKind.EMAIL_CAMPAIGN: "an email campaign",
+    ActionKind.SOCIAL_POST: "a social media post",
+    ActionKind.OUTREACH: "a personal outreach message",
+}
+
+
+class EmailDraft(BaseModel):
+    subject: str
+    preheader: str = ""
+    body_markdown: str
+
+
+class SocialDraft(BaseModel):
+    text: str
+    hashtags: list[str] = Field(default_factory=list)
+    asset_ids: list[str] = Field(default_factory=list)
+
+
+class OutreachDraft(BaseModel):
+    recipient: str
+    subject: str
+    body_markdown: str
+
+
+class Writer:
+    def __init__(self, app: App) -> None:
+        self.app = app
+
+    def draft(
+        self, item: ItemRow, *, previous: Content | None = None, issues: list[Issue] | None = None
+    ) -> Content:
+        kind = ActionKind(item.kind)
+        kb = self.app.kb
+        conf = self.app.cfg.channels.get(item.channel)
+        max_length = channel_max_length(self.app.cfg, item.channel) if conf else None
+        brief = item.brief or {}
+        cta_url = kb.link(brief.get("cta_link"))
+        audience_desc = ""
+        if conf and item.audience and item.audience in conf.audiences:
+            audience_desc = conf.audiences[item.audience].description
+
+        system = render_prompt(
+            "writer",
+            kind=kind.value,
+            kind_label=KIND_LABELS.get(kind, kind.value),
+            program=kb.facts.program.name,
+            org=kb.facts.organization.name,
+            language=item.language,
+            language_name=language_name(item.language),
+            subject_max=self.app.cfg.checks.email_subject_max,
+            max_length=max_length or 3000,
+            max_hashtags=MAX_HASHTAGS,
+            voice=kb.voice_for(item.language),
+            skills=skills_prompt(self.app.skills),
+            knowledge=kb.prompt_context(),
+        )
+        context: dict[str, object] = {
+            "program": kb.facts.program.name,
+            "item": {
+                "kind": kind.value,
+                "channel": item.channel,
+                "network": conf.type if conf else None,
+                "audience": item.audience,
+                "audience_description": audience_desc,
+                "language": item.language,
+                "publish_at_local": f"{to_local(item.scheduled_for, self.app.tz):%A %d %B %Y %H:%M}",
+                "brief": brief,
+                "cta_url": cta_url,
+                "max_length": max_length,
+            },
+            "hashtags": kb.facts.hashtags,
+        }
+        if kind == ActionKind.SOCIAL_POST:
+            context["available_assets"] = [
+                {"id": a.id, "alt": a.alt_for(item.language), "tags": a.tags}
+                for a in kb.assets_for(item.channel)
+            ]
+        if previous is not None:
+            context["previous_draft"] = previous.model_dump(mode="json")
+        if issues:
+            context["fix_these_issues"] = [f"[{i.severity}] {i.code}: {i.message}" for i in issues]
+        user = context_block(context) + "\nWrite the draft now."
+        llm = self.app.llm.for_role("writer")
+
+        if kind == ActionKind.EMAIL_CAMPAIGN:
+            e = complete_json(llm, system=system, user=user, schema=EmailDraft)
+            content = Content(
+                subject=e.subject.strip(), preheader=e.preheader.strip() or None, body=e.body_markdown.strip()
+            )
+        elif kind == ActionKind.OUTREACH:
+            o = complete_json(llm, system=system, user=user, schema=OutreachDraft)
+            content = Content(
+                subject=o.subject.strip(), body=o.body_markdown.strip(), recipient=o.recipient.strip()
+            )
+        else:
+            s = complete_json(llm, system=system, user=user, schema=SocialDraft)
+            tags = list(dict.fromkeys(t.strip().lstrip("#") for t in s.hashtags if t.strip()))
+            media: list[MediaRef] = []
+            for asset_id in s.asset_ids:
+                asset = kb.asset(asset_id)
+                if asset is not None:
+                    media.append(
+                        MediaRef(
+                            url=asset.url,
+                            alt=asset.alt_for(item.language),
+                            asset_id=asset.id,
+                            ai_generated=asset.ai_generated,
+                        )
+                    )
+            content = Content(body=s.text.strip(), hashtags=tags, media=media)
+        return self.tag(item, content)
+
+    def tag(self, item: ItemRow, content: Content) -> Content:
+        """Add UTM parameters to links that point at your own domains."""
+        cfg = self.app.cfg
+        if not cfg.utm.enabled:
+            return content
+        conf = cfg.channels.get(item.channel)
+        kind = ActionKind(item.kind)
+        if kind == ActionKind.OUTREACH:
+            source, medium = "outreach", "referral"
+        else:
+            source = conf.utm_source if conf and conf.utm_source else item.channel
+            medium = cfg.utm.medium_email if kind == ActionKind.EMAIL_CAMPAIGN else cfg.utm.medium_social
+        body = tag_links(
+            content.body,
+            domains=cfg.link_domains(),
+            source=source,
+            medium=medium,
+            campaign=slug(self.app.season.campaign),
+            content=slug((item.brief or {}).get("ref") or item.id[:8], 40),
+        )
+        return content.model_copy(update={"body": body})

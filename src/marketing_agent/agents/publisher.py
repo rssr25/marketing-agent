@@ -1,0 +1,282 @@
+"""The Publisher is the only component that uses provider credentials.
+
+Before sending it re-verifies everything: the kill switch, that the approved content hash still matches the
+content, timing and volume rules. Sending is at-most-once: an item is moved to ``publishing`` atomically
+first, and an item interrupted mid-send is flagged for a person instead of being retried blindly.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from sqlalchemy import select, update
+
+from marketing_agent import audit
+from marketing_agent.app import App
+from marketing_agent.channels.base import EmailChannel
+from marketing_agent.db import ItemRow, utcnow
+from marketing_agent.errors import AdapterError, ConfigError
+from marketing_agent.models import ActionKind, Content, ItemStatus, PublishResult
+from marketing_agent.rendering import RenderedEmail, render_email, render_social
+from marketing_agent.repository import content_of, due_items, get_item, is_paused, transition
+
+log = logging.getLogger(__name__)
+
+STUCK_AFTER = timedelta(minutes=30)
+
+
+@dataclass
+class PublishRun:
+    paused: bool = False
+    published: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
+    retrying: list[str] = field(default_factory=list)
+    deferred: list[str] = field(default_factory=list)
+    flagged: list[str] = field(default_factory=list)
+
+
+class Publisher:
+    def __init__(self, app: App) -> None:
+        self.app = app
+
+    def run(self) -> PublishRun:
+        run = PublishRun()
+        self._flag_stuck(run)
+        with self.app.db.session() as session:
+            if is_paused(session, self.app.cfg.project.paused):
+                run.paused = True
+                return run
+            ids = [i.id for i in due_items(session, self.app.clock.now())]
+        for item_id in ids:
+            self.publish_one(item_id, run)
+        return run
+
+    # ------------------------------------------------------------------ steps
+
+    def _flag_stuck(self, run: PublishRun) -> None:
+        cutoff = self.app.clock.now() - STUCK_AFTER
+        with self.app.db.session() as session:
+            stuck = list(
+                session.scalars(
+                    select(ItemRow).where(
+                        ItemRow.status == ItemStatus.PUBLISHING.value, ItemRow.updated_at < cutoff
+                    )
+                )
+            )
+            for item in stuck:
+                transition(
+                    session,
+                    item.id,
+                    {ItemStatus.PUBLISHING},
+                    ItemStatus.NEEDS_ATTENTION,
+                    error="publishing was interrupted; check the provider before trying again",
+                )
+                audit.record(session, "agent:publisher", "item.stuck", item.id)
+                run.flagged.append(item.id)
+        for item_id in run.flagged:
+            with self.app.db.session() as session:
+                self.app.notify_item("needs_attention", get_item(session, item_id))
+
+    def publish_one(self, item_id: str, run: PublishRun | None = None) -> None:
+        run = run or PublishRun()
+        now = self.app.clock.now()
+        with self.app.db.session() as session:
+            claimed = session.execute(
+                update(ItemRow)
+                .where(ItemRow.id == item_id, ItemRow.status == ItemStatus.SCHEDULED.value)
+                .values(
+                    status=ItemStatus.PUBLISHING.value,
+                    publish_attempts=ItemRow.publish_attempts + 1,
+                    updated_at=utcnow(),
+                )
+            )
+            if getattr(claimed, "rowcount", 0) != 1:
+                return
+            item = get_item(session, item_id)
+            session.refresh(item)
+            problem = self._preflight(session, item)
+            if problem == "deferred":
+                run.deferred.append(item_id)
+                return
+            if problem:
+                transition(
+                    session, item_id, {ItemStatus.PUBLISHING}, ItemStatus.NEEDS_ATTENTION, error=problem
+                )
+                audit.record(session, "agent:publisher", "publish.blocked", item_id, reason=problem)
+                run.flagged.append(item_id)
+            content = content_of(item)
+            snapshot = (item.kind, item.channel, item.audience, item.language, item.id, item.publish_attempts)
+        if problem or content is None:
+            with self.app.db.session() as session:
+                self.app.notify_item("needs_attention", get_item(session, item_id))
+            return
+
+        kind, channel, audience, language, _, attempts = snapshot
+        try:
+            result = self._send(ActionKind(kind), channel, audience, language, item_id, content)
+        except AdapterError as exc:
+            self._on_failure(item_id, str(exc), transient=exc.transient, attempts=attempts, run=run)
+            return
+        except ConfigError as exc:
+            self._on_failure(item_id, str(exc), transient=False, attempts=attempts, run=run)
+            return
+        except Exception as exc:  # unexpected: never retry blindly
+            log.exception("unexpected error publishing %s", item_id)
+            self._on_failure(item_id, f"unexpected error: {exc}", transient=False, attempts=attempts, run=run)
+            return
+
+        with self.app.db.session() as session:
+            transition(
+                session,
+                item_id,
+                {ItemStatus.PUBLISHING},
+                ItemStatus.PUBLISHED,
+                external_id=result.external_id,
+                external_url=result.url,
+                published_at=now,
+                error=None,
+                next_attempt_at=None,
+            )
+            item = get_item(session, item_id)
+            basis = None
+            conf = self.app.cfg.channels.get(channel)
+            if conf and audience and audience in conf.audiences:
+                basis = conf.audiences[audience].basis
+            audit.record(
+                session,
+                "agent:publisher",
+                "item.published",
+                item_id,
+                channel=channel,
+                audience=audience,
+                legal_basis=basis,
+                external_id=result.external_id,
+                content_hash=item.content_hash,
+                approved_by=item.approved_by,
+                details=result.details,
+            )
+            run.published.append(item_id)
+            self.app.notify_item("published", item)
+
+    def _preflight(self, session: object, item: ItemRow) -> str | None:
+        if item.kind in (ActionKind.OUTREACH.value, ActionKind.REPORT.value):
+            return f"{item.kind} items are never published automatically"
+        if not item.content or not item.content_hash:
+            return "item has no content"
+        if not item.approved_by or item.approved_hash != item.content_hash:
+            return "the content changed after it was approved; it needs a new approval"
+        when = self.app.policy.next_allowed_time(ActionKind(item.kind), self.app.clock.now())
+        if when > self.app.clock.now() + timedelta(minutes=1):
+            transition(  # a deferral is not a failed attempt
+                session,  # type: ignore[arg-type]
+                item.id,
+                {ItemStatus.PUBLISHING},
+                ItemStatus.SCHEDULED,
+                scheduled_for=when,
+                publish_attempts=ItemRow.publish_attempts - 1,
+            )
+            audit.record(session, "agent:publisher", "publish.deferred", item.id, until=when)  # type: ignore[arg-type]
+            return "deferred"
+        decision = self.app.policy.evaluate(
+            session,  # type: ignore[arg-type]
+            kind=ActionKind(item.kind),
+            channel=item.channel,
+            audience=item.audience,
+            when=self.app.clock.now(),
+            exclude_id=item.id,
+            include_pending=False,
+            enforce_volume=(item.brief or {}).get("source") != "moment",
+        )
+        if not decision.allowed:
+            return "; ".join(decision.reasons)
+        return None
+
+    def _on_failure(
+        self, item_id: str, message: str, *, transient: bool, attempts: int, run: PublishRun
+    ) -> None:
+        max_attempts = self.app.cfg.policy.max_publish_attempts
+        with self.app.db.session() as session:
+            if transient and attempts < max_attempts:
+                retry_at = self.app.clock.now() + timedelta(minutes=5 * 2 ** (attempts - 1))
+                transition(
+                    session,
+                    item_id,
+                    {ItemStatus.PUBLISHING},
+                    ItemStatus.SCHEDULED,
+                    error=message,
+                    next_attempt_at=retry_at,
+                )
+                audit.record(
+                    session, "agent:publisher", "publish.retry", item_id, error=message, retry_at=retry_at
+                )
+                run.retrying.append(item_id)
+                return
+            transition(session, item_id, {ItemStatus.PUBLISHING}, ItemStatus.FAILED, error=message)
+            audit.record(session, "agent:publisher", "publish.failed", item_id, error=message)
+            run.failed.append(item_id)
+            self.app.notify_item("failed", get_item(session, item_id))
+
+    # ------------------------------------------------------------------ sending
+
+    def render_email_for(
+        self,
+        channel: EmailChannel,
+        audience: str | None,
+        language: str,
+        content: Content,
+        *,
+        preview: bool = False,
+    ) -> RenderedEmail:
+        conf = self.app.cfg.channels[channel.name]
+        note = conf.audiences[audience].description if audience and audience in conf.audiences else ""
+        placeholder = channel.unsubscribe_placeholder(language)
+        rendered = render_email(
+            content, self.app.kb, language=language, unsubscribe=placeholder, audience_note=note
+        )
+        if preview and not getattr(channel, "test_keeps_placeholders", False):
+            rendered = rendered.with_unsubscribe(
+                placeholder, f"{self.app.cfg.project.public_base_url}/unsubscribe/preview"
+            )
+        return rendered
+
+    def _send(
+        self,
+        kind: ActionKind,
+        channel_name: str,
+        audience: str | None,
+        language: str,
+        item_id: str,
+        content: Content,
+    ) -> PublishResult:
+        if kind == ActionKind.EMAIL_CAMPAIGN:
+            channel = self.app.email_channel(channel_name)
+            conf = self.app.cfg.channels[channel_name]
+            if not audience or audience not in conf.audiences:
+                raise ConfigError(f"audience {audience!r} is not configured on {channel_name}")
+            rendered = self.render_email_for(channel, audience, language, content)
+            return channel.send_campaign(
+                rendered, audience_key=audience, audience=conf.audiences[audience], item_id=item_id
+            )
+        if kind == ActionKind.SOCIAL_POST:
+            social = self.app.social_channel(channel_name)
+            return social.publish(render_social(content, language), item_id=item_id)
+        raise ConfigError(f"cannot publish {kind.value}")
+
+    def send_test(self, item_id: str, recipients: list[str], actor: str) -> None:
+        """Send a test copy of an email item (rendered exactly as it will go out) to ``recipients``."""
+        with self.app.db.session() as session:
+            item = get_item(session, item_id)
+            if item.kind != ActionKind.EMAIL_CAMPAIGN.value:
+                raise ConfigError("test sends are only available for email campaigns")
+            content = content_of(item)
+            if content is None:
+                raise ConfigError("item has no content yet")
+            channel_name, audience, language = item.channel, item.audience, item.language
+        channel = self.app.email_channel(channel_name)
+        channel.send_test(
+            self.render_email_for(channel, audience, language, content, preview=True), recipients
+        )
+        with self.app.db.session() as session:
+            audit.record(session, actor, "item.test_sent", item_id, recipients=recipients)

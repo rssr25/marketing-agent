@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Confirm{% endblock %}
+{% block content %}
+<div class="panel" style="max-width:860px;margin:0 auto">
+  <h1>{{ 'Approve' if purpose == 'approve' else 'Reject' }} this {{ item.kind | replace('_', ' ') }}?</h1>
+  <p class="muted">{{ item.channel }}{% if item.audience %} / {{ item.audience }}{% endif %} · {{ item.scheduled_for | local }} · deciding as {{ actor }}</p>
+  {% if stale %}
+    <p style="color:var(--bad)">This link is out of date: the item changed or was already decided. <a href="/items/{{ item.id }}">Open it in the dashboard</a>.</p>
+  {% else %}
+    {% if preview_html %}<iframe class="email" sandbox="" srcdoc="{{ preview_html }}" title="Email preview"></iframe>
+    {% elif social_text %}<div class="post">{{ social_text }}</div>
+    {% elif content %}<div class="post">{{ content.body }}</div>{% endif %}
+    <form method="post" action="/decide/{{ token }}">
+      {% if purpose == 'reject' %}<label>Reason (optional)</label><input type="text" name="reason">{% endif %}
+      <p><button class="{{ 'primary' if purpose == 'approve' else 'danger' }}">{{ 'Approve' if purpose == 'approve' else 'Reject' }}</button>
+         <a href="/items/{{ item.id }}" style="margin-left:10px">Open in dashboard</a></p>
+    </form>
+  {% endif %}
+</div>
+{% endblock %}

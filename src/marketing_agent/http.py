@@ -1,0 +1,88 @@
+"""Shared HTTP plumbing for adapters: timeouts, retries with backoff, and error classification.
+
+Transient failures (network errors, 408, 425, 429, 5xx) raise :class:`TransientAdapterError`; everything
+else non-2xx raises :class:`PermanentAdapterError`. Error messages include a short slice of the response body
+but never request headers, so credentials do not end up in logs.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from typing import Any
+
+import httpx
+
+from marketing_agent import __version__
+from marketing_agent.errors import PermanentAdapterError, TransientAdapterError
+
+log = logging.getLogger(__name__)
+
+USER_AGENT = f"marketing-agent/{__version__} (+https://github.com/rssr25/marketing-agent)"
+TRANSIENT_STATUS = {408, 425, 429, 500, 502, 503, 504, 529}
+
+
+def make_client(timeout: float = 30.0, **kwargs: Any) -> httpx.Client:
+    headers = {"User-Agent": USER_AGENT, **kwargs.pop("headers", {})}
+    return httpx.Client(timeout=timeout, headers=headers, follow_redirects=False, **kwargs)
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    value = response.headers.get("retry-after")
+    if not value:
+        return None
+    try:
+        return min(float(value), 60.0)
+    except ValueError:
+        return None
+
+
+def request(
+    client: httpx.Client,
+    method: str,
+    url: str,
+    *,
+    retries: int = 2,
+    backoff: float = 1.0,
+    service: str = "provider",
+    **kwargs: Any,
+) -> httpx.Response:
+    for attempt in range(retries + 1):
+        delay = backoff * (2**attempt)
+        cause: Exception | None = None
+        try:
+            response = client.request(method, url, **kwargs)
+        except httpx.TimeoutException as exc:
+            error = TransientAdapterError(f"{service}: request timed out ({method} {url})")
+            cause = exc
+        except httpx.HTTPError as exc:
+            error = TransientAdapterError(
+                f"{service}: network error {exc.__class__.__name__} ({method} {url})"
+            )
+            cause = exc
+        else:
+            if response.is_success:
+                return response
+            snippet = response.text[:500].replace("\n", " ")
+            message = f"{service}: HTTP {response.status_code} for {method} {url}: {snippet}"
+            if response.status_code not in TRANSIENT_STATUS:
+                raise PermanentAdapterError(message, status=response.status_code)
+            error = TransientAdapterError(message, status=response.status_code)
+            wait = _retry_after(response)
+            if wait is not None:
+                delay = wait
+        if attempt < retries:
+            log.warning("%s; retrying in %.1fs", error, delay)
+            time.sleep(delay)
+            continue
+        raise error from cause
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def json_or_empty(response: httpx.Response) -> Any:
+    if not response.content:
+        return {}
+    try:
+        return response.json()
+    except ValueError:
+        return {}

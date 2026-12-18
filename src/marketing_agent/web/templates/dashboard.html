@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_item_rows.html" import rows %}
+{% block title %}Queue{% endblock %}
+{% block content %}
+<div style="display:flex;justify-content:space-between;align-items:center">
+  <h1>Queue</h1>
+  {% if not paused and user.role in ('approver', 'admin') %}
+  <form method="post" action="/pause"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="danger">Pause all publishing</button></form>
+  {% endif %}
+</div>
+<div class="panel"><h2 style="margin-top:0">Waiting for approval</h2>{{ rows(pending) }}</div>
+{% if attention %}<div class="panel"><h2 style="margin-top:0">Needs attention</h2>{{ rows(attention, True) }}</div>{% endif %}
+<div class="grid">
+  <div class="panel"><h2 style="margin-top:0">Scheduled, next 14 days</h2>{{ rows(scheduled) }}</div>
+  <div>
+    <div class="panel"><h2 style="margin-top:0">Being prepared</h2>{{ rows(preparing) }}</div>
+    <div class="panel"><h2 style="margin-top:0">Recent jobs</h2>
+      <table><tbody>
+      {% for j in jobs %}<tr><td>{{ j.job }}</td><td class="small">{{ j.started_at | local("%d %b %H:%M") }}</td>
+        <td><span class="chip {{ 'published' if j.status == 'ok' else 'failed' if j.status == 'error' else '' }}">{{ j.status }}</span></td></tr>
+      {% else %}<tr><td class="muted">No jobs have run yet.</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  </div>
+</div>
+<div class="panel"><h2 style="margin-top:0">Recently published</h2>{{ rows(published) }}</div>
+{% endblock %}

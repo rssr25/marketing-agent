@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}{{ report.title }}{% endblock %}
+{% block content %}
+<p class="small"><a href="/reports">&larr; Reports</a></p>
+<div class="panel report">{{ report.body_markdown | markdown | safe }}</div>
+{% endblock %}

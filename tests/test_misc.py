@@ -1,0 +1,131 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from alembic.autogenerate import compare_metadata
+from alembic.migration import MigrationContext
+from sqlalchemy import select
+from typer.testing import CliRunner
+
+from marketing_agent.agents.analyst import Analyst
+from marketing_agent.agents.scout import Scout, url_key
+from marketing_agent.cli import app as cli
+from marketing_agent.db import Base, CandidateRow, Database
+from marketing_agent.models import SignalPoint
+from marketing_agent.registry import available
+from marketing_agent.signals import upsert_points
+from marketing_agent.skills import load_skill, skills_prompt
+
+
+def test_migrations_match_models(tmp_path: Path):
+    db = Database(f"sqlite:///{tmp_path / 'm.db'}")
+    db.upgrade()
+    with db.engine.connect() as conn:
+        diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
+    assert diff == []
+    db.dispose()
+
+
+def test_registry_lists_builtins():
+    assert {"mailjet", "sendgrid", "brevo", "mailchimp", "smtp", "console"} <= set(available("email"))
+    assert {"postiz", "linkedin", "bluesky", "mastodon", "instagram", "webhook"} <= set(available("social"))
+
+
+def test_style_skill_loading(tmp_path: Path):
+    folder = tmp_path / "antialgorithm"
+    folder.mkdir()
+    (folder / "SKILL.md").write_text(
+        "---\nname: antialgorithm\ndescription: d\n---\n\n# Rule\nAvoid the default.\n"
+    )
+    skill = load_skill(folder)
+    assert skill.name == "antialgorithm" and skill.instructions.startswith("# Rule")
+    assert '<style_skill name="antialgorithm">' in skills_prompt([skill])
+
+
+def test_scout_keeps_only_urls_from_results(make_app):
+    scripted = json.dumps(
+        {
+            "candidates": [
+                {
+                    "name": "Portal",
+                    "category": "listing",
+                    "url": "https://www.portal.example/wettbewerbe/",
+                    "relevance": 5,
+                },
+                {"name": "Invented", "category": "other", "url": "https://made-up.example/", "relevance": 4},
+            ]
+        }
+    )
+    app = make_app(
+        {
+            "scout": {
+                "enabled": True,
+                "queries": ["q"],
+                "search": {
+                    "type": "static",
+                    "settings": {
+                        "results": [
+                            {
+                                "title": "Portal",
+                                "url": "https://portal.example/wettbewerbe",
+                                "snippet": "List of competitions",
+                            }
+                        ]
+                    },
+                },
+            },
+            "llm": {
+                "providers": {"offline": {"type": "fake", "options": {"responses": {"scout": [scripted]}}}}
+            },
+        }
+    )
+    run = Scout(app).run()
+    assert run.results == 1 and len(run.added) == 1 and run.rejected == 1
+    with app.db.session() as session:
+        rows = list(session.scalars(select(CandidateRow)))
+    assert rows[0].url_key == url_key("https://portal.example/wettbewerbe")
+
+
+def test_analyst_writes_report(app):
+    from datetime import date
+
+    with app.db.session() as session:
+        upsert_points(
+            session,
+            "t",
+            [
+                SignalPoint("registrations", date(2027, 2, 25), 10, {"referral_source": "newsletter"}),
+                SignalPoint("registrations", date(2027, 2, 18), 4, {"referral_source": "newsletter"}),
+            ],
+        )
+    report = Analyst(app).run()
+    assert "registrations" in report.body_markdown
+    assert "| registrations | 10.0 | 4.0 |" in report.body_markdown
+    assert (app.cfg.data_dir / "reports" / f"report-{report.period_end.isoformat()}.md").exists()
+
+
+def test_cli_init_and_doctor(tmp_path: Path, monkeypatch):
+    runner = CliRunner()
+    target = tmp_path / "proj"
+    result = runner.invoke(cli, ["init", str(target)])
+    assert result.exit_code == 0, result.output
+    assert (target / "config.yaml").exists() and (target / ".env").exists()
+    monkeypatch.delenv("MA_SECRET_KEY")
+    result = runner.invoke(cli, ["-c", str(target / "config.yaml"), "doctor"])
+    assert result.exit_code == 0, result.output
+    assert "all checks passed" in result.output
+    result = runner.invoke(cli, ["-c", str(target / "config.yaml"), "db", "upgrade"])
+    assert result.exit_code == 0, result.output
+    result = runner.invoke(cli, ["-c", str(target / "config.yaml"), "run", "cycle"])
+    assert result.exit_code == 0, result.output
+    result = runner.invoke(cli, ["-c", str(target / "config.yaml"), "items", "list"])
+    assert result.exit_code == 0 and "pending_approval" in result.output
+    result = runner.invoke(cli, ["-c", str(target / "config.yaml"), "audit-verify"])
+    assert result.exit_code == 0 and "intact" in result.output
+
+
+def test_cli_demo():
+    result = CliRunner().invoke(cli, ["demo"])
+    assert result.exit_code == 0, result.output
+    assert '"published": 2' in result.output

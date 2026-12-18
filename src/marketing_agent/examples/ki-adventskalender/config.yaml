@@ -1,0 +1,172 @@
+# KI-Adventskalender: starting configuration.
+#
+# Channels start as "console" (dry run: everything is written to ./data/outbox). Switch each one to its real
+# provider once its credentials are in .env, then run `marketing-agent doctor --online`.
+# Before any email goes out, fill organization.imprint_url and organization.address in knowledge/facts.yaml
+# and settle the consent questions with your data protection officer (see docs/compliance.md).
+
+project:
+  name: KI-Adventskalender
+  timezone: Europe/Berlin
+  languages: [de, en, pt]
+  default_language: de
+  public_base_url: ${MA_PUBLIC_URL:-http://localhost:8000}
+  secret_key: ${MA_SECRET_KEY}
+  data_dir: ./data
+  horizon_days: 14
+
+database:
+  url: ${MA_DATABASE_URL:-sqlite:///./data/marketing-agent.db}
+
+knowledge:
+  path: ./knowledge
+
+season:
+  path: ./season.yaml
+
+llm:
+  default: claude
+  providers:
+    claude:
+      type: anthropic
+      model: claude-sonnet-5-5
+      api_key: ${ANTHROPIC_API_KEY}
+    # A local or EU-hosted model also works, e.g. through an OpenAI-compatible endpoint:
+    # local:
+    #   type: openai_compatible
+    #   base_url: ${LLM_BASE_URL}
+    #   model: ${LLM_MODEL}
+    #   api_key: ${LLM_API_KEY:-}
+
+channels:
+  newsletter:
+    kind: email
+    type: console              # switch to: mailjet
+    description: Mailjet newsletter
+    settings:
+      sender_name: KI-Adventskalender
+      sender_email: ${NEWSLETTER_SENDER:-noreply@example.invalid}
+      # api_key: ${MAILJET_API_KEY}
+      # api_secret: ${MAILJET_API_SECRET}
+    test_recipients: []
+    audiences:
+      teachers:
+        list_id: ${MAILJET_LIST_TEACHERS:-}
+        description: Lehrkräfte, die Neuigkeiten zum KI-Adventskalender abonniert haben
+        language: de
+        basis: consent
+      participants:
+        list_id: ${MAILJET_LIST_PARTICIPANTS:-}
+        description: Teilnehmende des aktuellen Kalenders
+        language: de
+        basis: service
+
+  linkedin:
+    kind: social
+    type: console              # switch to: postiz (or linkedin)
+    language: de
+    settings:
+      network: linkedin
+      max_length: 3000
+      # api_key: ${POSTIZ_API_KEY}
+      # integration_id: ${POSTIZ_LINKEDIN_ID}
+      # provider: linkedin
+
+  instagram:
+    kind: social
+    type: console              # switch to: postiz (or instagram)
+    language: de
+    settings:
+      network: instagram
+      max_length: 2200
+      # api_key: ${POSTIZ_API_KEY}
+      # integration_id: ${POSTIZ_INSTAGRAM_ID}
+      # provider: instagram
+
+approvals:
+  notifiers:
+    log:
+      type: console
+    # slack:
+    #   type: slack
+    #   settings:
+    #     bot_token: ${SLACK_BOT_TOKEN}
+    #     signing_secret: ${SLACK_SIGNING_SECRET}
+    #     channel: "#kalender-marketing"
+    # teams:
+    #   type: teams
+    #   settings:
+    #     webhook_url: ${TEAMS_WEBHOOK_URL}
+  # One named approver per weekday keeps items from waiting. Every address must be in auth.users.
+  rota: {}
+
+auth:
+  mode: password
+  users:
+    - email: admin@example.invalid          # replace with real people
+      name: Admin
+      role: admin
+      password_hash: ${MA_ADMIN_PASSWORD_HASH}   # create with: marketing-agent hash-password
+
+policy:
+  autonomy:
+    email_campaign: one_tap     # never higher, enforced in code
+    social_post: one_tap        # after a clean season consider auto_with_veto for template stories
+    outreach: draft_only        # ministry, partners, creators: people send these themselves
+    report: auto
+  veto_window_minutes: 120
+  caps:
+    - {channel: linkedin, max_items: 1, per_days: 2}
+    - {channel: instagram, max_items: 1, per_days: 1}
+    - {channel: newsletter, max_items: 1, per_days: 7}
+  audience_cooldown_days: 7
+  quiet_hours: {start: "20:00", end: "07:00"}
+  blocked_weekdays:
+    email_campaign: [sat, sun]
+
+checks:
+  allowed_link_domains: [ki-adventskalender.de]
+  verify_links: true
+  llm_review: true
+  max_rewrites: 2
+  banned_phrase_severity: warning
+
+utm:
+  enabled: true
+  domains: [ki-adventskalender.de]
+
+style:
+  # Clone the antialgorithm skill first and pin it to a commit you reviewed:
+  #   git clone https://github.com/mankidev/antialgorithm skills/antialgorithm
+  skills:
+    - ./skills/antialgorithm
+
+signals:
+  sources: {}
+  # Registrations and daily activity from the calendar platform, e.g. read-only SQL:
+  # platform:
+  #   type: sql
+  #   settings:
+  #     url: ${PLATFORM_DB_URL}
+  #     query: |
+  #       SELECT date(created_at) AS day, 'registrations' AS metric, count(*) AS value, referral_source
+  #       FROM users WHERE created_at >= :since GROUP BY 1, 4
+
+scout:
+  enabled: false
+  # search:
+  #   type: brave
+  #   settings: {api_key: "${BRAVE_API_KEY}", country: DE, search_lang: de}
+  queries:
+    - Wettbewerbe für Schülerinnen und Schüler Informatik Datenbank
+    - MINT Wettbewerbe Schule Übersicht Kultusministerium
+    - Informatik Lehrkräfte Newsletter Landesinstitut
+    - KI Unterricht Material Lehrkräfte Fortbildung
+
+schedule:
+  signals: "0 2 * * *"
+  plan: "30 2 * * *"
+  prepare: "*/15 * * * *"
+  publish: "*/5 * * * *"
+  analyst: "0 8 * * mon"
+  scout: "0 9 1 * *"

@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="panel" style="max-width:640px;margin:40px auto">
+  <h1>{{ title }}</h1>
+  <p>{{ message }}</p>
+  {% if link %}<p><a href="{{ link }}">Open the item</a></p>{% endif %}
+</div>
+{% endblock %}
