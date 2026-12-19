@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from marketing_agent import __version__, audit
 from marketing_agent.app import App
@@ -41,6 +42,7 @@ from marketing_agent.repository import (
 )
 from marketing_agent.signals import summarize
 from marketing_agent.web.auth import (
+    LOCAL_HOSTS,
     check_csrf,
     csrf_token,
     current_user,
@@ -71,6 +73,9 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
         same_site="lax",
         https_only=cfg.project.public_base_url.startswith("https://"),
     )
+    if cfg.auth.mode == "none":
+        # Everyone who reaches it is an admin, so only requests addressed to localhost are answered.
+        web.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
     web.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     templates = Jinja2Templates(directory=str(HERE / "templates"))
     templates.env.filters["local"] = lambda dt, fmt="%a %d %b %Y, %H:%M": (

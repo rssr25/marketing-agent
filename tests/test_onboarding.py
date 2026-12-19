@@ -474,6 +474,7 @@ def test_brand_step_checks_colours_and_keeps_files(setup):
 def test_setup_answers_only_localhost_and_checks_csrf(tmp_path: Path):
     app = create_onboarding_app(tmp_path / "proj")
     assert TestClient(app, base_url="http://attacker.example").get("/model").status_code == 400
+    assert TestClient(app, base_url="http://[::1]:8765").get("/model").status_code == 200
     client = TestClient(app, base_url="http://127.0.0.1")
     assert client.post("/model", data={"provider": "offline", "csrf": "forged"}).status_code == 400
 

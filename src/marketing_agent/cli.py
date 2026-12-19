@@ -152,9 +152,10 @@ def onboard(
     """Set up a project through a guided interview in the browser: the product, the plan, what is needed."""
     import uvicorn
 
-    from marketing_agent.onboarding.web import LOCAL_HOSTS, create_onboarding_app
+    from marketing_agent.onboarding.web import create_onboarding_app
+    from marketing_agent.web.auth import LOCAL_ADDRESSES
 
-    if host not in LOCAL_HOSTS:
+    if host not in LOCAL_ADDRESSES:
         _fail(ValueError("onboarding has no sign-in, so it only listens on localhost"))
     directory.mkdir(parents=True, exist_ok=True)
     web = create_onboarding_app(directory)
@@ -278,9 +279,10 @@ def serve(
     from marketing_agent.pipeline import Pipeline
     from marketing_agent.scheduler import build_scheduler
     from marketing_agent.web.app import create_app
+    from marketing_agent.web.auth import LOCAL_ADDRESSES
 
     instance = _app(ctx)
-    if instance.cfg.auth.mode == "none" and host not in ("127.0.0.1", "localhost", "::1"):
+    if instance.cfg.auth.mode == "none" and host not in LOCAL_ADDRESSES:
         _fail(ValueError("auth.mode 'none' is only allowed when binding to localhost"))
     instance.db.upgrade()
     pipeline = Pipeline(instance)

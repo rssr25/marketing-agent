@@ -287,3 +287,10 @@ def test_notification_links_require_sign_in(client, web_app):
     assert client.post(path).status_code == 200
     with web_app.db.session() as session:
         assert get_item(session, item_id).approved_by == "ana@example.org"
+
+
+def test_dashboard_without_sign_in_answers_only_localhost(app):
+    web = create_app(app)
+    assert TestClient(web, base_url="http://attacker.example").get("/healthz").status_code == 400
+    assert TestClient(web, base_url="http://127.0.0.1:8765").get("/healthz").status_code == 200
+    assert TestClient(web, base_url="http://[::1]:8765").get("/healthz").status_code == 200

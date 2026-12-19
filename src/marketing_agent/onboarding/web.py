@@ -38,10 +38,9 @@ from marketing_agent.onboarding.sources import (
 )
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.rendering import markdown_to_html
-from marketing_agent.web.auth import check_csrf, csrf_token
+from marketing_agent.web.auth import LOCAL_HOSTS, check_csrf, csrf_token
 
 HERE = Path(__file__).resolve().parent.parent / "web"
-LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 STEPS = [
     ("model", "Model"),
     ("sources", "Sources"),

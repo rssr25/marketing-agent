@@ -9,7 +9,7 @@
 | Mass email sent without a person | Email autonomy is capped at one-tap in code; config cannot raise it |
 | Duplicate sends after a crash or retry | Atomic `scheduled -> publishing` claim; interrupted items are flagged, not resent; SMTP keeps a per-recipient delivery log |
 | Prompt injection through web pages, emails or comments | The Scout only sees search snippets as delimited data and can only propose candidates; onboarding sources (websites, repositories, documents) reach a model that can only draft files a person reviews; no agent that reads untrusted text holds credentials |
-| Another web page driving the onboarding interview | It has no sign-in, so it listens on localhost only and answers only requests addressed to a localhost name (DNS rebinding) |
+| Another web page driving a dashboard without sign-in, or the onboarding interview | They listen on localhost only and answer only requests addressed to a localhost name, so DNS rebinding cannot reach them |
 | Leaked approval links | HMAC-signed, expiring, bound to the content hash; opening a link changes nothing until a POST; `Referrer-Policy: no-referrer` |
 | Stolen dashboard session | `SameSite=Lax`, `Secure` when served over https, CSRF tokens on every form, configurable session length |
 | Credential exposure | Secrets only in environment variables or `.env`; HTTP errors include response snippets but never request headers |

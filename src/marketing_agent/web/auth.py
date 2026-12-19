@@ -13,6 +13,10 @@ from fastapi import HTTPException, Request
 from marketing_agent.config import AppConfig, UserConfig
 
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 1
+# Without sign-in, a server binds to one of LOCAL_ADDRESSES and answers only requests whose Host header names
+# one of LOCAL_HOSTS, so that a web page cannot reach it through DNS rebinding.
+LOCAL_ADDRESSES = ("127.0.0.1", "localhost", "::1")
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 LOCAL_USER = UserConfig(email="local@localhost", name="Local operator", role="admin")
 
 
