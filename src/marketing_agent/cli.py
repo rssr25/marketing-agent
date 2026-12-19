@@ -144,6 +144,25 @@ def init(
 
 
 @app.command()
+def onboard(
+    directory: Annotated[Path, typer.Argument(help="The project folder to set up")] = Path("."),
+    host: Annotated[str, typer.Option(help="Only localhost addresses are allowed")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(envvar="MA_PORT")] = 8765,
+) -> None:
+    """Set up a project through a guided interview in the browser: the product, the plan, what is needed."""
+    import uvicorn
+
+    from marketing_agent.onboarding.web import LOCAL_HOSTS, create_onboarding_app
+
+    if host not in LOCAL_HOSTS:
+        _fail(ValueError("onboarding has no sign-in, so it only listens on localhost"))
+    directory.mkdir(parents=True, exist_ok=True)
+    web = create_onboarding_app(directory)
+    typer.echo(f"Open http://{'[::1]' if host == '::1' else host}:{port}/ in your browser. Ctrl+C stops it.")
+    uvicorn.run(web, host=host, port=port, log_level="warning")
+
+
+@app.command()
 def doctor(
     ctx: typer.Context,
     online: Annotated[bool, typer.Option(help="Also test credentials against every provider")] = False,

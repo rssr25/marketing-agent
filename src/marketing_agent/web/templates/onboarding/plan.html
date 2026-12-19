@@ -1,0 +1,54 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Plan{% endblock %}
+{% block content %}
+<h1>The marketing plan</h1>
+{% if not state.plan %}
+<div class="panel">
+  <p>I know enough to draft a plan for the next twelve months: whom to reach first, through which channels, when,
+  and why.</p>
+  <form method="post" action="/plan"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">Draft the plan</button></form>
+  <p class="small muted">One request to the model; it can take a minute or two.</p>
+</div>
+{% else %}
+{% set plan = state.plan %}
+<div class="panel report">{{ plan.strategy | markdown | safe }}</div>
+
+<h2>Channels</h2>
+<div class="panel"><table>
+  <tr><th>Channel</th><th>Kind</th><th>Audiences</th><th>Cadence</th><th>Why</th></tr>
+  {% for c in plan.channels %}<tr><td>{{ c.name }}</td><td>{{ c.kind }}{% if c.network %} · {{ c.network }}{% endif %}</td><td>{{ c.audiences | join(', ') }}</td><td>{{ c.cadence }}</td><td>{{ c.why }}</td></tr>{% endfor %}
+</table></div>
+
+<h2>Phases</h2>
+<div class="panel"><table>
+  <tr><th>Phase</th><th>Dates</th><th>Goal and why</th><th>Channels</th><th>Each week</th></tr>
+  {% for p in plan.phases %}<tr><td>{{ p.name }}</td><td class="small">{{ p.start }} to {{ p.end }}</td><td>{{ p.goal }}{% if p.why %}<br><span class="muted small">{{ p.why }}</span>{% endif %}</td><td>{{ p.channels | join(', ') }}</td>
+  <td class="small">{% for k, n in p.weekly_budget.items() %}{{ n }} {{ k | replace('_', ' ') }}<br>{% else %}quiet{% endfor %}</td></tr>{% endfor %}
+</table></div>
+
+<h2>Dated moments</h2>
+<div class="panel"><table>
+  <tr><th>When</th><th>What</th><th>Channels</th><th>Why</th></tr>
+  {% for m in plan.moments %}<tr><td class="small">{{ m.date }} {{ m.time }}</td><td>{{ m.title }}<br><span class="muted small">{{ m.brief }}</span></td><td>{{ m.channels | join(', ') }}</td><td>{{ m.why }}</td></tr>{% else %}<tr><td colspan="4" class="muted">none</td></tr>{% endfor %}
+</table></div>
+
+<div class="grid">
+  <div class="panel"><h2 style="margin-top:0">How success is measured</h2>
+    <ul>{% for m in plan.metrics %}<li><strong>{{ m.name }}</strong>: {{ m.how }}{% if m.target %} <span class="chip">target {{ m.target }}</span>{% endif %}</li>{% else %}<li class="muted">none yet</li>{% endfor %}</ul></div>
+  <div class="panel"><h2 style="margin-top:0">Reminders and progress messages (later)</h2>
+    <ul>{% for r in plan.retention %}<li>When <strong>{{ r.event }}</strong>, to {{ r.audience }}: {{ r.message }}</li>{% else %}<li class="muted">none yet</li>{% endfor %}</ul></div>
+</div>
+
+<div class="panel">
+  <form method="post" action="/plan">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="feedback">Anything to change? Say it in your words and I revise the plan.</label>
+    <textarea id="feedback" name="feedback" class="short"></textarea>
+    <div class="actions" style="margin-top:8px">
+      <button>Revise the plan</button>
+      <a class="button primary" href="/review">Looks good: review the files</a>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

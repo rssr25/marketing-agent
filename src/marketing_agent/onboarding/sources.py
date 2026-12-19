@@ -1,0 +1,516 @@
+"""Read what a product says about itself: its website, its code repository and its documents.
+
+Everything read here is untrusted text. It reaches the onboarding model only as reference data, and the
+onboarding agent has no adapters: it cannot post, send or change anything. Nothing read from a repository is
+ever run.
+"""
+
+from __future__ import annotations
+
+import html
+import io
+import os
+import re
+import shutil
+import subprocess
+import zipfile
+from collections import deque
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from pathlib import Path, PurePosixPath
+from typing import Literal
+from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
+
+import httpx
+
+from marketing_agent.errors import OnboardingError
+from marketing_agent.http import make_client
+
+SourceKind = Literal["description", "website", "repository", "document"]
+
+ROBOTS_AGENT = "marketing-agent"
+MAX_PAGES = 12
+MAX_PAGE_BYTES = 2_000_000
+MAX_TEXT_CHARS = 15_000
+MAX_DOCUMENT_CHARS = 40_000
+MAX_REPO_CHARS = 150_000
+MAX_CODE_CHARS = 30_000
+MAX_CODE_FILE_CHARS = 8_000
+MAX_FILE_BYTES = 1_000_000
+MAX_DOCUMENT_BYTES = 25_000_000
+MAX_PDF_PAGES = 200
+DOCUMENT_TYPES = (".pdf", ".docx", ".md", ".markdown", ".txt", ".rst", ".html", ".htm")
+
+
+@dataclass
+class SourceText:
+    kind: SourceKind
+    ref: str
+    text: str
+    title: str = ""
+
+
+@dataclass
+class ReadResult:
+    texts: list[SourceText] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
+
+
+def clip(text: str, limit: int = MAX_TEXT_CHARS) -> str:
+    if len(text) <= limit:
+        return text
+    return text[:limit] + f"\n[... {len(text) - limit} more characters not read]"
+
+
+# --------------------------------------------------------------------------- HTML
+
+
+_SKIP_TAGS = {"script", "style", "noscript", "svg", "template", "iframe", "canvas", "object"}
+_BLOCK_TAGS = {
+    "address", "article", "aside", "blockquote", "br", "dd", "div", "dl", "dt", "figcaption", "footer",
+    "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav", "ol", "p", "pre",
+    "section", "table", "td", "th", "tr", "ul",
+}  # fmt: skip
+
+
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.links: list[str] = []
+        self.title = ""
+        self.description = ""
+        self._skip = 0
+        self._in_title = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip += 1
+            return
+        values = {k: v or "" for k, v in attrs}
+        if tag == "title":
+            self._in_title = True
+        elif tag == "a" and values.get("href"):
+            self.links.append(values["href"])
+        elif tag == "meta":
+            name = (values.get("name") or values.get("property") or "").lower()
+            if name in ("description", "og:description") and not self.description:
+                self.description = values.get("content", "").strip()
+        if tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIP_TAGS:
+            self._skip = max(0, self._skip - 1)
+            return
+        if tag == "title":
+            self._in_title = False
+        if tag in _BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip:
+            return
+        if self._in_title:
+            self.title += data
+        else:
+            self.parts.append(data)
+
+    def text(self) -> str:
+        lines = [re.sub(r"[ \t\r\f\v\xa0]+", " ", line).strip() for line in "".join(self.parts).split("\n")]
+        out: list[str] = []
+        for line in lines:
+            if line or (out and out[-1]):
+                out.append(line)
+        return "\n".join(out).strip()
+
+
+@dataclass
+class Page:
+    title: str
+    text: str
+    links: list[str]
+
+
+def html_to_text(markup: str) -> Page:
+    parser = _TextExtractor()
+    parser.feed(markup)
+    parser.close()
+    body = parser.text()
+    if parser.description and parser.description not in body:
+        body = f"{parser.description}\n\n{body}".strip()
+    return Page(title=re.sub(r"\s+", " ", parser.title).strip(), text=body, links=parser.links)
+
+
+# --------------------------------------------------------------------------- website
+
+
+_PRIORITY_WORDS = (
+    "about", "ueber", "uber", "faq", "help", "hilfe", "how", "teacher", "lehr", "school", "schul", "parent",
+    "eltern", "press", "presse", "contact", "kontakt", "imprint", "impressum", "privacy", "datenschutz",
+    "team", "partner", "pricing", "preise", "features", "funktion",
+)  # fmt: skip
+_SKIP_SUFFIXES = {
+    ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".avif", ".ico", ".zip", ".gz", ".mp4", ".webm",
+    ".mp3", ".wav", ".css", ".js", ".mjs", ".map", ".xml", ".json", ".rss", ".woff", ".woff2", ".ttf",
+    ".docx", ".xlsx", ".pptx",
+}  # fmt: skip
+
+
+def _host(url: str) -> str:
+    return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+
+
+def _normalize(url: str) -> str:
+    url, _ = urldefrag(url.strip())
+    parts = urlsplit(url)
+    return parts._replace(path=parts.path or "/").geturl()
+
+
+def _robots(client: httpx.Client, url: str) -> RobotFileParser | None:
+    parts = urlsplit(url)
+    try:
+        response = client.get(f"{parts.scheme}://{parts.netloc}/robots.txt")
+    except httpx.HTTPError:
+        return None
+    if response.status_code != 200:
+        return None
+    parser = RobotFileParser()
+    parser.parse(response.text.splitlines())
+    return parser
+
+
+def _fetch_html(client: httpx.Client, url: str, host: str | None) -> tuple[str, str]:
+    """Fetch one page and return (final URL, markup). ``host`` limits where redirects may lead."""
+    current = url
+    for _ in range(5):
+        try:
+            with client.stream("GET", current, headers={"Accept": "text/html,application/xhtml+xml"}) as resp:
+                if resp.is_redirect:
+                    target = urljoin(current, resp.headers.get("location", ""))
+                    if not target.startswith(("https://", "http://")):
+                        raise OnboardingError(f"{current}: redirects to {target!r}, which is not a web page")
+                    if host is not None and _host(target) != host:
+                        raise OnboardingError(f"{current}: redirects to another site ({target})")
+                    current = _normalize(target)
+                    continue
+                if resp.status_code >= 400:
+                    raise OnboardingError(f"{current}: HTTP {resp.status_code}")
+                content_type = resp.headers.get("content-type", "")
+                if "html" not in content_type.lower():
+                    raise OnboardingError(f"{current}: not a web page ({content_type or 'no content type'})")
+                body = bytearray()
+                for chunk in resp.iter_bytes():
+                    body.extend(chunk)
+                    if len(body) > MAX_PAGE_BYTES:
+                        break
+                raw = bytes(body[:MAX_PAGE_BYTES])
+                try:
+                    return current, raw.decode(resp.charset_encoding or "utf-8", errors="replace")
+                except LookupError:
+                    return current, raw.decode("utf-8", errors="replace")
+        except httpx.HTTPError as exc:
+            raise OnboardingError(f"{current}: {exc.__class__.__name__}") from exc
+    raise OnboardingError(f"{url}: too many redirects")
+
+
+def read_website(url: str, *, client: httpx.Client | None = None, max_pages: int = MAX_PAGES) -> ReadResult:
+    """Read the start page and up to ``max_pages - 1`` pages of the same site, about and FAQ pages first.
+
+    robots.txt is respected. The start page may redirect to another host (http to https, a www prefix); the
+    pages after it must stay on the host the start page ended up on.
+    """
+    start = _normalize(url)
+    if not start.startswith(("https://", "http://")) or not urlsplit(start).hostname:
+        raise OnboardingError(f"the website must be an http(s) address, not {url!r}")
+    own_client = client is None
+    http = client or make_client(timeout=20.0)
+    result = ReadResult()
+    try:
+        robots = _robots(http, start)
+        if robots is not None and not robots.can_fetch(ROBOTS_AGENT, start):
+            raise OnboardingError(
+                f"the robots.txt of {urlsplit(start).netloc} asks crawlers not to read {start}; "
+                "save the important pages as PDF or HTML and upload them as documents instead"
+            )
+        final, markup = _fetch_html(http, start, None)
+        fetched = 1
+        host = _host(final)
+        seen = {start, final}
+        preferred: deque[str] = deque()
+        others: deque[str] = deque()
+        page_url: str | None = final
+        while page_url is not None:
+            page = html_to_text(markup)
+            if page.text:
+                result.texts.append(SourceText("website", page_url, clip(page.text), page.title))
+            else:
+                result.skipped.append(f"{page_url}: no readable text (the page may need JavaScript)")
+            for href in page.links:
+                link = _normalize(urljoin(page_url, href))
+                if link in seen or not link.startswith(("https://", "http://")) or _host(link) != host:
+                    continue
+                if PurePosixPath(urlsplit(link).path).suffix.lower() in _SKIP_SUFFIXES:
+                    continue
+                seen.add(link)
+                lowered = link.lower()
+                (preferred if any(w in lowered for w in _PRIORITY_WORDS) else others).append(link)
+            page_url = None
+            while (preferred or others) and fetched < max_pages:
+                candidate = preferred.popleft() if preferred else others.popleft()
+                if robots is not None and not robots.can_fetch(ROBOTS_AGENT, candidate):
+                    result.skipped.append(f"{candidate}: robots.txt asks crawlers to stay away")
+                    continue
+                fetched += 1
+                try:
+                    page_url, markup = _fetch_html(http, candidate, host)
+                except OnboardingError as exc:
+                    result.skipped.append(str(exc))
+                    continue
+                seen.add(page_url)
+                break
+        left = len(preferred) + len(others)
+        if left:
+            result.skipped.append(f"{left} more pages of {host} not read (limit {max_pages})")
+    finally:
+        if own_client:
+            http.close()
+    return result
+
+
+# --------------------------------------------------------------------------- repository
+
+
+_REMOTE = re.compile(r"^(https://|ssh://|file://|git@[\w.-]+:)")
+_SKIP_DIRS = {
+    "node_modules", "dist", "build", "vendor", "venv", "env", "__pycache__", "coverage", "target", "out",
+    "bower_components", "site-packages", "tmp", "temp", "logs",
+}  # fmt: skip
+_DOC_DIRS = {"docs", "doc", "documentation", "wiki", "handbook", "guide", "guides"}
+_DOC_SUFFIXES = {".md", ".mdx", ".markdown", ".rst", ".txt", ".adoc"}
+_I18N_DIRS = {"locales", "locale", "i18n", "lang", "langs", "translations", "messages"}
+_I18N_SUFFIXES = {".json", ".yaml", ".yml", ".po", ".properties", ".arb", ".ftl"}
+_META_FILES = {"package.json", "pyproject.toml", "composer.json", "cargo.toml", "setup.cfg", "manifest.json"}
+_MARKUP_SUFFIXES = {".html", ".htm", ".vue", ".svelte"}
+_MODEL_DIRS = {"models", "model", "entities", "entity", "schema", "schemas"}
+_MODEL_FILES = {"models.py", "schema.prisma", "schema.sql", "schema.graphql", "schema.rb", "models.ts"}
+_CODE_SUFFIXES = {
+    ".py",
+    ".ts",
+    ".js",
+    ".prisma",
+    ".sql",
+    ".rb",
+    ".go",
+    ".java",
+    ".kt",
+    ".php",
+    ".cs",
+    ".graphql",
+}
+_BORING = {
+    "license",
+    "licence",
+    "copying",
+    "code_of_conduct",
+    "contributing",
+    "security",
+    "notice",
+    "authors",
+}
+
+
+def _tier(rel: PurePosixPath) -> int | None:
+    """Reading order for a repository file, or None to leave it out. Lower tiers are read first."""
+    name = rel.name.lower()
+    stem = name.split(".", 1)[0]
+    suffix = rel.suffix.lower()
+    dirs = {part.lower() for part in rel.parts[:-1]}
+    if stem == "readme":
+        return 0 if len(rel.parts) == 1 else 1
+    if stem in _BORING:
+        return None
+    if suffix in _DOC_SUFFIXES and dirs & _DOC_DIRS:
+        return 1
+    if name in _META_FILES and len(rel.parts) <= 2:
+        return 2
+    if suffix in _I18N_SUFFIXES and dirs & _I18N_DIRS:
+        return 3
+    if suffix in _DOC_SUFFIXES:
+        return 4
+    if suffix in _MARKUP_SUFFIXES:
+        return 5
+    if name in _MODEL_FILES or suffix == ".prisma" or (suffix in _CODE_SUFFIXES and dirs & _MODEL_DIRS):
+        return 6
+    return None
+
+
+def _walk(root: Path) -> Iterator[Path]:
+    for current, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d.lower() not in _SKIP_DIRS)
+        for filename in sorted(filenames):
+            path = Path(current) / filename
+            if not path.is_symlink():
+                yield path
+
+
+def _read_tree(root: Path) -> ReadResult:
+    ranked: list[tuple[int, int, str, Path]] = []
+    for path in _walk(root):
+        rel = PurePosixPath(path.relative_to(root).as_posix())
+        tier = _tier(rel)
+        if tier is not None:
+            ranked.append((tier, len(rel.parts), rel.as_posix(), path))
+    ranked.sort(key=lambda entry: entry[:3])
+    result = ReadResult()
+    total = code_total = 0
+    not_read = 0
+    for tier, _depth, rel_path, path in ranked:
+        is_code = tier == 6
+        if total >= MAX_REPO_CHARS or (is_code and code_total >= MAX_CODE_CHARS):
+            not_read += 1
+            continue
+        if path.stat().st_size > MAX_FILE_BYTES:
+            result.skipped.append(f"{rel_path}: larger than {MAX_FILE_BYTES // 1_000_000} MB")
+            continue
+        raw = path.read_bytes()
+        if b"\0" in raw[:8192]:
+            continue
+        text = raw.decode("utf-8", errors="replace")
+        title = ""
+        if tier == 5:
+            page = html_to_text(text)
+            text, title = page.text, page.title
+        text = text.strip()
+        if not text:
+            continue
+        text = clip(text, MAX_CODE_FILE_CHARS if is_code else MAX_TEXT_CHARS)
+        result.texts.append(SourceText("repository", rel_path, text, title))
+        total += len(text)
+        if is_code:
+            code_total += len(text)
+    if not_read:
+        result.skipped.append(f"{not_read} more files of the repository not read (size budget)")
+    if not result.texts:
+        result.skipped.append(f"{root.name}: no README, docs, translations or page templates found")
+    return result
+
+
+def _clone(url: str, target: Path) -> Path:
+    if urlsplit(url).password:
+        raise OnboardingError(
+            "do not put a password or token in the repository URL; git uses your credential helper or SSH key"
+        )
+    git = shutil.which("git")
+    if git is None:
+        raise OnboardingError(
+            "reading a repository by URL needs git; install it or give a local folder instead"
+        )
+    if target.exists():
+        shutil.rmtree(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    command = [
+        git, "-c", "protocol.ext.allow=never", "-c", "core.symlinks=false",
+        "clone", "--depth", "1", "--quiet", "--", url, str(target),
+    ]  # fmt: skip
+    try:
+        # A fixed argument list, no shell; "--" keeps the URL from being read as an option.
+        subprocess.run(  # noqa: S603
+            command,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise OnboardingError(f"cloning {url} took longer than 5 minutes") from exc
+    except subprocess.CalledProcessError as exc:
+        lines = (exc.stderr or "").strip().splitlines()
+        raise OnboardingError(f"could not clone {url}: {lines[-1] if lines else 'git failed'}") from exc
+    return target
+
+
+def read_repository(location: str, workdir: Path) -> ReadResult:
+    """Read a local folder, or clone a git URL (https://, ssh://, git@host:path, file://) into ``workdir``.
+
+    README files, docs, package metadata, translation files, page templates and data-model files are read, in
+    that order, up to a size budget. Symbolic links are never followed.
+    """
+    location = location.strip()
+    if _REMOTE.match(location):
+        root = _clone(location, workdir / "repository")
+    else:
+        root = Path(location).expanduser()
+        if not root.is_dir():
+            raise OnboardingError(
+                f"repository {location!r} is neither a folder nor a git URL (https://, ssh://, git@host:path)"
+            )
+    return _read_tree(root.resolve())
+
+
+# --------------------------------------------------------------------------- documents
+
+
+_DOCX_TOKEN = re.compile(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>|<w:tab/>|<w:br/>")
+
+
+def _docx_text(name: str, data: bytes) -> str:
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            info = archive.getinfo("word/document.xml")
+            if info.file_size > 50_000_000:
+                raise OnboardingError(f"{name}: the document text is too large to read")
+            xml = archive.read(info).decode("utf-8", errors="replace")
+    except (zipfile.BadZipFile, KeyError) as exc:
+        raise OnboardingError(f"{name}: not a valid DOCX file") from exc
+    paragraphs = []
+    for chunk in xml.split("</w:p>"):
+        parts = []
+        for match in _DOCX_TOKEN.finditer(chunk):
+            tag = match.group(0)
+            parts.append("\t" if tag == "<w:tab/>" else "\n" if tag == "<w:br/>" else match.group(1))
+        paragraphs.append(html.unescape("".join(parts)).strip())
+    return "\n".join(p for p in paragraphs if p)
+
+
+def _pdf_text(name: str, data: bytes) -> str:
+    from pypdf import PdfReader
+
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted and not reader.decrypt(""):
+            raise OnboardingError(f"{name}: the PDF is password protected")
+        pages = [page.extract_text() or "" for page in reader.pages[:MAX_PDF_PAGES]]
+        extra = len(reader.pages) - MAX_PDF_PAGES
+    except OnboardingError:
+        raise
+    except Exception as exc:  # pypdf raises many kinds of errors on damaged files
+        raise OnboardingError(f"{name}: could not read the PDF ({exc.__class__.__name__}: {exc})") from exc
+    text = "\n\n".join(p.strip() for p in pages if p.strip())
+    if extra > 0:
+        text += f"\n[... {extra} more pages not read]"
+    return text
+
+
+def read_document(name: str, data: bytes) -> SourceText:
+    suffix = PurePosixPath(name).suffix.lower()
+    if suffix not in DOCUMENT_TYPES:
+        raise OnboardingError(f"{name}: unsupported type; upload PDF, DOCX, Markdown, HTML or plain text")
+    if len(data) > MAX_DOCUMENT_BYTES:
+        raise OnboardingError(f"{name}: larger than {MAX_DOCUMENT_BYTES // 1_000_000} MB")
+    title = ""
+    if suffix == ".pdf":
+        text = _pdf_text(name, data)
+    elif suffix == ".docx":
+        text = _docx_text(name, data)
+    elif suffix in (".html", ".htm"):
+        page = html_to_text(data.decode("utf-8", errors="replace"))
+        text, title = page.text, page.title
+    else:
+        text = data.decode("utf-8", errors="replace")
+    if not text.strip():
+        raise OnboardingError(f"{name}: no readable text (a scanned PDF needs text recognition first)")
+    return SourceText("document", name, clip(text.strip(), MAX_DOCUMENT_CHARS), title)

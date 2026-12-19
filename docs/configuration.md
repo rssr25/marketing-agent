@@ -33,7 +33,7 @@ llm:
     scout: local
 ```
 
-Types: `anthropic`, `openai`, `openai_compatible`, `fake`. Common keys: `model`, `api_key`, `base_url`,
+Types: `anthropic`, `openai`, `openrouter` (`model` is an OpenRouter model id), `openai_compatible`, `fake`. Common keys: `model`, `api_key`, `base_url`,
 `max_tokens`, `temperature`, `timeout_seconds`, `options`. For `openai_compatible`, `options` takes
 `token_param`, `auth_header` (`bearer` or `api-key`), `headers`, `query`, `body`.
 
@@ -169,11 +169,11 @@ Emails need `organization.imprint_url` and `organization.address` for the mandat
 ```yaml
 campaign: my-campaign-2027        # utm_campaign
 phases:
-  - {name: announce, start: 2027-09-01, end: 2027-11-30, goal: "...", channels: [linkedin, newsletter],
-     weekly_budget: {social_post: 3, email_campaign: 1}}
+  - {name: announce, start: 2027-09-01, end: 2027-11-30, goal: "...", why: "...",
+     channels: [linkedin, newsletter], weekly_budget: {social_post: 3, email_campaign: 1}}
 moments:
-  - {id: door-1, date: 2027-12-01, time: "07:30", title: "Door 1", brief: "...", channels: [instagram],
-     languages: [de, en], cta_link: home}
+  - {id: door-1, date: 2027-12-01, time: "07:30", title: "Door 1", brief: "...", why: "...",
+     channels: [instagram], languages: [de, en], cta_link: home}
 triggers:
   - id: slow-week
     metric: registrations
@@ -183,3 +183,6 @@ triggers:
     cooldown_days: 7
     phases: [announce]
 ```
+
+`why` is optional on phases and moments. The planner model sees a phase's `why` next to its goal, and a moment's
+`why` becomes the reason shown on the items it creates. `marketing-agent onboard` fills both in.

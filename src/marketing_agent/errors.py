@@ -47,3 +47,7 @@ class ApprovalError(MarketingAgentError):
 
 class NotFoundError(MarketingAgentError):
     """A requested item, report or record does not exist."""
+
+
+class OnboardingError(MarketingAgentError):
+    """A source could not be read during onboarding, or the drafted project is not usable."""

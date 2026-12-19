@@ -4,6 +4,7 @@
 
 | Component | Module | Role |
 | --- | --- | --- |
+| Onboarding | `onboarding/` | Guided interview (`marketing-agent onboard`): reads the product's sources, asks, drafts the plan, writes the project files after review. Model only, no adapters. |
 | Knowledge base | `knowledge.py` | Facts, voice, FAQ, claims, assets. Read-only for agents; people edit it, ideally in git. |
 | Season plan | `season.py` | Phases with goals and weekly budgets, dated moments, metric triggers. |
 | Signals | `signals/` | Imports metrics (registrations, activity, ...) from CSV, HTTP or SQL into `signals`. |

@@ -27,6 +27,7 @@ BUILTINS: dict[tuple[str, str], str] = {
     ("llm", "anthropic"): "marketing_agent.llm.anthropic:AnthropicProvider",
     ("llm", "openai"): "marketing_agent.llm.openai:OpenAIProvider",
     ("llm", "openai_compatible"): "marketing_agent.llm.openai:OpenAICompatibleProvider",
+    ("llm", "openrouter"): "marketing_agent.llm.openai:OpenRouterProvider",
     ("llm", "fake"): "marketing_agent.llm.fake:FakeProvider",
     ("email", "smtp"): "marketing_agent.channels.email.smtp:SMTPChannel",
     ("email", "mailjet"): "marketing_agent.channels.email.mailjet:MailjetChannel",

@@ -93,3 +93,9 @@ class OpenAICompatibleProvider(LLMProvider):
 class OpenAIProvider(OpenAICompatibleProvider):
     default_base_url = "https://api.openai.com/v1"
     default_token_param = "max_completion_tokens"  # noqa: S105
+
+
+class OpenRouterProvider(OpenAICompatibleProvider):
+    """OpenRouter: one key for models from many vendors. ``model`` is an OpenRouter model id."""
+
+    default_base_url = "https://openrouter.ai/api/v1"

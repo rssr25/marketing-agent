@@ -1,0 +1,48 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Sources{% endblock %}
+{% block content %}
+<h1>Tell me about the product</h1>
+<p>Give me whatever you have: your own description, the website, the code, documents such as a concept paper, a
+press release or a flyer. I read all of it and draft a profile of the product, then ask about what it does not
+say.</p>
+{% if state.profile %}
+<div class="banner warn">Reading the sources again drafts a new profile: the interview answers and the plan so far are discarded.</div>
+{% endif %}
+<form method="post" action="/sources" enctype="multipart/form-data" class="panel">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="description">In your own words: what is it, who is it for, why does it matter, what do you want to achieve?</label>
+  <textarea id="description" name="description" class="short" style="min-height:160px">{{ state.description }}</textarea>
+
+  <label for="website">Website</label>
+  <input type="text" id="website" name="website" value="{{ state.website }}" placeholder="https://">
+  <p class="small muted">I read the start page and up to 11 more pages of the same site, about and FAQ pages first. I respect robots.txt.</p>
+
+  <label for="repository">Code repository: a folder on this computer, or a git address</label>
+  <input type="text" id="repository" name="repository" value="{{ state.repository }}" placeholder="/path/to/repo or https://github.com/...">
+  <p class="small muted">I read READMEs, docs, translation files, page templates and data models. Nothing in the repository is run.
+  A private repository is cloned with your own git credentials; never put a token in the address.</p>
+
+  <label for="documents">Documents ({{ document_types }})</label>
+  <input type="file" id="documents" name="documents" multiple>
+  {% if state.documents %}
+  <p class="small">Already uploaded:
+    {% for d in state.documents %}<label class="inline"><input type="checkbox" name="remove" value="{{ d }}"> remove {{ d }}</label>{% endfor %}
+  </p>
+  {% endif %}
+  <p><button class="primary">Read everything and draft the profile</button></p>
+  <p class="small muted">This can take a few minutes: reading, then one request to the model, which receives the text read.</p>
+</form>
+
+{% if state.sources %}
+<div class="panel">
+  <h2 style="margin-top:0">What I read last time</h2>
+  <table>
+    <tr><th>Kind</th><th>Source</th><th class="num">Characters</th></tr>
+    {% for s in state.sources %}<tr><td>{{ s.kind }}</td><td>{{ s.title or s.ref }}{% if s.title %} <span class="muted small">{{ s.ref }}</span>{% endif %}</td><td class="num">{{ s.chars }}</td></tr>{% endfor %}
+  </table>
+  {% if state.skipped %}
+  <details><summary>Not read ({{ state.skipped | length }})</summary><ul class="small">{% for s in state.skipped %}<li>{{ s }}</li>{% endfor %}</ul></details>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}

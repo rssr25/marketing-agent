@@ -32,6 +32,7 @@ dependencies = [
   "python-multipart>=0.0.9",
   "itsdangerous>=2.2",
   "apscheduler>=3.10,<4",
+  "pypdf>=7.4",
 ]
 
 [project.optional-dependencies]

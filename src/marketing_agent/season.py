@@ -25,6 +25,7 @@ class Phase(_Strict):
     start: dt.date
     end: dt.date
     goal: str = ""
+    why: str = Field(default="", description="Why this phase and its channels serve the goal")
     channels: list[str] = Field(default_factory=list)
     weekly_budget: dict[str, int] = Field(default_factory=dict)
     notes: str = ""
@@ -45,6 +46,7 @@ class Moment(_Strict):
     time: dt.time = dt.time(9, 0)
     title: str
     brief: str
+    why: str = Field(default="", description="Why this moment matters; becomes the reason on its items")
     channels: list[str]
     audience: str | None = None
     languages: list[str] = Field(default_factory=list)

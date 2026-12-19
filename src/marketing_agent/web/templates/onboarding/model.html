@@ -1,0 +1,28 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Model{% endblock %}
+{% block content %}
+{% set c = choice or state.model %}
+<h1>Which language model should the team work with?</h1>
+<p>The agents plan, write and check with it, starting with this interview. Everything you give in the next steps
+is sent to it. The key is saved in <code>.env</code> in the project folder, readable only by you.</p>
+<form method="post" action="/model" class="panel">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label class="choice"><input type="radio" name="provider" value="openrouter" {% if not c or c.provider == 'openrouter' %}checked{% endif %}>
+    <span><strong>OpenRouter</strong>: one key for models from many vendors{% if has_key.openrouter %} <span class="chip">key saved</span>{% endif %}</span></label>
+  <label class="choice"><input type="radio" name="provider" value="anthropic" {% if c and c.provider == 'anthropic' %}checked{% endif %}>
+    <span><strong>Anthropic</strong>{% if has_key.anthropic %} <span class="chip">key saved</span>{% endif %}</span></label>
+  <label class="choice"><input type="radio" name="provider" value="openai_compatible" {% if c and c.provider == 'openai_compatible' %}checked{% endif %}>
+    <span><strong>Another OpenAI-compatible service</strong>: Ollama, vLLM, LM Studio, Azure OpenAI, ...{% if has_key.openai_compatible %} <span class="chip">key saved</span>{% endif %}</span></label>
+  <label class="choice"><input type="radio" name="provider" value="offline" {% if c and c.provider == 'offline' %}checked{% endif %}>
+    <span><strong>Offline trial</strong>: placeholder answers without a network, to see how the steps work</span></label>
+
+  <label for="model">Model id, as your provider lists it</label>
+  <input type="text" id="model" name="model" value="{{ c.model if c else '' }}" autocomplete="off">
+  <label for="base_url">Address of the service (only for OpenAI-compatible services)</label>
+  <input type="text" id="base_url" name="base_url" value="{{ c.base_url if c else '' }}" placeholder="http://localhost:11434/v1">
+  <label for="api_key">API key (leave empty to keep a saved key)</label>
+  <input type="password" id="api_key" name="api_key" autocomplete="off">
+  <p><button class="primary">Save and test</button></p>
+  <p class="small muted">The test sends one short request to the model.</p>
+</form>
+{% endblock %}

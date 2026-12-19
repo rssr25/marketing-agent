@@ -185,7 +185,7 @@ class Planner:
                         brief=Brief(
                             intent=moment.brief,
                             angle=moment.title,
-                            reason="season plan moment",
+                            reason=moment.why or "season plan moment",
                             cta_link=moment.cta_link,
                             source="moment",
                             ref=moment.id,

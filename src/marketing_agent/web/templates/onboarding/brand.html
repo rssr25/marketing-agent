@@ -1,0 +1,23 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Brand kit{% endblock %}
+{% block content %}
+<h1>Do you have a brand kit?</h1>
+<p>A logo, colours, fonts and guidelines make posts, emails and images look like yours. If there is none, say so:
+I note it as something to add later.</p>
+<form method="post" action="/brand" enctype="multipart/form-data" class="panel">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label for="files">Files: logos, artwork, fonts ({{ brand_types }}), and guidelines as PDF, DOCX or Markdown</label>
+  <input type="file" id="files" name="files" multiple>
+  {% if state.brand.files %}<p class="small">Uploaded: {{ state.brand.files | join(', ') }}</p>{% endif %}
+  <label for="colors">Colours, as hex codes</label>
+  <input type="text" id="colors" name="colors" value="{{ state.brand.colors | join(', ') }}" placeholder="#1a2b3c, #f5a623">
+  <label for="fonts">Fonts</label>
+  <input type="text" id="fonts" name="fonts" value="{{ state.brand.fonts | join(', ') }}" placeholder="Inter, Source Serif">
+  <label for="notes">Guidelines in your words: tone, dos and don'ts, how the logo may be used</label>
+  <textarea id="notes" name="notes" class="short">{{ state.brand.notes }}</textarea>
+  <div class="actions" style="margin-top:10px">
+    <button class="primary" name="action" value="save">Save the brand kit</button>
+    <button name="action" value="none">There is no brand kit</button>
+  </div>
+</form>
+{% endblock %}

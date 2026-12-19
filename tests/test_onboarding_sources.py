@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import io
+import shutil
+import subprocess
+import zipfile
+from pathlib import Path
+
+import pytest
+import respx
+
+from marketing_agent.errors import OnboardingError
+from marketing_agent.onboarding.sources import html_to_text, read_document, read_repository, read_website
+
+HOME = """<html><head><title>Home</title><meta name="description" content="A tool for classes."></head>
+<body><nav><a href="/private/x">p</a> <a href="/blog/1">Blog</a> <a href="/about">About</a>
+<a href="https://other.example/">other</a> <a href="/logo.png">logo</a> <a href="/faq#top">FAQ</a></nav>
+<script>var secret = 1;</script><style>p {}</style><p>Welcome to the tool.</p></body></html>"""
+
+
+def test_html_to_text_keeps_visible_text_title_and_links():
+    page = html_to_text(HOME)
+    assert page.title == "Home"
+    assert page.text.startswith("A tool for classes.")
+    assert "Welcome to the tool." in page.text
+    assert "secret" not in page.text and "p {}" not in page.text
+    assert "/about" in page.links
+
+
+@respx.mock
+def test_website_reads_about_and_faq_pages_first_and_stays_on_the_site():
+    respx.get("https://example.org/robots.txt").respond(200, text="User-agent: *\nDisallow: /private\n")
+    respx.get("https://example.org/").respond(200, html=HOME)
+    respx.get("https://example.org/about").respond(200, html="<title>About</title><p>We are a team.</p>")
+    respx.get("https://example.org/faq").respond(200, html="<p>Questions and answers.</p>")
+    respx.get("https://example.org/blog/1").respond(200, html="<p>A blog post.</p>")
+
+    result = read_website("https://example.org", max_pages=3)
+    assert [t.ref for t in result.texts] == [
+        "https://example.org/",
+        "https://example.org/about",
+        "https://example.org/faq",
+    ]
+    assert result.texts[1].title == "About"
+    assert any("2 more pages" in s for s in result.skipped)
+
+    result = read_website("https://example.org")
+    assert [t.ref for t in result.texts][-1] == "https://example.org/blog/1"
+    assert any("/private/x: robots.txt" in s for s in result.skipped)
+
+
+@respx.mock
+def test_website_follows_the_start_redirect_but_no_redirect_off_the_site():
+    respx.get("http://example.org/robots.txt").respond(404)
+    respx.get("http://example.org/").respond(301, headers={"location": "https://www.example.org/"})
+    respx.get("https://www.example.org/").respond(
+        200, html='<p>Home</p><a href="/about">About</a><a href="/data">Data</a>'
+    )
+    respx.get("https://www.example.org/about").respond(
+        302, headers={"location": "https://elsewhere.example/"}
+    )
+    respx.get("https://www.example.org/data").respond(200, json={"not": "html"})
+
+    result = read_website("http://example.org/")
+    assert [t.ref for t in result.texts] == ["https://www.example.org/"]
+    assert any("redirects to another site" in s for s in result.skipped)
+    assert any("not a web page" in s for s in result.skipped)
+
+
+@respx.mock
+def test_website_refuses_when_robots_txt_excludes_the_start_page():
+    respx.get("https://example.org/robots.txt").respond(200, text="User-agent: *\nDisallow: /\n")
+    with pytest.raises(OnboardingError, match=r"robots\.txt"):
+        read_website("https://example.org/")
+
+
+def test_website_needs_an_http_address():
+    with pytest.raises(OnboardingError, match="http"):
+        read_website("ftp://example.org/")
+
+
+def test_repository_reads_docs_first_and_never_follows_links(tmp_path: Path):
+    repo = tmp_path / "repo"
+    for folder in ("docs", "src/locales", "src/models", "node_modules/pkg", ".git", "templates"):
+        (repo / folder).mkdir(parents=True)
+    (repo / "README.md").write_text("# Calendar\nA free advent calendar.")
+    (repo / "docs/guide.md").write_text("How classes join.")
+    (repo / "docs/blob.md").write_bytes(b"\0\1binary")
+    (repo / "src/locales/de.json").write_text('{"door": "Türchen"}')
+    (repo / "src/models/progress.py").write_text("class Progress:\n    badges: list[str]")
+    (repo / "src/app.py").write_text("print('not read')")
+    (repo / "node_modules/pkg/README.md").write_text("vendored")
+    (repo / ".git/HEAD").write_text("ref: refs/heads/main")
+    (repo / "LICENSE").write_text("MIT")
+    (repo / "templates/index.html").write_text("<title>Start</title><p>Open a door</p><script>x()</script>")
+    secret = tmp_path / "secret.md"
+    secret.write_text("TOKEN")
+    (repo / "docs/linked.md").symlink_to(secret)
+
+    result = read_repository(str(repo), tmp_path / "work")
+    assert [t.ref for t in result.texts] == [
+        "README.md",
+        "docs/guide.md",
+        "src/locales/de.json",
+        "templates/index.html",
+        "src/models/progress.py",
+    ]
+    assert result.texts[3].text == "Open a door" and result.texts[3].title == "Start"
+    assert not any("TOKEN" in t.text or "vendored" in t.text for t in result.texts)
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
+def test_repository_clones_a_git_url(tmp_path: Path):
+    origin = tmp_path / "origin"
+    origin.mkdir()
+    (origin / "README.md").write_text("Cloned readme")
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
+    for args in (["init", "-q"], ["add", "README.md"], ["commit", "-q", "-m", "init"]):
+        subprocess.run([*git, *args], cwd=origin, check=True, capture_output=True)  # noqa: S603 - fixed args
+    result = read_repository(origin.as_uri(), tmp_path / "work")
+    assert [(t.ref, t.text) for t in result.texts] == [("README.md", "Cloned readme")]
+
+
+def test_repository_refuses_credentials_in_the_url_and_unknown_folders(tmp_path: Path):
+    with pytest.raises(OnboardingError, match="token"):
+        read_repository("https://user:secret@example.org/repo.git", tmp_path)
+    with pytest.raises(OnboardingError, match="neither a folder"):
+        read_repository(str(tmp_path / "missing"), tmp_path)
+
+
+def _docx(xml: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("word/document.xml", xml)
+    return buffer.getvalue()
+
+
+def _pdf(text: str) -> bytes:
+    content = f"BT /F1 12 Tf 20 100 Td ({text}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 144] /Resources << /Font << /F1 5 0 R >> >> "
+        b"/Contents 4 0 R >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    return bytes(out)
+
+
+def test_documents_of_each_type_are_read():
+    assert read_document("brief.md", b"# Brief\nTeachers register.").text == "# Brief\nTeachers register."
+    html = read_document("page.html", b"<title>Flyer</title><p>Join us</p>")
+    assert (html.title, html.text) == ("Flyer", "Join us")
+    docx = _docx(
+        '<w:document xmlns:w="w"><w:body><w:p><w:r><w:t>First paragraph</w:t></w:r></w:p>'
+        '<w:p><w:r><w:t xml:space="preserve">Second </w:t></w:r><w:r><w:t>one &amp; more</w:t></w:r>'
+        "<w:r><w:tab/></w:r></w:p><w:tbl/></w:body></w:document>"
+    )
+    assert read_document("concept.docx", docx).text == "First paragraph\nSecond one & more"
+    assert "Hello PDF" in read_document("press.pdf", _pdf("Hello PDF")).text
+
+
+def test_documents_that_cannot_be_read_are_refused():
+    with pytest.raises(OnboardingError, match="unsupported"):
+        read_document("sheet.xlsx", b"x")
+    with pytest.raises(OnboardingError, match="no readable text"):
+        read_document("empty.md", b"  \n")
+    with pytest.raises(OnboardingError, match="not a valid DOCX"):
+        read_document("broken.docx", b"not a zip")
+    with pytest.raises(OnboardingError, match="could not read the PDF"):
+        read_document("broken.pdf", b"%PDF-1.4 garbage")

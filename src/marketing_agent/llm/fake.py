@@ -145,3 +145,116 @@ class FakeProvider(LLMProvider):
             "highlights": [],
             "recommendations": [],
         }
+
+    # ------------------------------------------------------------------ onboarding
+
+    def _onboarding_profile(self, ctx: dict[str, Any]) -> dict[str, Any]:
+        sources = ctx.get("sources", [])
+        own: dict[str, Any] = next(
+            (s for s in sources if s.get("kind") == "description"), sources[0] if sources else {}
+        )
+        first_line = (own.get("text") or "").strip().splitlines()[:1]
+        name = own.get("title") or (first_line[0][:60] if first_line else "Our product")
+        websites = [s["ref"] for s in sources if s.get("kind") == "website"]
+        facts = []
+        for source in sources[:5]:
+            sentence = re.split(r"(?<=[.!?])\s", (source.get("text") or "").strip(), maxsplit=1)[0]
+            if sentence:
+                label = (
+                    "description" if source["kind"] == "description" else f"{source['kind']} {source['ref']}"
+                )
+                facts.append({"text": sentence[:300], "source": label})
+        return {
+            "name": name,
+            "one_liner": facts[0]["text"] if facts else "",
+            "description": (own.get("text") or "")[:600],
+            "organization": {"name": "", "website": websites[0] if websites else ""},
+            "languages": ["en"],
+            "timezone": "Europe/Berlin",
+            "links": {"home": websites[0]} if websites else {},
+            "facts": facts,
+            "audiences": [
+                {
+                    "key": "users",
+                    "name": "People who use the product",
+                    "who": "everyone who signs up",
+                    "role": "user",
+                    "message": "It solves their problem quickly.",
+                    "reach": ["linkedin", "newsletter"],
+                }
+            ],
+            "voice": "Friendly and plain.",
+            "open_questions": [
+                {
+                    "id": "goals",
+                    "question": "What do you want to achieve in the next year, in numbers if you have them?",
+                    "why": "Goals decide which audiences and channels come first.",
+                    "priority": 1,
+                },
+                {
+                    "id": "season_dates",
+                    "question": "Which dates matter: launch, deadlines, the busiest weeks?",
+                    "why": "Fixed dates become the moments of the plan.",
+                    "priority": 1,
+                },
+                {
+                    "id": "data",
+                    "question": "Which numbers can you export, such as registrations by source?",
+                    "why": "Without them the plan cannot learn what works.",
+                    "priority": 2,
+                },
+            ],
+        }
+
+    def _onboarding_answer(self, ctx: dict[str, Any]) -> dict[str, Any]:
+        profile = dict(ctx.get("profile", {}))
+        question = ctx.get("question", "")
+        answer = (ctx.get("answer") or "").strip()
+        if answer and not ctx.get("skipped"):
+            profile["facts"] = [*profile.get("facts", []), {"text": answer[:300], "source": "interview"}]
+        profile["open_questions"] = [
+            q for q in profile.get("open_questions", []) if q.get("question") != question
+        ]
+        return profile
+
+    def _onboarding_plan(self, ctx: dict[str, Any]) -> dict[str, Any]:
+        profile = ctx.get("profile", {})
+        today = date.fromisoformat(ctx.get("today", date.today().isoformat()))
+        audience = next(iter(a["key"] for a in profile.get("audiences", [])), "users")
+        name = profile.get("name") or "the product"
+        link = next(iter(profile.get("links", {})), None)
+        return {
+            "strategy": f"Reach {audience} first, on LinkedIn and through a newsletter, and ask "
+            f"partners to pass {name} on.",
+            "channels": [
+                {"name": "linkedin", "kind": "social", "network": "linkedin", "audiences": [audience],
+                 "why": "Where the audience already reads about this topic.", "cadence": "two posts a week"},
+                {"name": "newsletter", "kind": "email", "network": "email", "audiences": [audience],
+                 "why": "People who opted in hear about each step.", "cadence": "every two weeks"},
+                {"name": "local-press", "kind": "press", "network": "newspaper", "audiences": [audience],
+                 "why": "One story reaches people the team does not know yet."},
+            ],
+            "phases": [
+                {"name": "launch", "start": today.isoformat(),
+                 "end": (today + timedelta(days=90)).isoformat(),
+                 "goal": "Get the first sign-ups.", "why": "Nothing else works before people know it exists.",
+                 "channels": ["linkedin", "newsletter"],
+                 "weekly_budget": {"social_post": 2, "email_campaign": 1, "outreach": 1}},
+            ],
+            "moments": [
+                {"id": "introduce", "date": (today + timedelta(days=14)).isoformat(), "time": "09:30",
+                 "title": f"Introducing {name}", "brief": f"Say what {name} is and who it is for.",
+                 "why": "The first post sets what people remember.", "channels": ["linkedin"],
+                 "cta_link": link},
+            ],
+            "metrics": [{"name": "sign-ups by source", "how": "registrations export, by referral source"}],
+            "retention": [
+                {"event": event, "audience": audience, "message": f"Celebrate: {event}.",
+                 "why": "Progress people see keeps them coming back."}
+                for event in profile.get("usage_events", [])
+            ],
+            "needs": [
+                {"what": "Photos of the product in use", "why": "Posts with real pictures get noticed.",
+                 "impact": "medium", "category": "content"},
+            ],
+        }  # fmt: skip

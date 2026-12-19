@@ -21,6 +21,10 @@ no marketing department.
 
 ## What it does
 
+- **Learns the product** in a guided interview: it reads your description, website, code repository and
+  documents, asks about what they do not say, takes your brand kit, and drafts a twelve-month plan in which every
+  channel, phase and dated moment has a reason. It writes the project files and a checklist of what it still
+  needs from you ([docs/onboarding.md](docs/onboarding.md)).
 - **Plans** from a season plan (phases, weekly budgets, dated moments) and data-driven triggers, then asks a
   model to fill the remaining budget with proposals that each carry a reason.
 - **Writes** in every configured language from a knowledge base people own (facts, voice guide, FAQ,
@@ -48,7 +52,7 @@ no marketing department.
 | Nothing is sent twice | Atomic state transitions; interrupted sends are flagged, not retried |
 | Approval links cannot be triggered by link scanners | Links open a confirmation page; deciding needs a POST |
 | Only the Publisher holds provider credentials | Planner, Writer, Checker and Scout never get adapter instances |
-| Web content cannot steer the agents | Search results are passed as delimited data; the Scout has no actions |
+| Web content cannot steer the agents | Search results and onboarding sources are passed as delimited data; the Scout and the onboarding agent have no actions |
 | One switch stops everything | `marketing-agent pause` or the dashboard's kill switch |
 | Every decision is traceable | Hash-chained audit log, verifiable with `marketing-agent audit-verify` |
 
@@ -59,7 +63,7 @@ no marketing department.
 | Email | Mailjet, SendGrid, Brevo, Mailchimp, any SMTP server (own consent-tracked contact list with one-click unsubscribe), console (dry run) |
 | Social | Postiz (30+ networks), LinkedIn, Instagram, Bluesky, Mastodon, webhook (Zapier, Make, n8n, ...), console (dry run) |
 | Approvals and notifications | Dashboard, Slack (interactive buttons), Microsoft Teams, email, webhook (Mattermost and others), log |
-| Language models | Anthropic, OpenAI, any OpenAI-compatible endpoint (Azure OpenAI, Ollama, vLLM, OpenRouter, ...), offline fake |
+| Language models | Anthropic, OpenAI, OpenRouter, any OpenAI-compatible endpoint (Azure OpenAI, Ollama, vLLM, ...), offline fake |
 | Signals | CSV, JSON over HTTP, SQL |
 | Web search (Scout) | Brave, Tavily, static list |
 
@@ -73,6 +77,8 @@ Requires Python 3.11+.
 pip install git+https://github.com/rssr25/marketing-agent
 marketing-agent demo                 # full offline cycle: plan, write, check, approve, publish to files
 
+marketing-agent onboard my-project   # guided interview in the browser that writes the project for you
+# or start from an example instead:
 marketing-agent init my-project      # quickstart example; or: --example ki-adventskalender
 cd my-project
 marketing-agent doctor
@@ -100,6 +106,7 @@ marketing-agent hash-password        # for auth.users[].password_hash
 
 ## Documentation
 
+- [Onboarding](docs/onboarding.md): the guided interview that sets up a project
 - [Architecture](docs/architecture.md): components, item lifecycle, data model
 - [Configuration](docs/configuration.md): every section of `config.yaml`, knowledge base and season plan
 - [Adapters](docs/adapters.md): provider notes and how to write your own
