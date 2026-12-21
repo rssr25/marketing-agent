@@ -49,6 +49,7 @@ class LinkedInChannel(SocialChannel):
     Settings = LinkedInSettings
     settings: LinkedInSettings
     default_max_length = 3000
+    network = "linkedin"
     base = "https://api.linkedin.com/rest"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:

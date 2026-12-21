@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 from datetime import date
 
+import pytest
+
 from marketing_agent.agents.checker import Checker, extract_dates
+from marketing_agent.channels.base import channel_max_length, channel_network
+from marketing_agent.knowledge import Asset
 from marketing_agent.models import ActionKind, Content, MediaRef, Severity
 from marketing_agent.repository import get_item
 from tests.conftest import add_item
@@ -140,3 +144,99 @@ def test_link_verification(app, respx_mock):
     )
     broken = [i for i in report.issues if i.code == "broken_link"]
     assert len(broken) == 1 and "gone" in broken[0].message
+
+
+INSTAGRAM_CARRIERS = [
+    ("instagram", {"access_token": "t", "ig_user_id": "1"}),
+    ("postiz", {"api_key": "k", "integration_id": "i", "provider": "instagram"}),
+    ("postiz", {"api_key": "k", "integration_id": "i", "provider": "instagram-standalone"}),
+    ("console", {"network": "instagram"}),
+    ("webhook", {"url": "https://hooks.example.org/post", "network": "Instagram"}),
+]
+OTHER_NETWORKS = [
+    ("linkedin", {"access_token": "t", "author_urn": "urn:li:organization:1"}),
+    ("postiz", {"api_key": "k", "integration_id": "i", "provider": "linkedin-page"}),
+    ("console", {"network": "linkedin"}),
+    ("console", {}),
+    ("webhook", {"url": "https://hooks.example.org/post"}),
+]
+
+
+def social(make_app, type_: str, settings: dict):
+    return make_app(
+        {"channels": {"social": {"kind": "social", "type": type_, "language": "en", "settings": settings}}}
+    )
+
+
+@pytest.mark.parametrize(("type_", "settings"), INSTAGRAM_CARRIERS)
+def test_instagram_needs_an_image_whichever_adapter_carries_it(make_app, type_, settings):
+    app = social(make_app, type_, settings)
+    assert channel_network(app.cfg, "social") == "instagram"
+    assert channel_max_length(app.cfg, "social") == 2200
+    report = check(app, Content(body="Door 1 is open"), channel="social")
+    (issue,) = [i for i in report.issues if i.code == "media_required"]
+    assert issue.message == (
+        "instagram posts need an image from the asset library; knowledge/assets.yaml has none for social"
+    )
+    assert not issue.fixable  # no rewrite can add an image the library does not have
+
+    image = MediaRef(url="https://example.org/door-1.png", alt="Door 1")
+    assert "media_required" not in codes(
+        check(app, Content(body="Door 1 is open", media=[image]), channel="social")
+    )
+
+
+@pytest.mark.parametrize(("type_", "settings"), OTHER_NETWORKS)
+def test_other_networks_need_no_image(make_app, type_, settings):
+    app = social(make_app, type_, settings)
+    assert channel_network(app.cfg, "social") != "instagram"
+    assert "media_required" not in codes(check(app, Content(body="Door 1 is open"), channel="social"))
+
+
+def test_a_missing_image_is_rewritten_when_the_library_has_one(make_app):
+    app = social(make_app, "console", {"network": "instagram"})
+    app.kb.assets.append(Asset(id="door-1", url="https://example.org/door-1.png", alt="Door 1"))
+    report = check(app, Content(body="Door 1 is open"), channel="social")
+    (issue,) = [i for i in report.issues if i.code == "media_required"]
+    assert issue.message == "instagram posts need an image from the asset library"
+    assert issue.fixable
+
+
+def test_length_limit_and_network_come_from_the_settings(make_app):
+    app = make_app(
+        {
+            "channels": {
+                "sky": {"kind": "social", "type": "console", "settings": {"network": "bluesky"}},
+                "own": {
+                    "kind": "social",
+                    "type": "console",
+                    "settings": {"network": "bluesky", "max_length": 250},
+                },
+                "toot": {"kind": "social", "type": "mastodon", "settings": {"base_url": "https://m.example"}},
+                "plain": {"kind": "social", "type": "console", "settings": {}},
+            }
+        }
+    )
+    assert [channel_max_length(app.cfg, n) for n in ("sky", "own", "toot", "plain")] == [300, 250, 500, 3000]
+    assert [channel_network(app.cfg, n) for n in ("sky", "toot", "plain")] == ["bluesky", "mastodon", None]
+    assert (
+        channel_network(app.cfg, "newsletter") is None and channel_max_length(app.cfg, "newsletter") is None
+    )
+
+
+def test_the_writer_is_told_the_network_not_the_adapter(make_app, monkeypatch):
+    import marketing_agent.agents.writer as writer_module
+
+    app = social(make_app, "console", {"network": "instagram"})
+    seen: list[str] = []
+    original = writer_module.complete_json
+
+    def spy(provider, *, user, **kwargs):
+        seen.append(user)
+        return original(provider, user=user, **kwargs)
+
+    monkeypatch.setattr(writer_module, "complete_json", spy)
+    item_id = add_item(app, channel="social")
+    with app.db.session() as session:
+        writer_module.Writer(app).draft(get_item(session, item_id))
+    assert '"network": "instagram"' in seen[0]

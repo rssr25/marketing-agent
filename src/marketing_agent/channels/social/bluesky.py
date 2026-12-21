@@ -57,6 +57,7 @@ class BlueskyChannel(SocialChannel):
     Settings = BlueskySettings
     settings: BlueskySettings
     default_max_length = 300
+    network = "bluesky"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

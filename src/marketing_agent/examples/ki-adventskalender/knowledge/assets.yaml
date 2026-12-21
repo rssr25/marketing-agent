@@ -1,0 +1,16 @@
+# Images the agents may attach to posts. Instagram takes no post without one: until this list has images for
+# the instagram channel, Instagram drafts stop at "needs attention" and say so.
+#
+# The season plan's Instagram posts could use, for example (served over https):
+# - a picture of the calendar with its doors, for the announcement and the door-1 moment
+# - one or two pictures of a task screen, for "what is behind a door" posts
+# - a picture for the midpoint moment
+#
+# Format, one entry per image:
+# - id: calendar-doors
+#   url: https://example.org/images/calendar-doors.png
+#   alt: {de: "Der KI-Adventskalender mit 24 Türen", en: "The AI advent calendar with 24 doors"}
+#   tags: [announcement, door-1]
+#   channels: [instagram, linkedin]     # leave out to allow every channel
+#   ai_generated: false                 # true sets Meta's AI label on Instagram
+[]

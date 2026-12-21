@@ -22,6 +22,7 @@ from sqlalchemy import select
 from marketing_agent import audit
 from marketing_agent.agents.base import context_block, render_prompt
 from marketing_agent.app import App
+from marketing_agent.channels.base import channel_network
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.llm import complete_json
@@ -281,7 +282,7 @@ class Planner:
             {
                 "name": name,
                 "kind": conf.kind,
-                "network": conf.type,
+                "network": channel_network(self.cfg, name) or conf.type,
                 "language": conf.language,
                 "description": conf.description,
                 "audiences": list(conf.audiences),

@@ -6,11 +6,12 @@ Cloud base URL: ``https://api.postiz.com/public/v1``; self-hosted: ``https://<yo
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from marketing_agent.channels.base import SocialChannel
+from marketing_agent.channels.base import SocialChannel, network_name
 from marketing_agent.channels.social import download_media
 from marketing_agent.errors import PermanentAdapterError
 from marketing_agent.http import make_client, request
@@ -35,6 +36,10 @@ class PostizChannel(SocialChannel):
     Settings = PostizSettings
     settings: PostizSettings
     default_max_length = 3000
+
+    @classmethod
+    def network_of(cls, settings: Mapping[str, Any]) -> str | None:
+        return network_name(settings.get("provider"))
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

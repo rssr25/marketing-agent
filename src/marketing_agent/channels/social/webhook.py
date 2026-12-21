@@ -6,11 +6,12 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+from collections.abc import Mapping
 from typing import Any
 
 from pydantic import BaseModel, Field
 
-from marketing_agent.channels.base import SocialChannel
+from marketing_agent.channels.base import SocialChannel, network_name
 from marketing_agent.http import json_or_empty, make_client, request
 from marketing_agent.models import PublishResult
 from marketing_agent.rendering import SocialPost
@@ -24,6 +25,9 @@ class WebhookSocialSettings(BaseModel):
     url: str
     secret: str | None = None
     headers: dict[str, str] = Field(default_factory=dict)
+    network: str | None = Field(
+        default=None, description="The network the receiving service posts to, e.g. instagram (sets checks)"
+    )
     max_length: int | None = None
     timeout_seconds: float = 30.0
 
@@ -32,6 +36,10 @@ class WebhookSocialChannel(SocialChannel):
     Settings = WebhookSocialSettings
     settings: WebhookSocialSettings
     default_max_length = 3000
+
+    @classmethod
+    def network_of(cls, settings: Mapping[str, Any]) -> str | None:
+        return network_name(settings.get("network"))
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

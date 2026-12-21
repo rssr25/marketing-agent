@@ -25,6 +25,7 @@ class MastodonChannel(SocialChannel):
     Settings = MastodonSettings
     settings: MastodonSettings
     default_max_length = 500
+    network = "mastodon"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)

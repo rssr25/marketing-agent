@@ -28,10 +28,13 @@ idempotent on the provider side.
 | `instagram` | `access_token`, `ig_user_id`, `graph_version`, `media_type` (`FEED` or `STORIES`) | Needs public image URLs (asset library). Stories only for Business accounts. AI images get Meta's label. 2200 characters. |
 | `bluesky` | `identifier`, `app_password`, `service` | Link and hashtag facets; up to 4 images. 300 characters. |
 | `mastodon` | `base_url`, `access_token`, `visibility` | Up to 4 images; idempotency key per item. 500 characters by default. |
-| `webhook` | `url`, `secret`, `headers` | POSTs JSON signed with HMAC-SHA256 (`X-Marketing-Agent-Signature`). Use for Zapier, Make, n8n, Buffer bridges. |
+| `webhook` | `url`, `secret`, `headers`, `network` | POSTs JSON signed with HMAC-SHA256 (`X-Marketing-Agent-Signature`). Use for Zapier, Make, n8n, Buffer bridges. |
 | `console` | `network`, `max_length` | Writes JSON files instead of posting. |
 
-Set `max_length` in any social channel's settings to override the default limit.
+Checks and limits follow the network a channel posts to, whichever adapter carries it: the direct
+adapters' own network, Postiz's `provider`, and `network` for the console and webhook adapters. An Instagram
+channel through Postiz, for example, gets Instagram's 2200-character limit and the rule that every post needs
+an image. Set `max_length` in any social channel's settings to override the limit.
 
 ## Writing your own adapter
 

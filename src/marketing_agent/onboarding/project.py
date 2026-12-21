@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from marketing_agent.channels.base import NETWORK_MAX_LENGTH
 from marketing_agent.config import RESERVED_CHANNELS, load_config
 from marketing_agent.errors import ConfigError, OnboardingError
 from marketing_agent.knowledge import load_knowledge
@@ -32,16 +33,6 @@ from marketing_agent.onboarding.models import (
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.season import load_season
 
-NETWORK_LIMITS = {
-    "instagram": 2200,
-    "linkedin": 3000,
-    "facebook": 5000,
-    "mastodon": 500,
-    "bluesky": 300,
-    "threads": 500,
-    "x": 280,
-    "twitter": 280,
-}
 BUDGET_KINDS = ("social_post", "email_campaign", "outreach")
 _IMPACT = {"high": 0, "medium": 1, "low": 2}
 _CATEGORY = {"access": 0, "legal": 1, "people": 2, "data": 3, "content": 4}
@@ -104,8 +95,8 @@ def _channels(plan: MarketingPlan, profile: ProductProfile, warnings: list[str])
         if channel.kind == "social":
             network = slug(channel.network or channel.name, fallback="generic", sep="-")
             settings: dict[str, Any] = {"network": network}
-            if network in NETWORK_LIMITS:
-                settings["max_length"] = NETWORK_LIMITS[network]
+            if network in NETWORK_MAX_LENGTH:
+                settings["max_length"] = NETWORK_MAX_LENGTH[network]
             configured[name] = {
                 "kind": "social",
                 "type": "console",

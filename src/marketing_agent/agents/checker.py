@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from marketing_agent.agents.base import context_block, language_name, render_prompt
 from marketing_agent.app import App
-from marketing_agent.channels.base import channel_max_length
+from marketing_agent.channels.base import channel_max_length, channel_needs_media, channel_network
 from marketing_agent.clock import to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import LLMError
@@ -309,12 +309,15 @@ class Checker:
                 err("media_url", f"media must be served over https: {media.url}")
             if not media.alt:
                 warn("alt_text", "an image has no alt text")
-        channel_conf = self.cfg.channels.get(item.channel)
-        if channel_conf and channel_conf.type == "instagram" and not content.media:
+        if (
+            item.channel in self.cfg.channels
+            and channel_needs_media(self.cfg, item.channel)
+            and not content.media
+        ):
             available = self.app.kb.assets_for(item.channel)
             err(
                 "media_required",
-                "instagram posts need an image from the asset library"
+                f"{channel_network(self.cfg, item.channel)} posts need an image from the asset library"
                 + ("" if available else f"; knowledge/assets.yaml has none for {item.channel}"),
                 fixable=bool(available),
             )

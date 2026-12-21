@@ -7,6 +7,7 @@ and register it in ``registry.BUILTINS`` or through the ``marketing_agent.adapte
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -78,14 +79,50 @@ class EmailChannel(Channel):
         return None
 
 
+# Length limits per network, for adapters that can post to several (Postiz, the console, a webhook bridge).
+NETWORK_MAX_LENGTH: dict[str, int] = {
+    "instagram": 2200,
+    "linkedin": 3000,
+    "facebook": 5000,
+    "mastodon": 500,
+    "bluesky": 300,
+    "threads": 500,
+    "x": 280,
+    "twitter": 280,
+}
+# Networks that take no post without an image.
+NETWORKS_NEEDING_MEDIA = frozenset({"instagram"})
+
+
+def network_name(value: Any) -> str | None:
+    """A network as the rest of the code names it: ``Instagram`` and Postiz's ``instagram-standalone`` are
+    both ``instagram``. None when no network is named."""
+    name = str(value or "").strip().lower().split("-")[0]
+    return None if name in ("", "generic") else name
+
+
 class SocialChannel(Channel):
     kind = "social"
     default_max_length: ClassVar[int] = 3000
+    network: ClassVar[str | None] = None  # set by adapters that always post to the same network
+
+    @classmethod
+    def network_of(cls, settings: Mapping[str, Any]) -> str | None:
+        """The network a channel with these settings posts to. Reads the settings only: no credentials."""
+        return cls.network
+
+    @classmethod
+    def max_length_of(cls, settings: Mapping[str, Any]) -> int:
+        value = settings.get("max_length")
+        if value:
+            return int(value)
+        if cls.network is None:
+            return NETWORK_MAX_LENGTH.get(cls.network_of(settings) or "", cls.default_max_length)
+        return cls.default_max_length
 
     @property
     def max_length(self) -> int:
-        value = getattr(self.settings, "max_length", None)
-        return int(value) if value else self.default_max_length
+        return self.max_length_of(self.channel.settings)
 
     @abstractmethod
     def publish(self, post: SocialPost, *, item_id: str) -> PublishResult: ...
@@ -108,13 +145,27 @@ def build_channel(cfg: AppConfig, name: str, ctx: AdapterContext) -> Channel:
     return cls(name, settings, conf, ctx)
 
 
-def channel_max_length(cfg: AppConfig, name: str) -> int | None:
-    """Social length limit without instantiating the adapter (no credentials touched)."""
+def _social_class(cfg: AppConfig, name: str) -> type[SocialChannel] | None:
     from marketing_agent.registry import adapter_class
 
     conf = cfg.channels[name]
     if conf.kind != "social":
         return None
     cls = adapter_class("social", conf.type)
-    override = conf.settings.get("max_length")
-    return int(override) if override else int(getattr(cls, "default_max_length", 3000))
+    return cls if isinstance(cls, type) and issubclass(cls, SocialChannel) else None
+
+
+def channel_max_length(cfg: AppConfig, name: str) -> int | None:
+    """Social length limit without instantiating the adapter (no credentials touched)."""
+    cls = _social_class(cfg, name)
+    return cls.max_length_of(cfg.channels[name].settings) if cls else None
+
+
+def channel_network(cfg: AppConfig, name: str) -> str | None:
+    """The network a social channel posts to, whichever adapter carries it (no credentials touched)."""
+    cls = _social_class(cfg, name)
+    return cls.network_of(cfg.channels[name].settings) if cls else None
+
+
+def channel_needs_media(cfg: AppConfig, name: str) -> bool:
+    return channel_network(cfg, name) in NETWORKS_NEEDING_MEDIA

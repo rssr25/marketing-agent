@@ -33,6 +33,7 @@ class InstagramChannel(SocialChannel):
     Settings = InstagramSettings
     settings: InstagramSettings
     default_max_length = 2200
+    network = "instagram"
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
