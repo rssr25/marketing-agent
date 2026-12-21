@@ -98,7 +98,7 @@ class Writer:
             context["previous_draft"] = previous.model_dump(mode="json")
         if issues:
             context["fix_these_issues"] = [f"[{i.severity}] {i.code}: {i.message}" for i in issues]
-        user = context_block(context) + "\nWrite the draft now."
+        user = context_block(context) + "\nWrite the draft now, as the JSON object described above."
         llm = self.app.llm.for_role("writer")
 
         if kind == ActionKind.EMAIL_CAMPAIGN:

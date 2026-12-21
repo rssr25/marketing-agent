@@ -41,6 +41,25 @@ Types: `anthropic`, `openai`, `openrouter` (`model` is an OpenRouter model id), 
 so give them more, for example `max_tokens: 16000`. A reply that reaches the limit is cut off; the agent then
 stops with an error that says so instead of working with half an answer.
 
+Reasoning also takes time: with a large model, a minute or more per draft. Many servers let you turn it down
+through `options.body`. Which switch works depends on the model and the server, so try one on a short
+request first:
+
+```yaml
+    local:
+      type: openai_compatible
+      base_url: https://llm.example.org/v1
+      model: some-reasoning-model
+      max_tokens: 16000
+      options:
+        body: {reasoning_effort: low}                              # OpenAI-style models, many others
+        # body: {chat_template_kwargs: {enable_thinking: false}}   # vLLM with Qwen-style chat templates
+```
+
+Every agent asks for a JSON reply. A model that sometimes answers in prose costs a retry each time; servers
+that support it can be told to answer in JSON only with `body: {response_format: {type: json_object}}`, next
+to any other `body` fields.
+
 ## `channels`
 
 ```yaml
