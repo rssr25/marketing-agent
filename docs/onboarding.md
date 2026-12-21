@@ -25,9 +25,11 @@ The interview keeps its progress in `my-product/.onboarding/`, so you can stop i
    - **Code repository:** a local folder or a git address (https, ssh, `git@host:path`). Cloning a private
      repository uses your own git credentials; never put a token into the address. READMEs, docs, package
      metadata, translation files, page templates and data-model files are read, up to a size budget. Nothing
-     in the repository is run, and symbolic links are not followed.
+     in the repository is run, and symbolic links are not followed. Folders that usually hold records (`data`,
+     `database`, `db`, `exports`, `dumps`, `backups`, `seeds`, `fixtures`, `uploads` and their singular forms)
+     are not read, nor is any file with more than five email addresses; the step lists what it left out.
    - **Documents:** PDF, DOCX, Markdown, HTML or plain text, up to 25 MB each. Scanned PDFs need text
-     recognition first.
+     recognition first. A document with more than five email addresses is refused as data about people.
 
    The text read is sent to the model, which drafts a profile: what the product is, its audiences (marking
    those that include children under 16), facts with their source, links, dates, what the product records about
@@ -78,7 +80,9 @@ anyone else uses it, set up sign-in as described in [security.md](security.md).
 ## Privacy and safety
 
 - Everything read from the sources, and every answer, goes to the model provider you chose. Leave out what
-  must not leave the organisation.
+  must not leave the organisation, and never give it records about people: participant lists, exports,
+  database dumps. The reader skips data folders and files with many email addresses, but it cannot recognise
+  every list of names, so point it at product material only.
 - `.onboarding/` holds the text read, uploads and the drafts until you delete it. It carries its own
   `.gitignore`, so a project kept in git does not pick it up.
 - The onboarding agent only talks to the model: it has no adapters and cannot post, send or change anything.

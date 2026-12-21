@@ -10,7 +10,13 @@ import pytest
 import respx
 
 from marketing_agent.errors import OnboardingError
-from marketing_agent.onboarding.sources import html_to_text, read_document, read_repository, read_website
+from marketing_agent.onboarding.sources import (
+    email_addresses,
+    html_to_text,
+    read_document,
+    read_repository,
+    read_website,
+)
 
 HOME = """<html><head><title>Home</title><meta name="description" content="A tool for classes."></head>
 <body><nav><a href="/private/x">p</a> <a href="/blog/1">Blog</a> <a href="/about">About</a>
@@ -130,6 +136,42 @@ def test_repository_reads_docs_first_and_never_follows_links(tmp_path: Path):
     ]
     assert result.texts[3].text == "Open a door" and result.texts[3].title == "Start"
     assert not any("TOKEN" in t.text or "vendored" in t.text for t in result.texts)
+
+
+PEOPLE = "\n".join(f"pupil{n}@school.example, class 7b" for n in range(6))
+
+
+def test_email_addresses_counts_different_addresses_and_not_image_names():
+    text = "Write to Team@Example.org or team@example.org; logo@2x.png, icon@3x.webp; git@github.com:org/x"
+    assert email_addresses(text) == 2
+
+
+def test_repository_leaves_out_data_folders_and_files_about_people(tmp_path: Path):
+    repo = tmp_path / "repo"
+    for folder in ("docs", "exports", "src/db", "data/notes"):
+        (repo / folder).mkdir(parents=True)
+    (repo / "README.md").write_text("# Calendar\nQuestions? Write to team@calendar.example.")
+    (repo / "docs/participants.md").write_text(PEOPLE)
+    (repo / "exports/registrations.txt").write_text("one row")
+    (repo / "src/db/README.md").write_text("how the tables work")
+    (repo / "data/notes/plan.md").write_text("notes")
+
+    result = read_repository(str(repo), tmp_path / "work")
+    assert [t.ref for t in result.texts] == ["README.md"]
+    assert "team@calendar.example" in result.texts[0].text
+    assert result.skipped == [
+        "data/: a folder that usually holds data, so it was not read",
+        "exports/: a folder that usually holds data, so it was not read",
+        "src/db/: a folder that usually holds data, so it was not read",
+        "docs/participants.md: holds 6 email addresses, so it looks like data about people; not read",
+    ]
+
+
+def test_a_document_about_people_is_refused():
+    contact = "Contact: team@calendar.example"
+    assert read_document("flyer.md", contact.encode()).text == contact
+    with pytest.raises(OnboardingError, match="holds 6 email addresses"):
+        read_document("class-list.txt", PEOPLE.encode())
 
 
 @pytest.mark.skipif(shutil.which("git") is None, reason="needs git")

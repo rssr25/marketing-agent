@@ -3,6 +3,10 @@
 Everything read here is untrusted text. It reaches the onboarding model only as reference data, and the
 onboarding agent has no adapters: it cannot post, send or change anything. Nothing read from a repository is
 ever run.
+
+What is read goes to the model provider, so records about people stay out: repository folders that usually
+hold data (exports, dumps, backups) are not entered, and a repository file or document that holds more than
+a few email addresses is left out or refused as data about people.
 """
 
 from __future__ import annotations
@@ -42,6 +46,11 @@ MAX_FILE_BYTES = 1_000_000
 MAX_DOCUMENT_BYTES = 25_000_000
 MAX_PDF_PAGES = 200
 DOCUMENT_TYPES = (".pdf", ".docx", ".md", ".markdown", ".txt", ".rst", ".html", ".htm")
+# A contact address or a few maintainers are fine; more addresses than this make a text data about people.
+MAX_EMAIL_ADDRESSES = 5
+_EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,}")
+# logo@2x.png names an image, not an address.
+_IMAGE_NAME = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|avif)$", re.IGNORECASE)
 
 
 @dataclass
@@ -56,6 +65,19 @@ class SourceText:
 class ReadResult:
     texts: list[SourceText] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+
+
+def email_addresses(text: str) -> int:
+    """How many different email addresses ``text`` holds."""
+    return len({m.lower() for m in _EMAIL.findall(text) if not _IMAGE_NAME.search(m)})
+
+
+def _about_people(name: str, text: str) -> str | None:
+    """Why ``text`` must not go to the model, or None when it may."""
+    count = email_addresses(text)
+    if count > MAX_EMAIL_ADDRESSES:
+        return f"{name}: holds {count} email addresses, so it looks like data about people"
+    return None
 
 
 def clip(text: str, limit: int = MAX_TEXT_CHARS) -> str:
@@ -305,6 +327,11 @@ _SKIP_DIRS = {
     "node_modules", "dist", "build", "vendor", "venv", "env", "__pycache__", "coverage", "target", "out",
     "bower_components", "site-packages", "tmp", "temp", "logs",
 }  # fmt: skip
+# Folders that usually hold records (and so data about people) rather than describe the product.
+_DATA_DIRS = {
+    "data", "database", "databases", "db", "dump", "dumps", "export", "exports", "backup", "backups",
+    "seed", "seeds", "fixtures", "uploads",
+}  # fmt: skip
 _DOC_DIRS = {"docs", "doc", "documentation", "wiki", "handbook", "guide", "guides"}
 _DOC_SUFFIXES = {".md", ".mdx", ".markdown", ".rst", ".txt", ".adoc"}
 _I18N_DIRS = {"locales", "locale", "i18n", "lang", "langs", "translations", "messages"}
@@ -364,9 +391,18 @@ def _tier(rel: PurePosixPath) -> int | None:
     return None
 
 
-def _walk(root: Path) -> Iterator[Path]:
+def _walk(root: Path, data_dirs: list[str]) -> Iterator[Path]:
+    """Files under ``root``; folders that usually hold data are not entered and are added to ``data_dirs``."""
     for current, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d.lower() not in _SKIP_DIRS)
+        kept = []
+        for name in sorted(dirnames):
+            if name.startswith(".") or name.lower() in _SKIP_DIRS:
+                continue
+            if name.lower() in _DATA_DIRS:
+                data_dirs.append((Path(current) / name).relative_to(root).as_posix())
+                continue
+            kept.append(name)
+        dirnames[:] = kept
         for filename in sorted(filenames):
             path = Path(current) / filename
             if not path.is_symlink():
@@ -375,13 +411,15 @@ def _walk(root: Path) -> Iterator[Path]:
 
 def _read_tree(root: Path) -> ReadResult:
     ranked: list[tuple[int, int, str, Path]] = []
-    for path in _walk(root):
+    data_dirs: list[str] = []
+    for path in _walk(root, data_dirs):
         rel = PurePosixPath(path.relative_to(root).as_posix())
         tier = _tier(rel)
         if tier is not None:
             ranked.append((tier, len(rel.parts), rel.as_posix(), path))
     ranked.sort(key=lambda entry: entry[:3])
     result = ReadResult()
+    result.skipped += [f"{d}/: a folder that usually holds data, so it was not read" for d in data_dirs]
     total = code_total = 0
     not_read = 0
     for tier, _depth, rel_path, path in ranked:
@@ -402,6 +440,10 @@ def _read_tree(root: Path) -> ReadResult:
             text, title = page.text, page.title
         text = text.strip()
         if not text:
+            continue
+        reason = _about_people(rel_path, text)
+        if reason:
+            result.skipped.append(f"{reason}; not read")
             continue
         text = clip(text, MAX_CODE_FILE_CHARS if is_code else MAX_TEXT_CHARS)
         result.texts.append(SourceText("repository", rel_path, text, title))
@@ -530,4 +572,7 @@ def read_document(name: str, data: bytes) -> SourceText:
         text = data.decode("utf-8", errors="replace")
     if not text.strip():
         raise OnboardingError(f"{name}: no readable text (a scanned PDF needs text recognition first)")
+    reason = _about_people(name, text)
+    if reason:
+        raise OnboardingError(f"{reason}; take the addresses out before uploading it")
     return SourceText("document", name, clip(text.strip(), MAX_DOCUMENT_CHARS), title)
