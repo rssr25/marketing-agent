@@ -1,8 +1,10 @@
 """Shared HTTP plumbing for adapters: timeouts, retries with backoff, and error classification.
 
 Transient failures (network errors, 408, 425, 429, 5xx) raise :class:`TransientAdapterError`; everything
-else non-2xx raises :class:`PermanentAdapterError`. Error messages include a short slice of the response body
-but never request headers, so credentials do not end up in logs.
+else non-2xx raises :class:`PermanentAdapterError`. A service that asks for a longer pause than
+``MAX_RETRY_WAIT`` (a daily quota, say) gets no retry here: the error says how long it asked to wait.
+Error messages include a short slice of the response body but never request headers, so credentials do not
+end up in logs.
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ log = logging.getLogger(__name__)
 
 USER_AGENT = f"marketing-agent/{__version__} (+https://github.com/rssr25/marketing-agent)"
 TRANSIENT_STATUS = {408, 425, 429, 500, 502, 503, 504, 529}
+MAX_RETRY_WAIT = 60.0
 
 
 def make_client(timeout: float = 30.0, **kwargs: Any) -> httpx.Client:
@@ -32,9 +35,18 @@ def _retry_after(response: httpx.Response) -> float | None:
     if not value:
         return None
     try:
-        return min(float(value), 60.0)
+        return max(float(value), 0.0)
     except ValueError:
-        return None
+        return None  # an HTTP date: fall back to the usual backoff
+
+
+def _duration(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if minutes < 2:
+        return f"{seconds:.0f} seconds"
+    if minutes < 120:
+        return f"{minutes} minutes"
+    return f"{minutes // 60} h {minutes % 60:02d} min"
 
 
 def request(
@@ -67,8 +79,13 @@ def request(
             message = f"{service}: HTTP {response.status_code} for {method} {url}: {snippet}"
             if response.status_code not in TRANSIENT_STATUS:
                 raise PermanentAdapterError(message, status=response.status_code)
-            error = TransientAdapterError(message, status=response.status_code)
             wait = _retry_after(response)
+            if wait is not None and wait > MAX_RETRY_WAIT:
+                raise TransientAdapterError(
+                    f"{message} (the service asks to wait {_duration(wait)} before trying again)",
+                    status=response.status_code,
+                )
+            error = TransientAdapterError(message, status=response.status_code)
             if wait is not None:
                 delay = wait
         if attempt < retries:

@@ -225,6 +225,17 @@ def test_http_errors_are_classified(app, respx_mock, monkeypatch):
     assert route.call_count == 2
 
 
+def test_a_long_retry_after_is_not_waited_out(app, respx_mock, monkeypatch):
+    slept: list[float] = []
+    monkeypatch.setattr("marketing_agent.http.time.sleep", slept.append)
+    route = respx_mock.post("https://api.brevo.com/v3/emailCampaigns")
+    route.side_effect = [httpx.Response(429, headers={"retry-after": "24017"}, text="daily limit reached")]
+    ch = channel(app, "brevo", {"api_key": "k", "sender_name": "T", "sender_email": "a@b.de"})
+    with pytest.raises(TransientAdapterError, match=r"limit reached \(the service asks to wait 6 h 40 min"):
+        ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="x")
+    assert route.call_count == 1 and slept == []
+
+
 # ------------------------------------------------------------------------------------ statistics
 
 SENT_AT = datetime(2027, 2, 24, 8, 30, tzinfo=UTC)
