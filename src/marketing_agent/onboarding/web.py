@@ -152,6 +152,7 @@ def create_onboarding_app(
         model: str = Form(""),
         base_url: str = Form(""),
         api_key: str = Form(""),
+        max_tokens: int = Form(24_000, ge=1_000, le=200_000),
         csrf: str = Form(""),
     ) -> Response:
         check_csrf(request, csrf)
@@ -171,6 +172,7 @@ def create_onboarding_app(
             model=model.strip(),
             base_url=base_url.strip() if provider == "openai_compatible" else "",
             key_variable=key_variable,
+            max_tokens=max_tokens,
         )
         has_key = {p: bool(env_values(store.env_file).get(v)) for p, v in KEY_VARIABLES.items()}
         try:

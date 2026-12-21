@@ -27,6 +27,29 @@ def test_html_to_text_keeps_visible_text_title_and_links():
     assert "/about" in page.links
 
 
+APP_SHELL = """<html><head><title>Calendar</title><meta name="description" content="24 doors about AI.">
+<script type="module" src="/assets/index-1a2b.js"></script></head><body><div id="app"></div></body></html>"""
+
+
+def test_a_page_built_by_javascript_is_recognised():
+    page = html_to_text(APP_SHELL)
+    assert page.scripted and page.text == "24 doors about AI."
+    assert not html_to_text(HOME.replace("Welcome to the tool.", "Welcome. " * 60)).scripted
+    assert not html_to_text("<p>Short page without scripts.</p>").scripted
+
+
+@respx.mock
+def test_website_says_when_it_could_read_only_the_description():
+    respx.get("https://example.org/robots.txt").respond(404)
+    respx.get("https://example.org/").respond(200, html=APP_SHELL)
+    result = read_website("https://example.org/")
+    assert [t.text for t in result.texts] == ["24 doors about AI."]
+    assert result.skipped == [
+        "https://example.org/: the page builds its content with JavaScript, so only its description could be "
+        "read; the repository or a document will tell more"
+    ]
+
+
 @respx.mock
 def test_website_reads_about_and_faq_pages_first_and_stays_on_the_site():
     respx.get("https://example.org/robots.txt").respond(200, text="User-agent: *\nDisallow: /private\n")

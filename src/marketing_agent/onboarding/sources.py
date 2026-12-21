@@ -82,10 +82,13 @@ class _TextExtractor(HTMLParser):
         self.links: list[str] = []
         self.title = ""
         self.description = ""
+        self.scripts = 0
         self._skip = 0
         self._in_title = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "script":
+            self.scripts += 1
         if tag in _SKIP_TAGS:
             self._skip += 1
             return
@@ -127,11 +130,16 @@ class _TextExtractor(HTMLParser):
         return "\n".join(out).strip()
 
 
+# A page with less visible text than this that runs scripts is taken to build its content in the browser.
+SCRIPTED_PAGE_CHARS = 300
+
+
 @dataclass
 class Page:
     title: str
     text: str
     links: list[str]
+    scripted: bool = False  # the content is built by JavaScript; only the description could be read
 
 
 def html_to_text(markup: str) -> Page:
@@ -139,9 +147,12 @@ def html_to_text(markup: str) -> Page:
     parser.feed(markup)
     parser.close()
     body = parser.text()
+    scripted = parser.scripts > 0 and len(body) < SCRIPTED_PAGE_CHARS
     if parser.description and parser.description not in body:
         body = f"{parser.description}\n\n{body}".strip()
-    return Page(title=re.sub(r"\s+", " ", parser.title).strip(), text=body, links=parser.links)
+    return Page(
+        title=re.sub(r"\s+", " ", parser.title).strip(), text=body, links=parser.links, scripted=scripted
+    )
 
 
 # --------------------------------------------------------------------------- website
@@ -246,8 +257,14 @@ def read_website(url: str, *, client: httpx.Client | None = None, max_pages: int
             page = html_to_text(markup)
             if page.text:
                 result.texts.append(SourceText("website", page_url, clip(page.text), page.title))
-            else:
-                result.skipped.append(f"{page_url}: no readable text (the page may need JavaScript)")
+            if page.scripted:
+                result.skipped.append(
+                    f"{page_url}: the page builds its content with JavaScript, so "
+                    + ("only its description could be read" if page.text else "no text could be read")
+                    + "; the repository or a document will tell more"
+                )
+            elif not page.text:
+                result.skipped.append(f"{page_url}: no readable text")
             for href in page.links:
                 link = _normalize(urljoin(page_url, href))
                 if link in seen or not link.startswith(("https://", "http://")) or _host(link) != host:

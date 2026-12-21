@@ -22,6 +22,11 @@ is sent to it. The key is saved in <code>.env</code> in the project folder, read
   <input type="text" id="base_url" name="base_url" value="{{ c.base_url if c else '' }}" placeholder="http://localhost:11434/v1">
   <label for="api_key">API key (leave empty to keep a saved key)</label>
   <input type="password" id="api_key" name="api_key" autocomplete="off">
+  <label for="max_tokens">Longest reply, in tokens</label>
+  <input type="number" id="max_tokens" name="max_tokens" min="1000" max="200000" step="1000"
+         value="{{ c.max_tokens if c else 24000 }}">
+  <p class="small muted">Reasoning models count their thinking against this. If a step stops because the reply
+  was cut off at the limit, raise it here. The project keeps the same limit.</p>
   <p><button class="primary">Save and test</button></p>
   <p class="small muted">The test sends one short request to the model.</p>
 </form>

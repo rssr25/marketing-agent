@@ -15,10 +15,13 @@ The interview keeps its progress in `my-product/.onboarding/`, so you can stop i
 1. **Model.** Choose the language model the team works with: OpenRouter (one key for models from many
    vendors), Anthropic, any OpenAI-compatible service (Ollama, vLLM, Azure OpenAI, ...), or an offline trial
    with placeholder answers. The key is saved in `my-product/.env`, readable only by its owner, and the step
-   sends one short test request.
+   sends one short test request. "Longest reply" (24,000 tokens by default) caps each answer; reasoning
+   models count their thinking against it, so raise it if a step stops because a reply was cut off. The
+   project keeps the same limit.
 2. **Sources.** Describe the product in your own words, and give whatever else exists:
    - **Website:** the start page and up to eleven more pages of the same site, about and FAQ pages first.
-     robots.txt is respected; pages that need JavaScript to show text come back empty.
+     robots.txt is respected. A site that builds its pages with JavaScript gives only its page descriptions;
+     the step says so, and the repository or a document is then the better source.
    - **Code repository:** a local folder or a git address (https, ssh, `git@host:path`). Cloning a private
      repository uses your own git credentials; never put a token into the address. READMEs, docs, package
      metadata, translation files, page templates and data-model files are read, up to a size budget. Nothing

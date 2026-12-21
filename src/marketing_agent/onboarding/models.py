@@ -194,6 +194,12 @@ class ModelChoice(BaseModel):
     model: str = ""
     base_url: str = ""
     key_variable: str = Field(default="", description="the .env variable that holds the API key")
+    max_tokens: int = Field(
+        default=24_000,
+        ge=1_000,
+        le=200_000,
+        description="the longest reply, a reasoning model's thinking included",
+    )
 
 
 class SourceRecord(BaseModel):

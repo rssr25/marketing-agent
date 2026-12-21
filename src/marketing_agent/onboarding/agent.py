@@ -26,7 +26,6 @@ from marketing_agent.onboarding.models import (
 from marketing_agent.onboarding.sources import SourceText
 
 SOURCE_BUDGET = 120_000
-MAX_OUTPUT_TOKENS = 12_000
 MAX_OPEN_QUESTIONS = 12
 PLAN_MONTHS = 12
 KEY_VARIABLES = {
@@ -70,7 +69,7 @@ def provider_config(choice: ModelChoice, api_key: str | None) -> LLMProviderConf
         model=choice.model,
         api_key=api_key or None,
         base_url=choice.base_url or None,
-        max_tokens=MAX_OUTPUT_TOKENS,
+        max_tokens=choice.max_tokens,
         timeout_seconds=300.0,
     )
 

@@ -218,6 +218,9 @@ def test_provider_choices_need_a_model_and_a_key():
         build_onboarding_provider(ModelChoice(provider="openrouter", model="vendor/model"), None)
     provider = build_onboarding_provider(ModelChoice(provider="openrouter", model="vendor/model"), "key")
     assert provider.base_url == "https://openrouter.ai/api/v1"  # type: ignore[attr-defined]
+    assert provider.config.max_tokens == 24_000
+    roomy = ModelChoice(provider="openrouter", model="vendor/model", max_tokens=48_000)
+    assert build_onboarding_provider(roomy, "key").config.max_tokens == 48_000
 
 
 # --------------------------------------------------------------------------- project files
@@ -269,6 +272,7 @@ def test_created_project_loads_and_keeps_the_reasons(tmp_path: Path):
     cfg = load_config(store.root / "config.yaml", env={"MA_SECRET_KEY": "x" * 32, "OPENROUTER_API_KEY": "k"})
     assert cfg.llm.providers["main"].type == "openrouter"
     assert cfg.llm.providers["main"].api_key == "k"
+    assert cfg.llm.providers["main"].max_tokens == 24_000  # the limit chosen for the interview
     assert set(cfg.channels) == {"instagram", "newsletter"}
     assert cfg.channels["instagram"].type == "console"
     assert cfg.channels["instagram"].settings == {"network": "instagram", "max_length": 2200}
@@ -425,9 +429,17 @@ def test_api_key_goes_to_the_env_file_only(tmp_path: Path):
     token = csrf_of(client.get("/model").text)
     response = client.post(
         "/model",
-        data={"provider": "openrouter", "model": "vendor/model", "api_key": "sk-or-123", "csrf": token},
+        data={
+            "provider": "openrouter",
+            "model": "vendor/model",
+            "api_key": "sk-or-123",
+            "max_tokens": "32000",
+            "csrf": token,
+        },
     )
     assert response.status_code == 303
+    assert '"max_tokens": 32000' in (root / ".onboarding/state.json").read_text()
+    assert 'value="32000"' in client.get("/model").text
     assert env_values(root / ".env")["OPENROUTER_API_KEY"] == "sk-or-123"
     assert "sk-or-123" not in (root / ".onboarding/state.json").read_text()
     assert keys == ["sk-or-123"]

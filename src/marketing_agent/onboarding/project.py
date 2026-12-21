@@ -225,7 +225,7 @@ def _season(
 def llm_block(choice: ModelChoice) -> dict[str, Any]:
     if choice.provider == "offline":
         return {"type": "fake"}
-    block: dict[str, Any] = {"type": choice.provider, "model": choice.model}
+    block: dict[str, Any] = {"type": choice.provider, "model": choice.model, "max_tokens": choice.max_tokens}
     if choice.base_url:
         block["base_url"] = choice.base_url
     if choice.key_variable:
