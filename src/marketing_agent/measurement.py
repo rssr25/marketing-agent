@@ -298,10 +298,16 @@ def _cell(text: str) -> str:
     return " ".join(text.split()).replace("|", "\\|")
 
 
-def _n(value: float | int | None) -> str:
+def number(value: object) -> str:
+    """A count for a report: 57, not 57.0; one decimal for fractions; empty for None."""
     if value is None:
         return ""
+    if not isinstance(value, (int, float)):
+        return str(value)
     return str(int(value)) if float(value).is_integer() else f"{value:.1f}"
+
+
+_n = number
 
 
 def _with_rate(value: int | None, rate: float | None) -> str:

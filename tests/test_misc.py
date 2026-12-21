@@ -124,7 +124,7 @@ def test_analyst_writes_report(app):
         )
     report = Analyst(app).run()
     assert "registrations" in report.body_markdown
-    assert "| registrations | 10.0 | 4.0 |" in report.body_markdown
+    assert "| registrations | 10 | 4 |" in report.body_markdown
     assert (app.cfg.data_dir / "reports" / f"report-{report.period_end.isoformat()}.md").exists()
 
 

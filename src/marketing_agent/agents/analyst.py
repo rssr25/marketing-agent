@@ -15,7 +15,7 @@ from marketing_agent.app import App
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import ItemRow, ReportRow
 from marketing_agent.llm import complete_json
-from marketing_agent.measurement import STATS_SOURCE, Results, markdown, results, tags_for
+from marketing_agent.measurement import STATS_SOURCE, Results, markdown, number, results, tags_for
 from marketing_agent.models import ItemStatus
 from marketing_agent.signals import summarize
 
@@ -135,7 +135,9 @@ class Analyst:
         if signals:
             lines += ["## Numbers", "", "| Metric | This period | Previous period |", "| --- | ---: | ---: |"]
             for metric, values in signals.items():
-                lines.append(f"| {metric} | {values['this_period']} | {values['previous_period']} |")
+                lines.append(
+                    f"| {metric} | {number(values['this_period'])} | {number(values['previous_period'])} |"
+                )
             lines.append("")
             for metric, values in signals.items():
                 if metric == measured.conversion_metric and measured.has_conversions:
