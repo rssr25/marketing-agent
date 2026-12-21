@@ -17,10 +17,12 @@ from marketing_agent import audit
 from marketing_agent.app import App
 from marketing_agent.channels.base import EmailChannel
 from marketing_agent.db import ItemRow, utcnow
-from marketing_agent.errors import AdapterError, ConfigError
+from marketing_agent.errors import AdapterError, ConfigError, MarketingAgentError
+from marketing_agent.measurement import STATS_SOURCE, email_points
 from marketing_agent.models import ActionKind, Content, ItemStatus, PublishResult
 from marketing_agent.rendering import RenderedEmail, render_email, render_social
 from marketing_agent.repository import content_of, due_items, get_item, is_paused, transition
+from marketing_agent.signals import upsert_points
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +37,13 @@ class PublishRun:
     retrying: list[str] = field(default_factory=list)
     deferred: list[str] = field(default_factory=list)
     flagged: list[str] = field(default_factory=list)
+
+
+@dataclass
+class StatsRun:
+    updated: list[str] = field(default_factory=list)
+    not_reported: list[str] = field(default_factory=list)
+    failed: list[str] = field(default_factory=list)
 
 
 class Publisher:
@@ -283,6 +292,56 @@ class Publisher:
             social = self.app.social_channel(channel_name)
             return social.publish(render_social(content, language), item_id=item_id)
         raise ConfigError(f"cannot publish {kind.value}")
+
+    def collect_stats(self) -> StatsRun:
+        """Import the statistics of the email campaigns sent in the last ``signals.stats_days`` days as
+        signals (source ``email_stats``). A failure is recorded per campaign; the others still go in."""
+        run = StatsRun()
+        cutoff = self.app.clock.now() - timedelta(days=self.app.cfg.signals.stats_days)
+        with self.app.db.session() as session:
+            items = list(
+                session.scalars(
+                    select(ItemRow)
+                    .where(
+                        ItemRow.kind == ActionKind.EMAIL_CAMPAIGN.value,
+                        ItemRow.status == ItemStatus.PUBLISHED.value,
+                        ItemRow.external_id.is_not(None),
+                        ItemRow.published_at >= cutoff,
+                    )
+                    .order_by(ItemRow.published_at, ItemRow.id)
+                )
+            )
+        for item in items:
+            try:
+                channel = self.app.email_channel(item.channel)
+                stats = channel.campaign_stats(
+                    str(item.external_id), item_id=item.id, sent_at=item.published_at or item.scheduled_for
+                )
+            except MarketingAgentError as exc:
+                log.warning("statistics for item %s failed: %s", item.id, exc)
+                run.failed.append(f"email statistics of item {item.id[:8]} on {item.channel}: {exc}")
+                continue
+            if stats is None:
+                run.not_reported.append(item.id)
+                continue
+            if not stats.metrics():
+                run.failed.append(f"email statistics of item {item.id[:8]} on {item.channel}: no numbers")
+                continue
+            points = email_points(self.app.cfg, self.app.tz, item, stats, self.app.season.campaign)
+            with self.app.db.session() as session:
+                upsert_points(session, STATS_SOURCE, points)
+            run.updated.append(item.id)
+        if run.updated:
+            with self.app.db.session() as session:
+                audit.record(
+                    session,
+                    "agent:publisher",
+                    "signals.imported",
+                    None,
+                    source=STATS_SOURCE,
+                    items=len(run.updated),
+                )
+        return run
 
     def send_test(self, item_id: str, recipients: list[str], actor: str) -> None:
         """Send a test copy of an email item (rendered exactly as it will go out) to ``recipients``."""

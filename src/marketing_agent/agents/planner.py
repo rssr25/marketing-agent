@@ -25,11 +25,14 @@ from marketing_agent.app import App
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.llm import complete_json
+from marketing_agent.measurement import STATS_SOURCE, results
 from marketing_agent.models import ACTIVE_STATUSES, COMMITTED_STATUSES, ActionKind, Brief, ItemStatus
 from marketing_agent.season import Phase
 from marketing_agent.signals import metric_value, summarize
 
 log = logging.getLogger(__name__)
+
+RESULTS_DAYS = 28  # how far back the planner looks at what brought sign-ups
 
 
 class PlannedAction(BaseModel):
@@ -307,7 +310,15 @@ class Planner:
                 }
                 for r in recent
             ]
-            signals = summarize(session, end=today, days=7)
+            signals = summarize(session, end=today, days=7, exclude_sources=[STATS_SOURCE])
+            measured = results(
+                session,
+                self.cfg,
+                self.app.tz,
+                self.app.season.campaign,
+                start=today - timedelta(days=RESULTS_DAYS),
+                end=today - timedelta(days=1),
+            )
         kb = self.app.kb
         context = {
             "today": today.isoformat(),
@@ -321,6 +332,7 @@ class Planner:
             "links": kb.facts.links,
             "recent_items": recent_items,
             "signals_last_7_days": signals,
+            f"results_last_{RESULTS_DAYS}_days": measured.for_prompt(),
         }
         system = render_prompt(
             "planner",

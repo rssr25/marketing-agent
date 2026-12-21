@@ -102,11 +102,16 @@ def metric_value(
     return total
 
 
-def summarize(session: Session, *, end: date, days: int, max_dims: int = 12) -> dict[str, Any]:
+def summarize(
+    session: Session, *, end: date, days: int, max_dims: int = 12, exclude_sources: Iterable[str] = ()
+) -> dict[str, Any]:
     """Compact overview for prompts: per metric, this window vs the previous one, and the top dimensions."""
     start = end - timedelta(days=days - 1)
     prev_start = start - timedelta(days=days)
-    rows = list(session.scalars(select(SignalRow).where(SignalRow.day >= prev_start, SignalRow.day <= end)))
+    query = select(SignalRow).where(SignalRow.day >= prev_start, SignalRow.day <= end)
+    if excluded := list(exclude_sources):
+        query = query.where(SignalRow.source.not_in(excluded))
+    rows = list(session.scalars(query))
     out: dict[str, Any] = {}
     by_metric: dict[str, list[SignalRow]] = defaultdict(list)
     for r in rows:

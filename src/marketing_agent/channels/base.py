@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -16,7 +17,7 @@ from pydantic import BaseModel
 from marketing_agent.clock import Clock
 from marketing_agent.config import AppConfig, AudienceConfig, ChannelConfig
 from marketing_agent.db import Database
-from marketing_agent.models import PublishResult
+from marketing_agent.models import EmailStats, PublishResult
 from marketing_agent.rendering import RenderedEmail, SocialPost
 
 
@@ -70,6 +71,11 @@ class EmailChannel(Channel):
     @abstractmethod
     def send_test(self, email: RenderedEmail, recipients: list[str]) -> None:
         """Send a one-off test copy (subject prefixed with [TEST]) to ``recipients``."""
+
+    def campaign_stats(self, external_id: str, *, item_id: str, sent_at: datetime) -> EmailStats | None:
+        """Lifetime totals of a campaign this channel sent (``external_id`` is what ``send_campaign``
+        returned), or None if this provider's statistics are not imported. Only the publisher calls it."""
+        return None
 
 
 class SocialChannel(Channel):

@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import model_validator
 
 from marketing_agent.channels.base import EmailChannel
-from marketing_agent.channels.email import SenderSettings, test_subject
+from marketing_agent.channels.email import SenderSettings, count, test_subject
 from marketing_agent.config import AudienceConfig
 from marketing_agent.errors import PermanentAdapterError
 from marketing_agent.http import make_client, request
-from marketing_agent.models import PublishResult
+from marketing_agent.models import EmailStats, PublishResult
 from marketing_agent.rendering import RenderedEmail
 
 
@@ -84,6 +85,42 @@ class SendGridChannel(EmailChannel):
             service="sendgrid",
         )
         return PublishResult(external_id=str(single_send_id))
+
+    def campaign_stats(self, external_id: str, *, item_id: str, sent_at: datetime) -> EmailStats | None:
+        today = self.ctx.clock.now().astimezone(UTC).date()
+        start = min(sent_at.astimezone(UTC).date(), today)
+        data = request(
+            self._client,
+            "GET",
+            f"{self._base}/v3/marketing/stats/singlesends/{external_id}",
+            params={
+                "aggregated_by": "total",
+                "start_date": start.isoformat(),
+                "end_date": today.isoformat(),
+                "timezone": "UTC",
+            },
+            service="sendgrid",
+        ).json()
+        rows = data.get("results") if isinstance(data, dict) else None
+        overall = [
+            r
+            for r in rows or []
+            if isinstance(r, dict)
+            and r.get("ab_variation", "all") == "all"
+            and r.get("ab_phase", "all") == "all"
+        ]
+        if len(overall) != 1 or not isinstance(overall[0].get("stats"), dict):
+            raise PermanentAdapterError(f"sendgrid: no overall statistics for single send {external_id}")
+        stats = overall[0]["stats"]
+        return EmailStats(
+            sent=count(stats.get("requests")),
+            delivered=count(stats.get("delivered")),
+            opens=count(stats.get("unique_opens")),
+            clicks=count(stats.get("unique_clicks")),
+            unsubscribes=count(stats.get("unsubscribes")),
+            bounces=count(stats.get("bounces")),
+            complaints=count(stats.get("spam_reports")),
+        )
 
     def send_test(self, email: RenderedEmail, recipients: list[str]) -> None:
         body: dict[str, Any] = {

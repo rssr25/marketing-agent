@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from marketing_agent.channels.base import EmailChannel
-from marketing_agent.channels.email import SenderSettings, test_subject
+from marketing_agent.channels.email import SenderSettings, count, count_sum, test_subject
 from marketing_agent.config import AudienceConfig
 from marketing_agent.errors import PermanentAdapterError
 from marketing_agent.http import make_client, request
-from marketing_agent.models import PublishResult
+from marketing_agent.models import EmailStats, PublishResult
 from marketing_agent.rendering import RenderedEmail
 
 
@@ -67,6 +68,33 @@ class BrevoChannel(EmailChannel):
             service="brevo",
         )
         return PublishResult(external_id=str(campaign_id))
+
+    def campaign_stats(self, external_id: str, *, item_id: str, sent_at: datetime) -> EmailStats | None:
+        data = request(
+            self._client,
+            "GET",
+            f"{self._base}/v3/emailCampaigns/{external_id}",
+            params={"statistics": "globalStats", "excludeHtmlContent": "true"},
+            service="brevo",
+        ).json()
+        statistics = data.get("statistics") if isinstance(data, dict) else None
+        if not isinstance(statistics, dict):
+            raise PermanentAdapterError(f"brevo: no statistics for campaign {external_id}")
+        totals = statistics.get("globalStats")
+        if not isinstance(totals, dict) or all(v is None for v in totals.values()):
+            # Older accounts answer with per-list numbers only; our campaigns go to one list or segment.
+            per_list = [s for s in statistics.get("campaignStats") or [] if isinstance(s, dict)]
+            keys = {k for s in per_list for k in s if k != "listId"}
+            totals = {k: count_sum(*(s.get(k) for s in per_list)) for k in keys}
+        return EmailStats(
+            sent=count(totals.get("sent")),
+            delivered=count(totals.get("delivered")),
+            opens=count(totals.get("uniqueViews")),
+            clicks=count(totals.get("uniqueClicks")),
+            unsubscribes=count(totals.get("unsubscriptions")),
+            bounces=count_sum(totals.get("hardBounces"), totals.get("softBounces")),
+            complaints=count(totals.get("complaints")),
+        )
 
     def send_test(self, email: RenderedEmail, recipients: list[str]) -> None:
         body = {

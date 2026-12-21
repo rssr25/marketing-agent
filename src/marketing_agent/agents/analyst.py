@@ -15,6 +15,7 @@ from marketing_agent.app import App
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import ItemRow, ReportRow
 from marketing_agent.llm import complete_json
+from marketing_agent.measurement import STATS_SOURCE, Results, markdown, results, tags_for
 from marketing_agent.models import ItemStatus
 from marketing_agent.signals import summarize
 
@@ -36,7 +37,10 @@ class Analyst:
         start_utc = local_to_utc(datetime.combine(start, datetime.min.time()), self.app.tz)
         end_utc = local_to_utc(datetime.combine(end + timedelta(days=1), datetime.min.time()), self.app.tz)
         with self.app.db.session() as session:
-            signals = summarize(session, end=end, days=days)
+            signals = summarize(session, end=end, days=days, exclude_sources=[STATS_SOURCE])
+            measured = results(
+                session, self.app.cfg, self.app.tz, self.app.season.campaign, start=start, end=end
+            )
             published = list(
                 session.scalars(
                     select(ItemRow).where(
@@ -70,13 +74,15 @@ class Analyst:
                 "audience": i.audience,
                 "kind": i.kind,
                 "intent": (i.brief or {}).get("intent", ""),
-                "utm_content": (i.brief or {}).get("ref") or i.id[:8],
+                "utm_source": (tags := tags_for(self.app.cfg, i, self.app.season.campaign)).source,
+                "utm_content": tags.content,
             }
             for i in published
         ]
         context = {
             "period": {"start": start.isoformat(), "end": end.isoformat(), "days": days},
             "signals": signals,
+            "results": measured.for_prompt(),
             "published": dict(by_channel),
             "published_items": published_list,
             "open_problems": len(failed),
@@ -89,7 +95,7 @@ class Analyst:
             self.app.llm.for_role("analyst"), system=system, user=context_block(context), schema=AnalystOutput
         )
         title = f"Marketing report {start:%d %b} to {end:%d %b %Y}"
-        body = self._markdown(title, output, signals, published_list, upcoming, len(failed))
+        body = self._markdown(title, output, signals, measured, published_list, upcoming, len(failed))
         with self.app.db.session() as session:
             report = ReportRow(
                 period_start=start,
@@ -118,6 +124,7 @@ class Analyst:
         title: str,
         output: AnalystOutput,
         signals: dict[str, dict[str, object]],
+        measured: Results,
         published: list[dict[str, object]],
         upcoming: list[ItemRow],
         problems: int,
@@ -131,11 +138,14 @@ class Analyst:
                 lines.append(f"| {metric} | {values['this_period']} | {values['previous_period']} |")
             lines.append("")
             for metric, values in signals.items():
+                if metric == measured.conversion_metric and measured.has_conversions:
+                    continue  # broken down by channel and item below
                 breakdown = values.get("by_dimension") or {}
                 if isinstance(breakdown, dict) and len(breakdown) > 1:
                     lines += [f"**{metric} by dimension**", ""]
                     lines += [f"- {k}: {v}" for k, v in breakdown.items()]
                     lines.append("")
+        lines += markdown(measured)
         lines += ["## Published", ""]
         lines += [f"- {p['when']} · {p['channel']} · {p['intent']}" for p in published] or [
             "- nothing published"

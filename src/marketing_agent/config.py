@@ -245,6 +245,14 @@ class SourceConfig(_Strict):
 class SignalsConfig(_Strict):
     sources: dict[str, SourceConfig] = Field(default_factory=dict)
     lookback_days: int = Field(default=28, ge=1)
+    conversion_metric: str = Field(
+        default="registrations",
+        description="The metric that counts sign-ups; the report attributes it to channels and items by "
+        "UTM tags",
+    )
+    stats_days: int = Field(
+        default=30, ge=1, le=365, description="How long after sending the email statistics are refreshed"
+    )
 
 
 class ScoutConfig(_Strict):
@@ -337,6 +345,13 @@ class AppConfig(_Strict):
 
     def link_domains(self) -> list[str]:
         return [d.lower() for d in (self.utm.domains or self.checks.allowed_link_domains)]
+
+    def imports_signals(self) -> bool:
+        """Whether the signals job has anything to do: a signal source, or email channels to get statistics
+        from."""
+        return any(s.enabled for s in self.signals.sources.values()) or any(
+            c.enabled and c.kind == "email" for c in self.channels.values()
+        )
 
 
 # --------------------------------------------------------------------------- loading

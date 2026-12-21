@@ -27,7 +27,8 @@ from marketing_agent.agents.writer import Writer
 from marketing_agent.app import App
 from marketing_agent.clock import to_local
 from marketing_agent.db import Database, ItemRow, JobRunRow, LockRow, utcnow
-from marketing_agent.errors import LLMError
+from marketing_agent.errors import AdapterError, LLMError
+from marketing_agent.measurement import STATS_SOURCE
 from marketing_agent.models import WAITING_FOR_DRAFT, CheckReport, Content, ItemStatus
 from marketing_agent.repository import content_values, get_item, transition
 from marketing_agent.signals import build_sources, upsert_points
@@ -191,16 +192,30 @@ class Pipeline:
     # ------------------------------------------------------------------ signals
 
     def pull_signals(self) -> dict[str, int]:
+        """Import every signal source, then the statistics of recent email campaigns. A failing source does
+        not stop the others; the job fails at the end, naming each one that failed."""
         today = to_local(self.app.clock.now(), self.app.tz).date()
         since = today - timedelta(days=self.app.cfg.signals.lookback_days)
         counts: dict[str, int] = {}
+        errors: list[str] = []
         for source in build_sources(self.app.cfg):
-            points = list(source.fetch(since))
+            try:
+                points = list(source.fetch(since))
+            except Exception as exc:  # reported with the others when the job ends
+                log.exception("signal source %s failed", source.name)
+                errors.append(f"{source.name}: {exc}")
+                continue
             with self.app.db.session() as session:
                 counts[source.name] = upsert_points(session, source.name, points)
                 audit.record(
                     session, "agent:signals", "signals.imported", None, source=source.name, points=len(points)
                 )
+        stats = self.publisher.collect_stats()
+        if stats.updated or stats.failed:
+            counts[STATS_SOURCE] = len(stats.updated)
+        errors += stats.failed
+        if errors:
+            raise AdapterError("some signals could not be imported: " + "; ".join(errors))
         return counts
 
     # ------------------------------------------------------------------ jobs
@@ -248,7 +263,7 @@ class Pipeline:
     def cycle(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for job in ("signals", "plan", "prepare", "publish"):
-            if job == "signals" and not self.app.cfg.signals.sources:
+            if job == "signals" and not self.app.cfg.imports_signals():
                 continue
             out[job] = self.run_job(job)
         return out

@@ -553,8 +553,9 @@ def checklist(
     )
     items.append(
         ChecklistItem(
-            "Registrations by source, exported regularly (a CSV file or a URL)",
-            "Without it the analyst counts posts but cannot tell which channel brings people.",
+            "Sign-ups per day by UTM tag, from the product (a database view, a URL or a CSV file)",
+            "Without it the reports count posts but cannot tell which channel, post or email brings people "
+            "(docs/measurement.md says what to export).",
             "high",
             "data",
         )

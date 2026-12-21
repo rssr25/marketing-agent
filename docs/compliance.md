@@ -18,6 +18,14 @@ started; check the rules of your own jurisdiction.
 - Grow lists with consent: an unticked "keep me informed" box with double opt-in at registration, and QR codes
   on printed material that lead to an opt-in form.
 
+## Open and click tracking
+
+Email providers count opens with an invisible image and clicks by routing links through their own servers.
+Both record what one recipient did. Decide with your data protection officer whether to keep them on and
+what your consent text has to say about them; providers let you turn either off. marketing-agent imports
+only each campaign's totals, never who opened or clicked. Sign-ups are counted from the UTM tags the product
+stores with each registration; the product exports daily counts only ([measurement](measurement.md)).
+
 ## Service messages
 
 Reminders to people who registered (for example "door 3 is still open until Sunday") may be service messages

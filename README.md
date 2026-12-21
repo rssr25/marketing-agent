@@ -38,7 +38,9 @@ no marketing department.
   edit one character and the approval is void.
 - **Publishes** at the right time within quiet hours, blocked weekdays, blackout dates, per-channel caps and
   audience cooldowns, with retries for transient errors and at-most-once sending.
-- **Reports** weekly on which channels and campaigns brought registrations (every own link gets UTM tags).
+- **Measures** what each channel, post and email brought: every own link gets UTM tags, the product exports
+  sign-ups by tag, and the email providers' opens, clicks and unsubscribes come in each night. The weekly
+  report shows the results and the planner uses them.
 - **Scouts** for listings, associations, newsletters, events and partners where your audience is, for people
   to follow up on.
 
@@ -64,7 +66,7 @@ no marketing department.
 | Social | Postiz (30+ networks), LinkedIn, Instagram, Bluesky, Mastodon, webhook (Zapier, Make, n8n, ...), console (dry run) |
 | Approvals and notifications | Dashboard, Slack (interactive buttons), Microsoft Teams, email, webhook (Mattermost and others), log |
 | Language models | Anthropic, OpenAI, OpenRouter, any OpenAI-compatible endpoint (Azure OpenAI, Ollama, vLLM, ...), offline fake |
-| Signals | CSV, JSON over HTTP, SQL |
+| Signals | CSV, JSON over HTTP, SQL; email statistics from Brevo, Mailjet, Mailchimp, SendGrid |
 | Web search (Scout) | Brave, Tavily, static list |
 
 Anything else plugs in through the `marketing_agent.adapters` entry point; see [docs/adapters.md](docs/adapters.md).
@@ -110,6 +112,7 @@ marketing-agent hash-password        # for auth.users[].password_hash
 - [Architecture](docs/architecture.md): components, item lifecycle, data model
 - [Configuration](docs/configuration.md): every section of `config.yaml`, knowledge base and season plan
 - [Adapters](docs/adapters.md): provider notes and how to write your own
+- [Measurement](docs/measurement.md): what the product exports, how sign-ups are matched, email statistics
 - [Security](docs/security.md): threat model, credentials, prompt injection, deployment hardening
 - [Compliance](docs/compliance.md): consent, unsubscribe, minors, platform rules (written with German/EU law in mind)
 - [Operations](docs/operations.md): deployment, scheduling, backups, upgrades, monitoring

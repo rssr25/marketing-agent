@@ -4,7 +4,12 @@ channel and campaign brought each registration."""
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+if TYPE_CHECKING:
+    from marketing_agent.config import AppConfig
 
 URL_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+", re.IGNORECASE)
 _TRAILING = ".,;:!?*_"
@@ -67,3 +72,27 @@ def tag_links(
 def slug(value: str, max_len: int = 60) -> str:
     cleaned = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
     return cleaned[:max_len] or "item"
+
+
+@dataclass(frozen=True)
+class UTMTags:
+    source: str
+    medium: str
+    campaign: str
+    content: str
+
+
+def item_tags(
+    cfg: AppConfig, *, kind: str, channel: str, campaign: str, item_id: str, ref: str | None
+) -> UTMTags:
+    """The UTM tags on an item's own links. The writer sets them; the report uses the same function to tell
+    which item a sign-up came from, so the two cannot drift apart."""
+    if kind == "outreach":
+        source, medium = "outreach", "referral"
+    else:
+        conf = cfg.channels.get(channel)
+        source = conf.utm_source if conf and conf.utm_source else channel
+        medium = cfg.utm.medium_email if kind == "email_campaign" else cfg.utm.medium_social
+    return UTMTags(
+        source=source, medium=medium, campaign=slug(campaign), content=slug(ref or item_id[:8], 40)
+    )

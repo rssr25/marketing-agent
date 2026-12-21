@@ -129,15 +129,18 @@ style:
 
 ```yaml
 signals:
-  lookback_days: 28
+  lookback_days: 28                     # how far back sources are imported each night
+  conversion_metric: registrations      # the metric that counts sign-ups (see docs/measurement.md)
+  stats_days: 30                        # how long after sending email statistics are refreshed
   sources:
     platform:
       type: sql
       settings:
         url: "${PLATFORM_DB_URL}"
         query: |
-          SELECT date(created_at) AS day, 'registrations' AS metric, count(*) AS value, referral_source
-          FROM users WHERE created_at >= :since GROUP BY 1, 4
+          SELECT date(created_at) AS day, 'registrations' AS metric, count(*) AS value,
+                 utm_source, utm_medium, utm_campaign, utm_content
+          FROM registrations WHERE created_at >= :since GROUP BY 1, 4, 5, 6, 7
 scout:
   enabled: true
   search: {type: brave, settings: {api_key: "${BRAVE_API_KEY}", country: DE}}
@@ -150,6 +153,10 @@ schedule:          # cron expressions in project.timezone; null disables
 Signal sources: `csv` (`path`, `date_field`, `value_field`, `metric` or `metric_field`, `dimension_fields`),
 `http_json` (same mapping plus `url`, `headers`, `bearer_token`, `items_path`, `since_param`), `sql`
 (`url`, `query` returning `day`, `metric`, `value` and any dimension columns).
+
+The signals job also imports the statistics of recent email campaigns from the providers, so it runs
+whenever there is a signal source or an enabled email channel. [Measurement](measurement.md) explains what
+the product should export so the reports can tell which channel, post or email brought each sign-up.
 
 ## Knowledge base
 

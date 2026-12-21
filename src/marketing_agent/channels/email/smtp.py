@@ -5,6 +5,9 @@ Recipients come from the ``contacts`` table (import them with ``marketing-agent 
 contacts with a recorded consent and no unsubscribe are mailed. Each message carries a personal one-click
 unsubscribe link (RFC 8058) served by the dashboard at ``/unsubscribe/<token>``. A per-recipient delivery
 log means a retried campaign never mails the same person twice.
+
+Statistics: only the number of messages the server accepted (from the delivery log). An SMTP server does not
+report opens, clicks or bounces back; sign-ups through the tagged links still count per campaign.
 """
 
 from __future__ import annotations
@@ -14,18 +17,19 @@ import smtplib
 import ssl
 import time
 import uuid
+from datetime import datetime
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from marketing_agent.channels.base import EmailChannel
 from marketing_agent.channels.email import SenderSettings, test_subject
 from marketing_agent.config import AudienceConfig
 from marketing_agent.db import ContactRow, DeliveryRow, utcnow
 from marketing_agent.errors import PermanentAdapterError, TransientAdapterError
-from marketing_agent.models import PublishResult
+from marketing_agent.models import EmailStats, PublishResult
 from marketing_agent.rendering import RenderedEmail
 
 PLACEHOLDER = "{{unsubscribe_url}}"
@@ -159,6 +163,16 @@ class SMTPChannel(EmailChannel):
         finally:
             with contextlib.suppress(OSError, smtplib.SMTPException):
                 server.quit()
+
+    def campaign_stats(self, external_id: str, *, item_id: str, sent_at: datetime) -> EmailStats | None:
+        db = self.ctx.db
+        if db is None:
+            raise PermanentAdapterError("smtp channel needs database access for its delivery log")
+        with db.session() as session:
+            sent = session.scalar(
+                select(func.count()).select_from(DeliveryRow).where(DeliveryRow.item_id == item_id)
+            )
+        return EmailStats(sent=int(sent or 0))
 
     def check(self) -> list[str]:
         try:

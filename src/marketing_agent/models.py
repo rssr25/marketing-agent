@@ -155,3 +155,31 @@ class SignalPoint:
     day: Any  # datetime.date
     value: float
     dims: dict[str, str] = field(default_factory=dict)
+
+
+EMAIL_STAT_FIELDS = ("sent", "delivered", "opens", "clicks", "unsubscribes", "bounces", "complaints")
+
+
+@dataclass
+class EmailStats:
+    """Lifetime totals of one sent campaign, as the provider reports them; None where it reports nothing.
+
+    ``opens`` and ``clicks`` count people (unique), not events. Opens are a rough number: many mail apps load
+    images for privacy reasons, which looks like an open.
+    """
+
+    sent: int | None = None
+    delivered: int | None = None
+    opens: int | None = None
+    clicks: int | None = None
+    unsubscribes: int | None = None
+    bounces: int | None = None
+    complaints: int | None = None
+
+    def metrics(self) -> dict[str, int]:
+        """Signal metrics, named ``email_<field>``, for the numbers the provider reported."""
+        return {
+            f"email_{name}": int(value)
+            for name in EMAIL_STAT_FIELDS
+            if (value := getattr(self, name)) is not None
+        }

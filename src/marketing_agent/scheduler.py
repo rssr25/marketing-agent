@@ -34,7 +34,7 @@ def build_scheduler(pipeline: Pipeline) -> BackgroundScheduler:
             continue
         if job == "scout" and not cfg.scout.enabled:
             continue
-        if job == "signals" and not cfg.signals.sources:
+        if job == "signals" and not cfg.imports_signals():
             continue
         trigger = CronTrigger.from_crontab(expr, timezone=cfg.project.timezone)
         scheduler.add_job(_safe, trigger, args=[pipeline, job], id=job, name=job, misfire_grace_time=300)

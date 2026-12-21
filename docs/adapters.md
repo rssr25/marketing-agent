@@ -11,6 +11,10 @@
 | `smtp` | `host`, `port`, `username`, `password`, `security` (`starttls`, `ssl`, `none`), `max_per_minute`, `sender_*` | Mails the consenting contacts of an audience from the `contacts` table, with RFC 8058 one-click unsubscribe served by the dashboard. Resumes without duplicates after a failure. |
 | `console` | `outbox` | Writes `.eml` files instead of sending. |
 
+Brevo, Mailjet, Mailchimp and SendGrid report each campaign's totals (sent, delivered, opens, clicks,
+unsubscribes, bounces, complaints) for the reports; SMTP reports the number sent. See
+[measurement](measurement.md#email-statistics) for what each one covers.
+
 Every campaign is rendered with a footer containing the unsubscribe link, imprint, privacy link and postal
 address. Provider sends are not retried automatically once the "send" call was made, because they are not
 idempotent on the provider side.
@@ -34,6 +38,8 @@ Set `max_length` in any social channel's settings to override the default limit.
 1. Subclass `EmailChannel`, `SocialChannel`, `Notifier`, `SignalSource`, `SearchProvider` or `LLMProvider`.
 2. Define a nested pydantic `Settings` model; it validates the `settings:` block.
 3. Raise `TransientAdapterError` for retryable failures and `PermanentAdapterError` for the rest.
+   An email channel can also override `campaign_stats(external_id, *, item_id, sent_at)` to return an
+   `EmailStats` with the campaign's totals. The default returns `None`: no statistics.
 4. Register it in your package:
 
 ```toml

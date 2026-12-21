@@ -8,13 +8,14 @@
 | Knowledge base | `knowledge.py` | Facts, voice, FAQ, claims, assets. Read-only for agents; people edit it, ideally in git. |
 | Season plan | `season.py` | Phases with goals and weekly budgets, dated moments, metric triggers. |
 | Signals | `signals/` | Imports metrics (registrations, activity, ...) from CSV, HTTP or SQL into `signals`. |
+| Measurement | `measurement.py` | Matches sign-ups to channels, posts and emails by their UTM tags; email statistics as signals. |
 | Planner | `agents/planner.py` | Moments and triggers deterministically, then model proposals within the remaining budget. |
 | Writer | `agents/writer.py` | Drafts per channel and language; tags own links with UTM parameters. |
 | Checker | `agents/checker.py` | Rule checks, then a model review. Errors block; warnings inform. |
 | Approval service | `approvals.py` | Autonomy levels, content-hash-bound approvals, signed links, veto, reschedule, edit. |
 | Policy engine | `policy.py` | Autonomy ceilings, quiet hours, weekdays, blackout dates, caps, audience cooldowns. |
-| Publisher | `agents/publisher.py` | The only component that uses credentials. Pre-flight checks, sending, retries. |
-| Analyst | `agents/analyst.py` | Weekly report from signals and the publishing history. |
+| Publisher | `agents/publisher.py` | The only component that uses credentials. Pre-flight checks, sending, retries, email statistics. |
+| Analyst | `agents/analyst.py` | Weekly report from signals, measurement results and the publishing history. |
 | Scout | `agents/scout.py` | Web search for channels and partners; proposes candidates only. |
 | Pipeline | `pipeline.py` | Jobs with lease locks and run records; the write-check-rewrite loop. |
 | Dashboard | `web/` | FastAPI + server-rendered pages; Slack interactivity; unsubscribe endpoint. |
@@ -40,7 +41,7 @@ needs_attention ◀──edit─────┘   draft_only items: approve ─�
 
 | Job | Default schedule | What it does |
 | --- | --- | --- |
-| `signals` | 02:00 daily | Import metrics for the lookback window (idempotent upsert). |
+| `signals` | 02:00 daily | Import metrics for the lookback window and the statistics of recent email campaigns (idempotent upsert). |
 | `plan` | 02:30 daily | Create items for the planning horizon. |
 | `prepare` | every 15 min | Write, check, rewrite, submit for approval, notify. |
 | `publish` | every 5 min | Send due, approved items. |

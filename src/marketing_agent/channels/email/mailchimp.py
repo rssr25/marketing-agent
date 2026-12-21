@@ -3,16 +3,17 @@ approver sees exactly what Mailchimp renders."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from pydantic import model_validator
 
 from marketing_agent.channels.base import EmailChannel
-from marketing_agent.channels.email import SenderSettings
+from marketing_agent.channels.email import SenderSettings, count, count_sum
 from marketing_agent.config import AudienceConfig
 from marketing_agent.errors import PermanentAdapterError
 from marketing_agent.http import make_client, request
-from marketing_agent.models import PublishResult
+from marketing_agent.models import EmailStats, PublishResult
 from marketing_agent.rendering import RenderedEmail
 
 
@@ -88,6 +89,27 @@ class MailchimpChannel(EmailChannel):
             service="mailchimp",
         )
         return PublishResult(external_id=campaign_id)
+
+    def campaign_stats(self, external_id: str, *, item_id: str, sent_at: datetime) -> EmailStats | None:
+        report = request(
+            self._client, "GET", f"{self._base}/reports/{external_id}", service="mailchimp"
+        ).json()
+        if not isinstance(report, dict):
+            raise PermanentAdapterError(f"mailchimp: unexpected report for campaign {external_id}")
+
+        def part(name: str) -> dict[str, Any]:
+            value = report.get(name)
+            return value if isinstance(value, dict) else {}
+
+        return EmailStats(
+            sent=count(report.get("emails_sent")),
+            delivered=None,  # Mailchimp does not report it
+            opens=count(part("opens").get("unique_opens")),
+            clicks=count(part("clicks").get("unique_subscriber_clicks")),  # people, not clicks per link
+            unsubscribes=count(report.get("unsubscribed")),
+            bounces=count_sum(part("bounces").get("hard_bounces"), part("bounces").get("soft_bounces")),
+            complaints=count(report.get("abuse_reports")),
+        )
 
     def send_test(self, email: RenderedEmail, recipients: list[str]) -> None:
         audience = next(iter(self.channel.audiences.values()), None)

@@ -1,18 +1,20 @@
 """Mailjet (Sinch). Campaigns go through the ``/v3/REST/campaigndraft`` API against a Mailjet contact list;
-test copies go through Send API v3.1."""
+test copies go through Send API v3.1. Statistics come from ``/v3/REST/statcounters`` for the campaign that the
+draft became."""
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import Field
 
 from marketing_agent.channels.base import EmailChannel
-from marketing_agent.channels.email import SenderSettings, test_subject
+from marketing_agent.channels.email import SenderSettings, count, count_sum, test_subject
 from marketing_agent.config import AudienceConfig
 from marketing_agent.errors import PermanentAdapterError
 from marketing_agent.http import make_client, request
-from marketing_agent.models import PublishResult
+from marketing_agent.models import EmailStats, PublishResult
 from marketing_agent.rendering import RenderedEmail
 
 LOCALES = {
@@ -25,6 +27,7 @@ LOCALES = {
     "pt": "pt_PT",
 }
 UNSUB_LANGS = {"de": "DE", "fr": "FR", "es": "ES", "it": "IT", "nl": "NL"}
+PAGE = 1000
 
 
 class MailjetSettings(SenderSettings):
@@ -91,6 +94,58 @@ class MailjetChannel(EmailChannel):
             service="mailjet",
         )
         return PublishResult(external_id=str(draft_id), details={"list_id": audience.list_id})
+
+    def _campaign_of(self, draft_id: str, sent_at: datetime) -> str:
+        """The id of the campaign a draft became. Mailjet links them only from the campaign side
+        (``NewsLetterID``), so this lists the campaigns sent since shortly before the send."""
+        since = int((sent_at - timedelta(hours=1)).timestamp())
+        offset = 0
+        while True:
+            page = request(
+                self._client,
+                "GET",
+                f"{self._base}/v3/REST/campaign",
+                params={"FromTS": since, "Limit": PAGE, "Offset": offset},
+                service="mailjet",
+            ).json()
+            rows = page.get("Data") if isinstance(page, dict) else None
+            if not isinstance(rows, list):
+                raise PermanentAdapterError(f"mailjet: unexpected campaign list {page!r}"[:300])
+            for row in rows:
+                if isinstance(row, dict) and str(row.get("NewsLetterID")) == draft_id and row.get("ID"):
+                    return str(row["ID"])
+            if len(rows) < PAGE:
+                raise PermanentAdapterError(f"mailjet: no campaign was sent from draft {draft_id}")
+            offset += PAGE
+
+    def campaign_stats(self, external_id: str, *, item_id: str, sent_at: datetime) -> EmailStats | None:
+        campaign_id = self._campaign_of(external_id, sent_at)
+        page = request(
+            self._client,
+            "GET",
+            f"{self._base}/v3/REST/statcounters",
+            params={
+                "CounterSource": "Campaign",
+                "CounterTiming": "Message",
+                "CounterResolution": "Lifetime",
+                "SourceID": campaign_id,
+            },
+            service="mailjet",
+        ).json()
+        rows = page.get("Data") if isinstance(page, dict) else None
+        if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
+            raise PermanentAdapterError(f"mailjet: no statistics for campaign {campaign_id}")
+        row = rows[0]
+        return EmailStats(
+            sent=count(row.get("Total")),
+            # Mailjet's "sent" means the receiving server accepted the message: that is a delivery.
+            delivered=count(row.get("MessageSentCount")),
+            opens=count(row.get("MessageOpenedCount")),
+            clicks=count(row.get("MessageClickedCount")),
+            unsubscribes=count(row.get("MessageUnsubscribedCount")),
+            bounces=count_sum(row.get("MessageHardBouncedCount"), row.get("MessageSoftBouncedCount")),
+            complaints=count(row.get("MessageSpamCount")),
+        )
 
     def send_test(self, email: RenderedEmail, recipients: list[str]) -> None:
         message = {

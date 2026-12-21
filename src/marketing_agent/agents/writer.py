@@ -14,7 +14,7 @@ from marketing_agent.db import ItemRow
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, Content, Issue, MediaRef
 from marketing_agent.skills import skills_prompt
-from marketing_agent.utm import slug, tag_links
+from marketing_agent.utm import item_tags, tag_links
 
 KIND_LABELS = {
     ActionKind.EMAIL_CAMPAIGN: "an email campaign",
@@ -134,19 +134,20 @@ class Writer:
         cfg = self.app.cfg
         if not cfg.utm.enabled:
             return content
-        conf = cfg.channels.get(item.channel)
-        kind = ActionKind(item.kind)
-        if kind == ActionKind.OUTREACH:
-            source, medium = "outreach", "referral"
-        else:
-            source = conf.utm_source if conf and conf.utm_source else item.channel
-            medium = cfg.utm.medium_email if kind == ActionKind.EMAIL_CAMPAIGN else cfg.utm.medium_social
+        tags = item_tags(
+            cfg,
+            kind=item.kind,
+            channel=item.channel,
+            campaign=item.campaign or self.app.season.campaign,
+            item_id=item.id,
+            ref=(item.brief or {}).get("ref"),
+        )
         body = tag_links(
             content.body,
             domains=cfg.link_domains(),
-            source=source,
-            medium=medium,
-            campaign=slug(self.app.season.campaign),
-            content=slug((item.brief or {}).get("ref") or item.id[:8], 40),
+            source=tags.source,
+            medium=tags.medium,
+            campaign=tags.campaign,
+            content=tags.content,
         )
         return content.model_copy(update={"body": body})

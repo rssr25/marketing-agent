@@ -7,10 +7,12 @@ import httpx
 import pytest
 
 from marketing_agent.channels.base import build_channel
+from marketing_agent.channels.email import count, count_sum
 from marketing_agent.channels.email.smtp import SMTPChannel
 from marketing_agent.config import AudienceConfig
 from marketing_agent.db import ContactRow
 from marketing_agent.errors import PermanentAdapterError, TransientAdapterError
+from marketing_agent.models import EmailStats
 from marketing_agent.rendering import RenderedEmail
 
 EMAIL = RenderedEmail(
@@ -221,3 +223,174 @@ def test_http_errors_are_classified(app, respx_mock, monkeypatch):
     with pytest.raises(PermanentAdapterError, match="HTTP 400"):
         ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="x")
     assert route.call_count == 2
+
+
+# ------------------------------------------------------------------------------------ statistics
+
+SENT_AT = datetime(2027, 2, 24, 8, 30, tzinfo=UTC)
+SENDER = {"sender_name": "T", "sender_email": "a@b.de"}
+
+
+def test_brevo_statistics(app, respx_mock):
+    route = respx_mock.get("https://api.brevo.com/v3/emailCampaigns/5").respond(
+        json={
+            "id": 5,
+            "statistics": {
+                "globalStats": {
+                    "sent": 120,
+                    "delivered": 117,
+                    "uniqueViews": 40,
+                    "viewed": 61,
+                    "uniqueClicks": 9,
+                    "clickers": 14,
+                    "unsubscriptions": 1,
+                    "hardBounces": 2,
+                    "softBounces": 1,
+                    "complaints": 0,
+                },
+                "campaignStats": [],
+            },
+        }
+    )
+    ch = channel(app, "brevo", {"api_key": "xkeysib", **SENDER})
+    stats = ch.campaign_stats("5", item_id="i", sent_at=SENT_AT)
+    assert stats == EmailStats(
+        sent=120, delivered=117, opens=40, clicks=9, unsubscribes=1, bounces=3, complaints=0
+    )
+    params = route.calls[0].request.url.params
+    assert params["statistics"] == "globalStats" and params["excludeHtmlContent"] == "true"
+
+
+def test_brevo_statistics_from_per_list_numbers(app, respx_mock):
+    respx_mock.get("https://api.brevo.com/v3/emailCampaigns/5").respond(
+        json={
+            "statistics": {
+                "globalStats": {"sent": None, "delivered": None},
+                "campaignStats": [
+                    {"listId": 123, "sent": 50, "delivered": 49, "uniqueViews": 10, "hardBounces": 1}
+                ],
+            }
+        }
+    )
+    ch = channel(app, "brevo", {"api_key": "xkeysib", **SENDER})
+    stats = ch.campaign_stats("5", item_id="i", sent_at=SENT_AT)
+    assert stats == EmailStats(sent=50, delivered=49, opens=10, bounces=1)
+
+
+def test_mailjet_statistics_follow_the_draft_to_its_campaign(app, respx_mock):
+    campaigns = respx_mock.get("https://api.mailjet.com/v3/REST/campaign").respond(
+        json={"Count": 2, "Data": [{"ID": 900, "NewsLetterID": 41}, {"ID": 901, "NewsLetterID": 42}]}
+    )
+    counters = respx_mock.get("https://api.mailjet.com/v3/REST/statcounters").respond(
+        json={
+            "Count": 1,
+            "Data": [
+                {
+                    "Total": 120,
+                    "MessageSentCount": 115,
+                    "MessageOpenedCount": 40,
+                    "EventOpenedCount": 70,
+                    "MessageClickedCount": 9,
+                    "MessageUnsubscribedCount": 1,
+                    "MessageHardBouncedCount": 2,
+                    "MessageSoftBouncedCount": 1,
+                    "MessageSpamCount": 0,
+                    "MessageBlockedCount": 2,
+                }
+            ],
+        }
+    )
+    ch = channel(app, "mailjet", {"api_key": "k", "api_secret": "s", **SENDER})
+    stats = ch.campaign_stats("42", item_id="i", sent_at=SENT_AT)
+    assert stats == EmailStats(
+        sent=120, delivered=115, opens=40, clicks=9, unsubscribes=1, bounces=3, complaints=0
+    )
+    assert campaigns.calls[0].request.url.params["FromTS"] == str(int(SENT_AT.timestamp()) - 3600)
+    params = counters.calls[0].request.url.params
+    assert dict(params) == {
+        "CounterSource": "Campaign",
+        "CounterTiming": "Message",
+        "CounterResolution": "Lifetime",
+        "SourceID": "901",
+    }
+
+
+def test_mailjet_statistics_need_the_campaign(app, respx_mock):
+    respx_mock.get("https://api.mailjet.com/v3/REST/campaign").respond(
+        json={"Count": 1, "Data": [{"ID": 900, "NewsLetterID": 41}]}
+    )
+    ch = channel(app, "mailjet", {"api_key": "k", "api_secret": "s", **SENDER})
+    with pytest.raises(PermanentAdapterError, match="no campaign was sent from draft 42"):
+        ch.campaign_stats("42", item_id="i", sent_at=SENT_AT)
+
+
+def test_mailchimp_statistics(app, respx_mock):
+    respx_mock.get("https://us21.api.mailchimp.com/3.0/reports/c1").respond(
+        json={
+            "id": "c1",
+            "emails_sent": 120,
+            "abuse_reports": 0,
+            "unsubscribed": 1,
+            "bounces": {"hard_bounces": 2, "soft_bounces": 1, "syntax_errors": 0},
+            "opens": {"opens_total": 70, "unique_opens": 40, "proxy_excluded_unique_opens": 25},
+            "clicks": {"clicks_total": 20, "unique_clicks": 12, "unique_subscriber_clicks": 9},
+        }
+    )
+    ch = channel(app, "mailchimp", {"api_key": "abc-us21", **SENDER})
+    stats = ch.campaign_stats("c1", item_id="i", sent_at=SENT_AT)
+    assert stats == EmailStats(sent=120, opens=40, clicks=9, unsubscribes=1, bounces=3, complaints=0)
+
+
+def test_sendgrid_statistics(app, respx_mock):
+    route = respx_mock.get("https://api.sendgrid.com/v3/marketing/stats/singlesends/ss1").respond(
+        json={
+            "results": [
+                {
+                    "id": "ss1",
+                    "ab_variation": "all",
+                    "ab_phase": "all",
+                    "aggregation": "total",
+                    "stats": {
+                        "requests": 120,
+                        "delivered": 116,
+                        "opens": 70,
+                        "unique_opens": 40,
+                        "clicks": 20,
+                        "unique_clicks": 9,
+                        "unsubscribes": 1,
+                        "bounces": 3,
+                        "bounce_drops": 1,
+                        "spam_reports": 0,
+                        "spam_report_drops": 0,
+                        "invalid_emails": 0,
+                    },
+                }
+            ],
+            "_metadata": {"count": 1},
+        }
+    )
+    settings = {"api_key": "x", "sender_id": 1, "suppression_group_id": 7, **SENDER}
+    ch = channel(app, "sendgrid", settings)
+    stats = ch.campaign_stats("ss1", item_id="i", sent_at=SENT_AT)
+    assert stats == EmailStats(
+        sent=120, delivered=116, opens=40, clicks=9, unsubscribes=1, bounces=3, complaints=0
+    )
+    params = route.calls[0].request.url.params
+    assert params["aggregated_by"] == "total"
+    assert (params["start_date"], params["end_date"]) == ("2027-02-24", "2027-03-02")
+    assert route.calls[0].request.headers["authorization"] == "Bearer x"
+
+
+def test_sendgrid_statistics_need_the_overall_row(app, respx_mock):
+    respx_mock.get("https://api.sendgrid.com/v3/marketing/stats/singlesends/ss1").respond(
+        json={"results": [{"ab_variation": "a", "ab_phase": "send", "stats": {"requests": 1}}]}
+    )
+    settings = {"api_key": "x", "sender_id": 1, "suppression_group_id": 7, **SENDER}
+    with pytest.raises(PermanentAdapterError, match="no overall statistics"):
+        channel(app, "sendgrid", settings).campaign_stats("ss1", item_id="i", sent_at=SENT_AT)
+
+
+def test_provider_counts_are_read_strictly():
+    assert [count(v) for v in (3, 3.0, "4", None, "n/a", 2.5, True)] == [3, 3, 4, None, None, None, None]
+    assert count_sum(None, None) is None
+    assert count_sum(2, None, "1") == 3
