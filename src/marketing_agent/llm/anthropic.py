@@ -55,6 +55,11 @@ class AnthropicProvider(LLMProvider):
         except AdapterError as exc:
             raise LLMError(str(exc), status=exc.status) from exc
         data = response.json()
+        if data.get("stop_reason") == "max_tokens":
+            raise LLMError(
+                f"anthropic: the reply was cut off at the limit of {body['max_tokens']} tokens; "
+                "raise max_tokens for this provider"
+            )
         text = "".join(
             block.get("text", "") for block in data.get("content", []) if block.get("type") == "text"
         )

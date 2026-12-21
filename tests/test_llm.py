@@ -107,3 +107,37 @@ def test_provider_config_errors():
         AnthropicProvider("c", LLMProviderConfig(type="anthropic"))
     with pytest.raises(LLMError, match="model"):
         OpenAIProvider("o", LLMProviderConfig(type="openai", api_key="k"))
+
+
+def test_a_reply_cut_off_at_the_token_limit_fails_clearly(respx_mock):
+    respx_mock.post("https://llm.example/v1/chat/completions").respond(
+        json={
+            "choices": [
+                {"message": {"content": None, "reasoning": "thinking..."}, "finish_reason": "length"}
+            ],
+            "usage": {"completion_tokens": 4096, "completion_tokens_details": {"reasoning_tokens": 4095}},
+        }
+    )
+    provider = OpenAICompatibleProvider(
+        "local", LLMProviderConfig(type="openai_compatible", model="m", base_url="https://llm.example/v1")
+    )
+    with pytest.raises(LLMError, match=r"cut off at the limit of 4096 tokens, 4095 of them on reasoning"):
+        provider.complete(system="s", messages=[LLMMessage("user", "u")])
+
+    respx_mock.post("https://api.anthropic.com/v1/messages").respond(
+        json={"content": [{"type": "text", "text": '{"actions": ['}], "stop_reason": "max_tokens"}
+    )
+    claude = AnthropicProvider("c", LLMProviderConfig(type="anthropic", api_key="sk", max_tokens=100))
+    with pytest.raises(LLMError, match="cut off at the limit of 100 tokens"):
+        claude.complete(system="s", messages=[LLMMessage("user", "hi")])
+
+
+def test_an_empty_reply_names_the_reason(respx_mock):
+    respx_mock.post("https://llm.example/v1/chat/completions").respond(
+        json={"choices": [{"message": {"content": ""}, "finish_reason": "content_filter"}]}
+    )
+    provider = OpenAICompatibleProvider(
+        "local", LLMProviderConfig(type="openai_compatible", model="m", base_url="https://llm.example/v1")
+    )
+    with pytest.raises(LLMError, match=r"empty reply \(finish_reason=content_filter\)"):
+        provider.complete(system="s", messages=[LLMMessage("user", "u")])

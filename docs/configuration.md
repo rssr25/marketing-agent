@@ -37,6 +37,10 @@ Types: `anthropic`, `openai`, `openrouter` (`model` is an OpenRouter model id), 
 `max_tokens`, `temperature`, `timeout_seconds`, `options`. For `openai_compatible`, `options` takes
 `token_param`, `auth_header` (`bearer` or `api-key`), `headers`, `query`, `body`.
 
+`max_tokens` (default 4096) caps each reply. Reasoning models count their thinking against the same limit,
+so give them more, for example `max_tokens: 16000`. A reply that reaches the limit is cut off; the agent then
+stops with an error that says so instead of working with half an answer.
+
 ## `channels`
 
 ```yaml

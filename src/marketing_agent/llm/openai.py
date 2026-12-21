@@ -76,12 +76,21 @@ class OpenAICompatibleProvider(LLMProvider):
             raise LLMError(str(exc), status=exc.status) from exc
         data = response.json()
         try:
-            text = data["choices"][0]["message"]["content"] or ""
+            choice = data["choices"][0]
+            text = choice["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"{self.name}: unexpected response shape") from exc
-        if not text:
-            raise LLMError(f"{self.name} returned an empty reply")
         usage = data.get("usage") or {}
+        finish = choice.get("finish_reason")
+        if finish == "length":
+            reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
+            spent = f", {reasoning} of them on reasoning" if reasoning else ""
+            raise LLMError(
+                f"{self.name}: the reply was cut off at the limit of {body[self._token_param]} tokens"
+                f"{spent}; raise max_tokens for this provider"
+            )
+        if not text:
+            raise LLMError(f"{self.name} returned an empty reply (finish_reason={finish})")
         return LLMResponse(
             text=text,
             model=data.get("model", self.model),
