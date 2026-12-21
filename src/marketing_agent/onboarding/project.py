@@ -33,6 +33,8 @@ from marketing_agent.onboarding.models import (
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.season import load_season
 
+# The agents' replies are shorter than the interview's, but a reasoning model still needs minutes for some.
+PROJECT_TIMEOUT_SECONDS = 600
 BUDGET_KINDS = ("social_post", "email_campaign", "outreach")
 _IMPACT = {"high": 0, "medium": 1, "low": 2}
 _CATEGORY = {"access": 0, "legal": 1, "people": 2, "data": 3, "content": 4}
@@ -225,7 +227,12 @@ def _season(
 def llm_block(choice: ModelChoice) -> dict[str, Any]:
     if choice.provider == "offline":
         return {"type": "fake"}
-    block: dict[str, Any] = {"type": choice.provider, "model": choice.model, "max_tokens": choice.max_tokens}
+    block: dict[str, Any] = {
+        "type": choice.provider,
+        "model": choice.model,
+        "max_tokens": choice.max_tokens,
+        "timeout_seconds": PROJECT_TIMEOUT_SECONDS,
+    }
     if choice.base_url:
         block["base_url"] = choice.base_url
     if choice.key_variable:

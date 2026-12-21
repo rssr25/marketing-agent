@@ -38,7 +38,8 @@ Types: `anthropic`, `openai`, `openrouter` (`model` is an OpenRouter model id), 
 `token_param`, `auth_header` (`bearer` or `api-key`), `headers`, `query`, `body`.
 
 `max_tokens` (default 4096) caps each reply. Reasoning models count their thinking against the same limit,
-so give them more, for example `max_tokens: 16000`. A reply that reaches the limit is cut off; the agent then
+so give them more, for example `max_tokens: 16000`, and a longer `timeout_seconds` (default 120), for example
+600: a request that times out is sent again and the model starts over. A reply that reaches the limit is cut off; the agent then
 stops with an error that says so instead of working with half an answer.
 
 Reasoning also takes time: with a large model, a minute or more per draft. Many servers let you turn it down

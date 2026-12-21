@@ -37,6 +37,10 @@ _SOURCE_ORDER = {"description": 0, "document": 1, "website": 2, "repository": 3}
 _KEY = re.compile(r"[^a-z0-9]+")
 
 
+# A reasoning model can take ten minutes and more for a long reply; a timeout makes it start over.
+MODEL_TIMEOUT_SECONDS = 900.0
+
+
 def slug(value: str, *, fallback: str = "item", sep: str = "_") -> str:
     cleaned = _KEY.sub(sep, value.lower()).strip(sep)
     if not cleaned or not cleaned[0].isalpha():
@@ -70,7 +74,7 @@ def provider_config(choice: ModelChoice, api_key: str | None) -> LLMProviderConf
         api_key=api_key or None,
         base_url=choice.base_url or None,
         max_tokens=choice.max_tokens,
-        timeout_seconds=300.0,
+        timeout_seconds=MODEL_TIMEOUT_SECONDS,
     )
 
 

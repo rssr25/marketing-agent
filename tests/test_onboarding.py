@@ -219,6 +219,7 @@ def test_provider_choices_need_a_model_and_a_key():
     provider = build_onboarding_provider(ModelChoice(provider="openrouter", model="vendor/model"), "key")
     assert provider.base_url == "https://openrouter.ai/api/v1"  # type: ignore[attr-defined]
     assert provider.config.max_tokens == 24_000
+    assert provider.config.timeout_seconds == 900
     roomy = ModelChoice(provider="openrouter", model="vendor/model", max_tokens=48_000)
     assert build_onboarding_provider(roomy, "key").config.max_tokens == 48_000
 
@@ -273,6 +274,7 @@ def test_created_project_loads_and_keeps_the_reasons(tmp_path: Path):
     assert cfg.llm.providers["main"].type == "openrouter"
     assert cfg.llm.providers["main"].api_key == "k"
     assert cfg.llm.providers["main"].max_tokens == 24_000  # the limit chosen for the interview
+    assert cfg.llm.providers["main"].timeout_seconds == 600  # room for a reasoning model
     assert set(cfg.channels) == {"instagram", "newsletter"}
     assert cfg.channels["instagram"].type == "console"
     assert cfg.channels["instagram"].settings == {"network": "instagram", "max_length": 2200}
