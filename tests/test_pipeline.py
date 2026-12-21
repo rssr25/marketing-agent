@@ -187,6 +187,25 @@ def test_failed_checks_end_in_needs_attention(make_app):
         assert {"placeholder", "unknown_link"} <= {i["code"] for i in row.check_report["issues"]}
 
 
+def test_a_problem_only_a_person_can_fix_is_not_rewritten(app):
+    app.kb.facts.organization.imprint_url = None
+    item_id = add_item(
+        app,
+        kind=ActionKind.EMAIL_CAMPAIGN,
+        channel="newsletter",
+        audience="teachers",
+        status=ItemStatus.PLANNED,
+        when=T0 + timedelta(days=1),
+    )
+    assert Pipeline(app).prepare_one(item_id) == ItemStatus.NEEDS_ATTENTION
+    with app.db.session() as session:
+        row = get_item(session, item_id)
+        assert row.rewrite_count == 0
+        assert row.error.startswith(
+            "a person has to fix this first: facts.yaml needs organization.imprint_url"
+        )
+
+
 def test_lock(app):
     assert acquire_lock(app.db, "job:x", "a", timedelta(minutes=5))
     assert not acquire_lock(app.db, "job:x", "b", timedelta(minutes=5))

@@ -122,6 +122,9 @@ class Issue(BaseModel):
     severity: Severity
     message: str
     source: Literal["rules", "llm"] = "rules"
+    fixable: bool = Field(
+        default=True, description="False when no rewrite can fix it: a person has to change the setup first"
+    )
 
 
 class CheckReport(BaseModel):

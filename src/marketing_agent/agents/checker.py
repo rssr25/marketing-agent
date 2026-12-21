@@ -202,8 +202,8 @@ class Checker:
         text_parts = [content.subject or "", content.preheader or "", content.body]
         full_text = "\n".join(text_parts)
 
-        def err(code: str, message: str) -> None:
-            issues.append(Issue(code=code, severity=Severity.ERROR, message=message))
+        def err(code: str, message: str, *, fixable: bool = True) -> None:
+            issues.append(Issue(code=code, severity=Severity.ERROR, message=message, fixable=fixable))
 
         def warn(code: str, message: str) -> None:
             issues.append(Issue(code=code, severity=Severity.WARNING, message=message))
@@ -236,6 +236,7 @@ class Checker:
                 err(
                     "footer_facts",
                     "facts.yaml needs organization.imprint_url and organization.address for the email footer",
+                    fixable=False,
                 )
 
         # Placeholders.
@@ -310,7 +311,13 @@ class Checker:
                 warn("alt_text", "an image has no alt text")
         channel_conf = self.cfg.channels.get(item.channel)
         if channel_conf and channel_conf.type == "instagram" and not content.media:
-            err("media_required", "instagram posts need an image from the asset library")
+            available = self.app.kb.assets_for(item.channel)
+            err(
+                "media_required",
+                "instagram posts need an image from the asset library"
+                + ("" if available else f"; knowledge/assets.yaml has none for {item.channel}"),
+                fixable=bool(available),
+            )
         return issues
 
     def _verify(self, url: str) -> Issue | None:

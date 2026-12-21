@@ -134,8 +134,8 @@ class Pipeline:
         while True:
             content = self.writer.draft(item, previous=previous, issues=issues)
             report = self.checker.check(item, content)
-            if report.passed or rewrites >= max_rewrites:
-                break
+            if report.passed or rewrites >= max_rewrites or not all(i.fixable for i in report.errors):
+                break  # passed, out of rewrites, or blocked by something only a person can fix
             previous, issues = content, report.errors + report.warnings
             rewrites += 1
 
@@ -172,12 +172,17 @@ class Pipeline:
                 session.refresh(row)
                 run.submitted.append(item_id)
             else:
+                blocking = [i.message for i in report.errors if not i.fixable]
                 transition(
                     session,
                     item_id,
                     {observed},
                     ItemStatus.NEEDS_ATTENTION,
-                    error=f"checks still failing after {rewrites} rewrite(s)",
+                    error=(
+                        f"a person has to fix this first: {'; '.join(blocking)}"
+                        if blocking
+                        else f"checks still failing after {rewrites} rewrite(s)"
+                    ),
                 )
                 status = ItemStatus.NEEDS_ATTENTION
                 run.needs_attention.append(item_id)
