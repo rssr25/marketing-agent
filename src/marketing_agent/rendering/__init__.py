@@ -17,8 +17,9 @@ _env = Environment(
     autoescape=select_autoescape(["html", "j2"]),
     keep_trailing_newline=True,
 )
-# html=False: raw HTML written by a model never reaches the email.
+# html=False: raw HTML written by a model never reaches the email or a page.
 _md = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False})
+_md_page = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable("table")
 
 FOOTER_TEXT = {
     "en": {
@@ -89,6 +90,11 @@ class SocialPost:
 
 def markdown_to_html(markdown: str) -> str:
     return _md.render(markdown or "")
+
+
+def page_markdown_to_html(markdown: str) -> str:
+    """Markdown for dashboard pages (reports, the onboarding plan), where tables are allowed."""
+    return _md_page.render(markdown or "")
 
 
 def markdown_to_text(markdown: str) -> str:

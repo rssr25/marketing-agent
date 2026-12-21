@@ -57,6 +57,8 @@ dl.meta { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; 
 dl.meta dt { color: var(--muted); }
 .media img { max-width: 160px; border-radius: 4px; border: 1px solid var(--line); margin-right: 6px; }
 .report h1 { font-size: 20px; }
+.report table { display: block; overflow-x: auto; margin: 8px 0 16px; font-size: 14px; }
+.report td { font-variant-numeric: tabular-nums; }
 .login { max-width: 380px; margin: 60px auto; }
 footer { text-align: center; color: var(--muted); font-size: 12px; padding: 30px 0; }
 details summary { cursor: pointer; color: var(--accent); }

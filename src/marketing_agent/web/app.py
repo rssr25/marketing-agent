@@ -29,7 +29,7 @@ from marketing_agent.db import AuditRow, CandidateRow, ContactRow, ItemRow, JobR
 from marketing_agent.errors import ApprovalError, MarketingAgentError, NotFoundError
 from marketing_agent.models import ActionKind, Autonomy, Content, ItemStatus, MediaRef
 from marketing_agent.pipeline import JOBS, Pipeline
-from marketing_agent.rendering import markdown_to_html, render_email
+from marketing_agent.rendering import page_markdown_to_html, render_email
 from marketing_agent.repository import (
     PAUSE_KEY,
     content_of,
@@ -81,7 +81,7 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
     templates.env.filters["local"] = lambda dt, fmt="%a %d %b %Y, %H:%M": (
         f"{to_local(dt, app.tz):{fmt}}" if dt else "—"
     )
-    templates.env.filters["markdown"] = markdown_to_html
+    templates.env.filters["markdown"] = page_markdown_to_html
     templates.env.globals["project"] = cfg.project
     templates.env.globals["version"] = __version__
 

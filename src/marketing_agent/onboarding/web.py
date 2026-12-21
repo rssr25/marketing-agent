@@ -37,7 +37,7 @@ from marketing_agent.onboarding.sources import (
     read_website,
 )
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
-from marketing_agent.rendering import markdown_to_html
+from marketing_agent.rendering import page_markdown_to_html
 from marketing_agent.web.auth import LOCAL_HOSTS, check_csrf, csrf_token
 
 HERE = Path(__file__).resolve().parent.parent / "web"
@@ -78,7 +78,7 @@ def create_onboarding_app(
     web.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
     web.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
     templates = Jinja2Templates(directory=str(HERE / "templates"))
-    templates.env.filters["markdown"] = markdown_to_html
+    templates.env.filters["markdown"] = page_markdown_to_html
     templates.env.globals["version"] = __version__
     providers: dict[str, LLMProvider] = {}
 
