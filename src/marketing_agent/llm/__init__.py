@@ -12,7 +12,7 @@ from typing import Any, Literal, TypeVar
 from pydantic import BaseModel, ValidationError
 
 from marketing_agent.config import AgentRole, AppConfig, LLMProviderConfig
-from marketing_agent.errors import LLMError
+from marketing_agent.errors import LLMError, ReplyCutOff
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +56,8 @@ class LLMProvider(ABC):
             self.complete(
                 system="Reply with the single word OK.", messages=[LLMMessage("user", "ping")], max_tokens=16
             )
+        except ReplyCutOff:
+            return []  # it answered, so key and model work; a reasoning model thinks past 16 tokens
         except LLMError as exc:
             return [str(exc)]
         return []

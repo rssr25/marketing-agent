@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from marketing_agent.config import LLMProviderConfig
-from marketing_agent.errors import AdapterError, LLMError
+from marketing_agent.errors import AdapterError, LLMError, ReplyCutOff
 from marketing_agent.http import make_client, request
 from marketing_agent.llm import LLMMessage, LLMProvider, LLMResponse
 
@@ -56,7 +56,7 @@ class AnthropicProvider(LLMProvider):
             raise LLMError(str(exc), status=exc.status) from exc
         data = response.json()
         if data.get("stop_reason") == "max_tokens":
-            raise LLMError(
+            raise ReplyCutOff(
                 f"anthropic: the reply was cut off at the limit of {body['max_tokens']} tokens; "
                 "raise max_tokens for this provider"
             )

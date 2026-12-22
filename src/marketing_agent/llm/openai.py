@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 
 from marketing_agent.config import LLMProviderConfig
-from marketing_agent.errors import AdapterError, LLMError
+from marketing_agent.errors import AdapterError, LLMError, ReplyCutOff
 from marketing_agent.http import make_client, request
 from marketing_agent.llm import LLMMessage, LLMProvider, LLMResponse
 
@@ -85,7 +85,7 @@ class OpenAICompatibleProvider(LLMProvider):
         if finish == "length":
             reasoning = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens")
             spent = f", {reasoning} of them on reasoning" if reasoning else ""
-            raise LLMError(
+            raise ReplyCutOff(
                 f"{self.name}: the reply was cut off at the limit of {body[self._token_param]} tokens"
                 f"{spent}; raise max_tokens for this provider"
             )

@@ -37,6 +37,10 @@ class LLMError(AdapterError):
     """The language model returned an error or an answer that could not be used."""
 
 
+class ReplyCutOff(LLMError):
+    """The reply stopped at the token limit before it was complete."""
+
+
 class PolicyViolation(MarketingAgentError):
     """An action would break a hard rule (caps, quiet hours, autonomy limits, kill switch)."""
 

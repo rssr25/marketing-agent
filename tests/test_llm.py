@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel
 
 from marketing_agent.config import LLMProviderConfig
-from marketing_agent.errors import LLMError
+from marketing_agent.errors import LLMError, ReplyCutOff
 from marketing_agent.llm import LLMMessage, complete_json, extract_json
 from marketing_agent.llm.anthropic import AnthropicProvider
 from marketing_agent.llm.fake import FakeProvider
@@ -121,15 +121,17 @@ def test_a_reply_cut_off_at_the_token_limit_fails_clearly(respx_mock):
     provider = OpenAICompatibleProvider(
         "local", LLMProviderConfig(type="openai_compatible", model="m", base_url="https://llm.example/v1")
     )
-    with pytest.raises(LLMError, match=r"cut off at the limit of 4096 tokens, 4095 of them on reasoning"):
+    with pytest.raises(ReplyCutOff, match=r"cut off at the limit of 4096 tokens, 4095 of them on reasoning"):
         provider.complete(system="s", messages=[LLMMessage("user", "u")])
+    assert provider.check() == []  # a reasoning model thinks past the check's 16 tokens: it still answered
 
     respx_mock.post("https://api.anthropic.com/v1/messages").respond(
         json={"content": [{"type": "text", "text": '{"actions": ['}], "stop_reason": "max_tokens"}
     )
     claude = AnthropicProvider("c", LLMProviderConfig(type="anthropic", api_key="sk", max_tokens=100))
-    with pytest.raises(LLMError, match="cut off at the limit of 100 tokens"):
+    with pytest.raises(ReplyCutOff, match="cut off at the limit of 100 tokens"):
         claude.complete(system="s", messages=[LLMMessage("user", "hi")])
+    assert claude.check() == []
 
 
 def test_an_empty_reply_names_the_reason(respx_mock):
