@@ -1,4 +1,5 @@
-"""What onboarding learns and decides: the product profile, the marketing plan, and the interview's state.
+"""What onboarding learns and decides: the product profile, the marketing plan, the retention strategy, and
+the interview's state.
 
 The profile and the plan are what the onboarding model returns, so every field has a default: a partial answer
 still validates, and the deterministic code that turns them into project files decides what is usable.
@@ -52,6 +53,11 @@ class Audience(BaseModel):
         default_factory=list, description="Where this audience can be reached: networks, lists, events, media"
     )
     minors: bool = Field(default=False, description="True if the audience includes children under 16")
+    contact: str = Field(
+        default="",
+        description="Once they use the product: how it may reach them (email, in-app, push) and on what "
+        "consent, or that it may not",
+    )
     notes: str = ""
 
 
@@ -69,6 +75,58 @@ class Question(BaseModel):
     )
 
 
+class ProductEvent(BaseModel):
+    name: str = Field(
+        description="what the product records about one of its own users (a person or organisation with an "
+        "account), e.g. 'site added' or 'lesson finished'"
+    )
+    details: str = Field(
+        default="",
+        description="what such a record holds, e.g. 'which lesson, when'; a description, never data about "
+        "people",
+    )
+    source: str = ""
+
+
+class ProductMessage(BaseModel):
+    what: str = Field(description="a message the product already sends, e.g. 'sign-up confirmation'")
+    to: str = Field(default="", description="audience key")
+    channel: str = Field(default="", description="email, in-app, push, SMS, ...")
+    source: str = ""
+
+
+class ProductUsage(BaseModel):
+    """How people use the product once they have joined: what retention is built on."""
+
+    value: str = Field(default="", description="What each audience gets from the product")
+    first_value: str = Field(
+        default="",
+        description="The moment someone first gets that value, as something the product can see, e.g. "
+        "'the first report arrives'",
+    )
+    rhythm: str = Field(
+        default="",
+        description="How often a healthy user comes back by nature: daily, weekly, per project, yearly, "
+        "seasonally, once",
+    )
+    lifespan: str = Field(
+        default="", description="How long people typically keep using it, e.g. 'December only' or 'years'"
+    )
+    success: str = Field(
+        default="",
+        description="What the organisation needs from people who already use it: finishing, renewing, "
+        "buying again, returning next season, recommending it",
+    )
+    drop_off: str = Field(default="", description="Where people stop, if known, and the evidence")
+    channels: list[str] = Field(
+        default_factory=list,
+        description="How the product can reach people who use it (email, in-app, push, SMS) and who runs "
+        "that",
+    )
+    sends_already: list[ProductMessage] = Field(default_factory=list)
+    events: list[ProductEvent] = Field(default_factory=list)
+
+
 class ProductProfile(BaseModel):
     name: str = ""
     one_liner: str = ""
@@ -83,14 +141,8 @@ class ProductProfile(BaseModel):
     dates: list[DatedFact] = Field(default_factory=list)
     facts: list[Sourced] = Field(default_factory=list)
     audiences: list[Audience] = Field(default_factory=list)
-    journey: str = Field(
-        default="", description="How people find, join and use the product; where they drop off"
-    )
-    usage_events: list[str] = Field(
-        default_factory=list,
-        description="What the product records per user that could trigger a message: progress, badges, "
-        "inactivity",
-    )
+    journey: str = Field(default="", description="How people find the product and join")
+    usage: ProductUsage = Field(default_factory=ProductUsage)
     data_available: list[str] = Field(
         default_factory=list, description="Numbers the team has or can export, e.g. registrations by source"
     )
@@ -156,13 +208,6 @@ class Metric(BaseModel):
     target: str = Field(default="", description="Only a target the team stated")
 
 
-class RetentionIdea(BaseModel):
-    event: str = Field(description="a usage event from the profile")
-    audience: str = ""
-    message: str = ""
-    why: str = ""
-
-
 class Need(BaseModel):
     what: str
     why: str = Field(default="", description="What it unlocks, or what goes wrong without it")
@@ -180,8 +225,84 @@ class MarketingPlan(BaseModel):
     phases: list[PlannedPhase] = Field(default_factory=list)
     moments: list[PlannedMoment] = Field(default_factory=list)
     metrics: list[Metric] = Field(default_factory=list)
-    retention: list[RetentionIdea] = Field(default_factory=list)
     needs: list[Need] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- retention strategy
+
+
+class RetentionStage(BaseModel):
+    audience: str = Field(description="audience key from the profile")
+    stage: str = Field(
+        description="a step in this audience's life with the product, in plain words and the product's own "
+        "terms, e.g. 'joined, not started'"
+    )
+    how_to_tell: str = Field(default="", description="How the product's records show who is at this step")
+    what_happens: str = Field(
+        default="", description="What people at this step do or fail to do; say when it is an assumption"
+    )
+    lever: Literal["message", "product", "nothing"] = Field(
+        default="nothing", description="Where the fix lies: a message, a change to the product, or nothing"
+    )
+    why: str = ""
+
+
+class RetentionProgram(BaseModel):
+    name: str
+    audience: str = Field(description="audience key from the profile")
+    stage: str = Field(default="", description="the stage it serves, named as in stages")
+    need: str = Field(default="", description="What the person needs at that moment, from their side")
+    trigger: str = Field(
+        default="", description="When it goes out, in terms of what the product records or a date"
+    )
+    events: list[str] = Field(
+        default_factory=list,
+        description="names only: events from the profile's usage.events as written there, or a short name "
+        "for one the product does not record yet",
+    )
+    channel: str = Field(default="", description="a channel the product controls: email, in-app, push, SMS")
+    messages: str = Field(default="", description="The gist of each message in order, with its timing")
+    limits: str = Field(default="", description="How often at most, when not to send, when to stop")
+    consent: str = Field(
+        default="", description="A message the service needs in order to work, or the opt-in it relies on"
+    )
+    hypothesis: str = Field(default="", description="If we ..., then ..., because ...")
+    metric: str = Field(
+        default="", description="The one number that shows whether it works, and over what time"
+    )
+    holdout_percent: int = Field(
+        default=10, ge=0, le=50, description="share of eligible people who get nothing, to compare against"
+    )
+    priority: int = Field(default=2, ge=1, le=3, description="1: start with this one")
+
+
+class Rejected(BaseModel):
+    message: str
+    why: str = ""
+
+
+class RetentionStrategy(BaseModel):
+    retained: str = Field(
+        default="",
+        description="Markdown: what a retained user means here, for each audience that matters, and the "
+        "number that shows it",
+    )
+    stages: list[RetentionStage] = Field(default_factory=list)
+    programs: list[RetentionProgram] = Field(
+        default_factory=list,
+        description="At most three to start, highest expected effect first; none when messages would not "
+        "help",
+    )
+    not_sending: list[Rejected] = Field(
+        default_factory=list, description="Messages you decided against, and why"
+    )
+    product_changes: list[str] = Field(
+        default_factory=list, description="Problems the product itself should fix"
+    )
+    unknowns: list[str] = Field(
+        default_factory=list,
+        description="What is not known that would change this strategy, and how the team could find out",
+    )
 
 
 # --------------------------------------------------------------------------- interview state
@@ -239,6 +360,8 @@ class OnboardingState(BaseModel):
     brand: BrandKit = Field(default_factory=BrandKit)
     plan: MarketingPlan | None = None
     plan_feedback: list[str] = Field(default_factory=list)
+    retention: RetentionStrategy | None = None
+    retention_feedback: list[str] = Field(default_factory=list)
     created: list[str] = Field(default_factory=list)
 
     def step(self) -> str:
@@ -253,6 +376,8 @@ class OnboardingState(BaseModel):
             return "brand"
         if self.plan is None:
             return "plan"
+        if self.retention is None:
+            return "retention"
         if not self.created:
             return "review"
         return "done"

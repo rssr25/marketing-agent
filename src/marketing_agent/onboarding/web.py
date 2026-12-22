@@ -24,7 +24,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from marketing_agent import __version__
-from marketing_agent.errors import MarketingAgentError, OnboardingError
+from marketing_agent.errors import MarketingAgentError, OnboardingError, ReplyCutOff
 from marketing_agent.llm import LLMProvider
 from marketing_agent.onboarding.agent import KEY_VARIABLES, Onboarder, build_onboarding_provider
 from marketing_agent.onboarding.models import Answer, ModelChoice, OnboardingState, SourceRecord
@@ -47,6 +47,7 @@ STEPS = [
     ("interview", "Interview"),
     ("brand", "Brand kit"),
     ("plan", "Plan"),
+    ("retention", "Retention"),
     ("review", "Review"),
 ]
 BRAND_TYPES = (".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".pdf", ".ttf", ".otf", ".woff", ".woff2")
@@ -56,6 +57,15 @@ MAX_BRAND_NOTES = 8_000
 _COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}){1,2}$")
 
 ProviderFactory = Callable[[ModelChoice, str | None], LLMProvider]
+
+
+def problem(exc: MarketingAgentError) -> str:
+    """The error as the page shows it, with the way out when a reply hit the limit."""
+    if isinstance(exc, ReplyCutOff):
+        return (
+            f"{exc}. Raise 'Longest reply' in the model step and try again; everything you entered is kept."
+        )
+    return str(exc)
 
 
 def create_onboarding_app(
@@ -230,7 +240,7 @@ def create_onboarding_app(
             return render(
                 request,
                 "sources.html",
-                {"state": state, "document_types": ", ".join(DOCUMENT_TYPES), "error": str(exc)},
+                {"state": state, "document_types": ", ".join(DOCUMENT_TYPES), "error": problem(exc)},
                 status=400,
             )
         store.save_sources(texts)
@@ -243,6 +253,8 @@ def create_onboarding_app(
         state.interview_done = False
         state.plan = None
         state.plan_feedback = []
+        state.retention = None
+        state.retention_feedback = []
         store.save(state)
         return go("interview")
 
@@ -302,11 +314,12 @@ def create_onboarding_app(
             return render(
                 request,
                 "interview.html",
-                {"state": state, "question": current, "draft": answer, "error": str(exc)},
+                {"state": state, "question": current, "draft": answer, "error": problem(exc)},
                 status=400,
             )
         state.answers = answers
         state.plan = None
+        state.retention = None
         state.interview_done = state.interview_done or action == "done"
         store.save(state)
         return go("interview" if action != "done" else state.step())
@@ -405,18 +418,48 @@ def create_onboarding_app(
                 previous=state.plan if feedback else None,
             )
         except MarketingAgentError as exc:
-            return render(request, "plan.html", {"state": state, "error": str(exc)}, status=400)
+            return render(request, "plan.html", {"state": state, "error": problem(exc)}, status=400)
         if feedback:
             state.plan_feedback.append(feedback)
         store.save(state)
         return go("plan")
 
-    # ------------------------------------------------------------------ 6. review and create
+    # ------------------------------------------------------------------ 6. retention
+
+    @web.get("/retention", response_class=HTMLResponse)
+    def retention_page(request: Request) -> Response:
+        state = store.load()
+        if state.profile is None or state.plan is None:
+            return go(state.step())
+        return render(request, "retention.html", {"state": state})
+
+    @web.post("/retention")
+    def retention_draft(request: Request, feedback: str = Form(""), csrf: str = Form("")) -> Response:
+        check_csrf(request, csrf)
+        state = store.load()
+        if state.profile is None or state.plan is None:
+            return go(state.step())
+        feedback = feedback.strip()
+        try:
+            state.retention = onboarder(state).draft_retention(
+                state.profile,
+                answers=state.answers,
+                feedback=feedback,
+                previous=state.retention if feedback else None,
+            )
+        except MarketingAgentError as exc:
+            return render(request, "retention.html", {"state": state, "error": problem(exc)}, status=400)
+        if feedback:
+            state.retention_feedback.append(feedback)
+        store.save(state)
+        return go("retention")
+
+    # ------------------------------------------------------------------ 7. review and create
 
     @web.get("/review", response_class=HTMLResponse)
     def review(request: Request) -> Response:
         state = store.load()
-        if state.plan is None:
+        if state.plan is None or state.retention is None:
             return go(state.step())
         try:
             draft = render_project(state, store, today=today())
@@ -435,7 +478,7 @@ def create_onboarding_app(
         try:
             state.created = create_project(state, store, today=today(), overwrite=overwrite == "yes")
         except MarketingAgentError as exc:
-            draft = render_project(state, store, today=today()) if state.plan else None
+            draft = render_project(state, store, today=today()) if state.plan and state.retention else None
             ctx = {"state": state, "draft": draft, "conflicts": existing(draft, store.root) if draft else []}
             return render(request, "review.html", {**ctx, "error": str(exc)}, status=400)
         store.save(state)

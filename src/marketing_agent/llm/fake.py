@@ -183,6 +183,14 @@ class FakeProvider(LLMProvider):
                     "reach": ["linkedin", "newsletter"],
                 }
             ],
+            "usage": {
+                "value": "Their problem solved quickly.",
+                "first_value": "The first task finished.",
+                "rhythm": "weekly",
+                "channels": ["email, sent by the product"],
+                "sends_already": [{"what": "sign-up confirmation", "to": "users", "channel": "email"}],
+                "events": [{"name": "signed up", "details": "when"}],
+            },
             "voice": "Friendly and plain.",
             "open_questions": [
                 {
@@ -217,6 +225,31 @@ class FakeProvider(LLMProvider):
         ]
         return profile
 
+    def _onboarding_retention(self, ctx: dict[str, Any]) -> dict[str, Any]:
+        profile = ctx.get("profile", {})
+        audience = next(iter(a["key"] for a in profile.get("audiences", [])), "users")
+        return {
+            "retained": "Someone is kept when they finish a task every week.",
+            "stages": [
+                {"audience": audience, "stage": "signed up, nothing finished",
+                 "how_to_tell": "no finished task", "what_happens": "Some never start (an assumption).",
+                 "lever": "message", "why": "A nudge can show the first step."},
+            ],
+            "programs": [
+                {"name": "First task", "audience": audience, "stage": "signed up, nothing finished",
+                 "need": "To see how the first task works.",
+                 "trigger": "two days after signing up, no task finished",
+                 "events": ["signed up", "task finished"], "channel": "email",
+                 "messages": "Day 2: how to finish the first task.",
+                 "limits": "once; not after a finished task", "consent": "opt-in at sign-up",
+                 "hypothesis": "If we show the first step, more people finish one.",
+                 "metric": "share who finish a task within 7 days", "holdout_percent": 10, "priority": 1},
+            ],
+            "not_sending": [{"message": "A weekly digest", "why": "Nothing new happens each week."}],
+            "product_changes": [],
+            "unknowns": ["Where people stop: a count per step would tell."],
+        }  # fmt: skip
+
     def _onboarding_plan(self, ctx: dict[str, Any]) -> dict[str, Any]:
         profile = ctx.get("profile", {})
         today = date.fromisoformat(ctx.get("today", date.today().isoformat()))
@@ -248,11 +281,6 @@ class FakeProvider(LLMProvider):
                  "cta_link": link},
             ],
             "metrics": [{"name": "sign-ups by source", "how": "registrations export, by referral source"}],
-            "retention": [
-                {"event": event, "audience": audience, "message": f"Celebrate: {event}.",
-                 "why": "Progress people see keeps them coming back."}
-                for event in profile.get("usage_events", [])
-            ],
             "needs": [
                 {"what": "Photos of the product in use", "why": "Posts with real pictures get noticed.",
                  "impact": "medium", "category": "content"},

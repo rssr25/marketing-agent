@@ -32,12 +32,8 @@
   {% for m in plan.moments %}<tr><td class="small">{{ m.date }} {{ m.time }}</td><td>{{ m.title }}<br><span class="muted small">{{ m.brief }}</span></td><td>{{ m.channels | join(', ') }}</td><td>{{ m.why }}</td></tr>{% else %}<tr><td colspan="4" class="muted">none</td></tr>{% endfor %}
 </table></div>
 
-<div class="grid">
-  <div class="panel"><h2 style="margin-top:0">How success is measured</h2>
-    <ul>{% for m in plan.metrics %}<li><strong>{{ m.name }}</strong>: {{ m.how }}{% if m.target %} <span class="chip">target {{ m.target }}</span>{% endif %}</li>{% else %}<li class="muted">none yet</li>{% endfor %}</ul></div>
-  <div class="panel"><h2 style="margin-top:0">Reminders and progress messages (later)</h2>
-    <ul>{% for r in plan.retention %}<li>When <strong>{{ r.event }}</strong>, to {{ r.audience }}: {{ r.message }}</li>{% else %}<li class="muted">none yet</li>{% endfor %}</ul></div>
-</div>
+<div class="panel"><h2 style="margin-top:0">How success is measured</h2>
+  <ul>{% for m in plan.metrics %}<li><strong>{{ m.name }}</strong>: {{ m.how }}{% if m.target %} <span class="chip">target {{ m.target }}</span>{% endif %}</li>{% else %}<li class="muted">none yet</li>{% endfor %}</ul></div>
 
 <div class="panel">
   <form method="post" action="/plan">
@@ -46,7 +42,7 @@
     <textarea id="feedback" name="feedback" class="short"></textarea>
     <div class="actions" style="margin-top:8px">
       <button>Revise the plan</button>
-      <a class="button primary" href="/review">Looks good: review the files</a>
+      <a class="button primary" href="/retention">Looks good: on to retention</a>
     </div>
   </form>
 </div>

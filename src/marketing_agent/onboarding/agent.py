@@ -1,4 +1,5 @@
-"""The onboarding agent: learns the product from its sources and an interview, then drafts the marketing plan.
+"""The onboarding agent: learns the product from its sources and an interview, then drafts the marketing plan
+and the retention strategy.
 
 It reads untrusted text (websites, repositories, documents) and therefore has no adapters: it only talks
 to the language model. What it drafts becomes project files only when a person reviews it and creates the
@@ -22,6 +23,7 @@ from marketing_agent.onboarding.models import (
     MarketingPlan,
     ModelChoice,
     ProductProfile,
+    RetentionStrategy,
 )
 from marketing_agent.onboarding.sources import SourceText
 
@@ -208,3 +210,32 @@ class Onboarder:
             months=PLAN_MONTHS,
             revising=bool(feedback),
         )
+
+    def draft_retention(
+        self,
+        profile: ProductProfile,
+        *,
+        answers: list[Answer],
+        feedback: str = "",
+        previous: RetentionStrategy | None = None,
+    ) -> RetentionStrategy:
+        """How the product keeps the people who use it, and whether messages are part of that."""
+        context: dict[str, Any] = {
+            "today": self.today.isoformat(),
+            "profile": profile.model_dump(mode="json", exclude={"open_questions"}),
+            "unanswered_questions": [q.question for q in profile.open_questions],
+            "interview": [a.model_dump(mode="json") for a in answers if not a.skipped],
+        }
+        if feedback:
+            context["feedback_on_previous_strategy"] = feedback
+        if previous is not None:
+            context["previous_strategy"] = previous.model_dump(mode="json")
+        strategy: RetentionStrategy = self._ask(
+            "onboarding_retention",
+            context,
+            RetentionStrategy,
+            product=profile.name or "the product",
+            revising=bool(feedback),
+        )
+        strategy.programs.sort(key=lambda p: p.priority)
+        return strategy

@@ -23,8 +23,10 @@ no marketing department.
 
 - **Learns the product** in a guided interview: it reads your description, website, code repository and
   documents, asks about what they do not say, takes your brand kit, and drafts a twelve-month plan in which every
-  channel, phase and dated moment has a reason. It writes the project files and a checklist of what it still
-  needs from you ([docs/onboarding.md](docs/onboarding.md)).
+  channel, phase and dated moment has a reason. It then decides how the product keeps the people who use it:
+  which few messages would help them, which problems the product should fix instead, and how each program's
+  effect is measured. It writes the project files and a checklist of what it still needs from you
+  ([docs/onboarding.md](docs/onboarding.md)).
 - **Plans** from a season plan (phases, weekly budgets, dated moments) and data-driven triggers, then asks a
   model to fill the remaining budget with proposals that each carry a reason.
 - **Writes** in every configured language from a knowledge base people own (facts, voice guide, FAQ,

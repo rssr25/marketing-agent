@@ -1,4 +1,5 @@
-"""Turn the onboarding result into a project: config, knowledge base, season plan, and a checklist of needs.
+"""Turn the onboarding result into a project: config, knowledge base, season plan, retention strategy, and a
+checklist of needs.
 
 The files are the ones people otherwise write by hand (docs/configuration.md). They are rendered into a
 staging folder and loaded exactly as ``serve`` loads them before anything is copied into the project. Every
@@ -29,6 +30,8 @@ from marketing_agent.onboarding.models import (
     OnboardingState,
     PlannedChannel,
     ProductProfile,
+    RetentionProgram,
+    RetentionStrategy,
 )
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.season import load_season
@@ -39,6 +42,9 @@ BUDGET_KINDS = ("social_post", "email_campaign", "outreach")
 _IMPACT = {"high": 0, "medium": 1, "low": 2}
 _CATEGORY = {"access": 0, "legal": 1, "people": 2, "data": 3, "content": 4}
 _BUDGET_WORDS = {"social_post": "social posts", "email_campaign": "emails", "outreach": "outreach drafts"}
+# Channels that reach a person directly, outside the product; none of them goes to children under 16.
+_DIRECT_CHANNELS = ("mail", "push", "sms", "text message", "whatsapp", "messenger", "telegram", "signal")
+_LEVERS = {"message": "a message", "product": "the product itself", "nothing": "nothing needed"}
 
 
 @dataclass
@@ -359,8 +365,27 @@ def _product_doc(profile: ProductProfile) -> str:
         parts += [profile.one_liner, ""]
     if profile.description:
         parts += [profile.description, ""]
-    parts += ["## How people find, join and use it", "", profile.journey or "(not described yet)", ""]
-    parts += ["## What the product records about each user", "", _bullets(profile.usage_events), ""]
+    parts += ["## How people find it and join", "", profile.journey or "(not described yet)", ""]
+    usage = profile.usage
+    rows = [
+        ("What they get", usage.value),
+        ("When they first get it", usage.first_value),
+        ("How often they come back", usage.rhythm),
+        ("For how long", usage.lifespan),
+        ("What the organisation needs from them", usage.success),
+        ("Where they stop", usage.drop_off),
+        ("How the product reaches them", "; ".join(usage.channels)),
+    ]
+    parts += ["## How people use it", ""]
+    parts += [f"- {label}: {_oneline(value)}" for label, value in rows if value] or ["- (not described yet)"]
+    parts.append("")
+    sent = []
+    for message in usage.sends_already:
+        detail = ", ".join(x for x in (f"to {message.to}" if message.to else "", message.channel) if x)
+        sent.append(f"{message.what} ({detail})" if detail else message.what)
+    parts += ["## What the product already sends", "", _bullets(sent), ""]
+    events = [f"{e.name}: {e.details}" if e.details else e.name for e in usage.events]
+    parts += ["## What the product records about each user", "", _bullets(events), ""]
     parts += ["## Data the team has or can export", "", _bullets(profile.data_available), ""]
     parts += ["## Goals", "", _bullets(profile.goals), ""]
     return "\n".join(parts)
@@ -376,6 +401,7 @@ def _audiences_doc(profile: ProductProfile) -> str:
             ("Cares about", "; ".join(audience.cares_about)),
             ("What the product means to them", audience.message),
             ("Where to reach them", "; ".join(audience.reach)),
+            ("Once they use the product", audience.contact),
             ("Notes", audience.notes),
         ]
         parts += [f"- {label}: {_oneline(value)}" for label, value in rows if value]
@@ -442,13 +468,100 @@ def _strategy_doc(plan: MarketingPlan, season: dict[str, Any], channels: _Channe
         parts.append(f"- {metric.name}: {_oneline(metric.how)}.{target}")
     if not plan.metrics:
         parts.append("- (none yet)")
-    parts += ["", "## Reminders and progress messages (planned for later)", ""]
-    for idea in plan.retention:
-        why = f" Why: {_oneline(idea.why)}" if idea.why else ""
-        parts.append(f"- When {idea.event}, to {idea.audience}: {_oneline(idea.message)}.{why}")
-    if not plan.retention:
-        parts.append("- (none yet)")
-    parts.append("")
+    parts += ["", "Keeping the people who already use the product: see retention.md.", ""]
+    return "\n".join(parts)
+
+
+# --------------------------------------------------------------------------- retention
+
+
+def _programs(
+    strategy: RetentionStrategy, profile: ProductProfile, warnings: list[str]
+) -> list[RetentionProgram]:
+    """The programs that may run: for an audience of the profile, and never by email, push or SMS to
+    children under 16."""
+    audiences = {a.key: a for a in profile.audiences}
+    usable = []
+    for program in strategy.programs:
+        label = f"retention program '{program.name}'"
+        audience = audiences.get(program.audience)
+        if audience is None:
+            warnings.append(f"{label}: audience '{program.audience}' is not in the profile, left out")
+            continue
+        if audience.minors and any(word in program.channel.lower() for word in _DIRECT_CHANNELS):
+            warnings.append(
+                f"{label}: {program.channel} to {audience.key}, an audience with children under 16, left out"
+            )
+            continue
+        usable.append(program)
+    return sorted(usable, key=lambda p: p.priority)
+
+
+def _unrecorded(program: RetentionProgram, profile: ProductProfile) -> list[str]:
+    known = {slug(e.name) for e in profile.usage.events}
+    return [e for e in program.events if slug(e) not in known]
+
+
+def _comparison(program: RetentionProgram) -> str:
+    if not program.holdout_percent:
+        return "none, so its effect cannot be measured"
+    return f"{program.holdout_percent}% of the people it is meant for get nothing, to compare against"
+
+
+def _retention_doc(
+    strategy: RetentionStrategy, programs: list[RetentionProgram], profile: ProductProfile, today: dt.date
+) -> str:
+    parts = [
+        f"# Keeping the people who use {profile.name or 'the product'}",
+        "",
+        f"Drafted during onboarding on {today.isoformat()}. Programs run in the product: it sends their "
+        "messages to the people who qualify, leaves out the comparison group, and reports the numbers for "
+        "both groups.",
+        "",
+        strategy.retained.strip() or "(what keeping someone means is not described yet)",
+        "",
+        "## Stages",
+        "",
+    ]
+    for stage in strategy.stages:
+        parts += [f"### {_oneline(stage.audience)}: {_oneline(stage.stage)}", ""]
+        rows = [
+            ("How to tell", stage.how_to_tell),
+            ("What happens", stage.what_happens),
+            ("Where the fix lies", _LEVERS.get(stage.lever, stage.lever)),
+            ("Why", stage.why),
+        ]
+        parts += [f"- {label}: {_oneline(value)}" for label, value in rows if value]
+        parts.append("")
+    if not strategy.stages:
+        parts += ["(none described yet)", ""]
+    parts += ["## Programs", ""]
+    for n, program in enumerate(programs, 1):
+        parts += [f"### {n}. {_oneline(program.name)} ({program.audience}, {_oneline(program.channel)})", ""]
+        unrecorded = _unrecorded(program, profile)
+        events = ", ".join(program.events) or "none"
+        if unrecorded:
+            events += f" (not recorded yet: {', '.join(unrecorded)})"
+        rows = [
+            ("Stage", program.stage),
+            ("What they need", program.need),
+            ("When", program.trigger),
+            ("Events", events),
+            ("Messages", program.messages),
+            ("Limits", program.limits),
+            ("Consent", program.consent),
+            ("Hypothesis", program.hypothesis),
+            ("Measured by", program.metric),
+            ("Comparison", _comparison(program)),
+        ]
+        parts += [f"- {label}: {_oneline(value)}" for label, value in rows if value]
+        parts.append("")
+    if not programs:
+        parts += ["None for now: messages would not help yet (see below).", ""]
+    parts += ["## Messages we decided against", ""]
+    parts += [f"- {_oneline(r.message)}: {_oneline(r.why)}" for r in strategy.not_sending] or ["- (none)"]
+    parts += ["", "## For the product to fix", "", _bullets(strategy.product_changes), ""]
+    parts += ["## What we do not know yet", "", _bullets(strategy.unknowns), ""]
     return "\n".join(parts)
 
 
@@ -469,7 +582,11 @@ def _brand_doc(state: OnboardingState) -> str:
 
 
 def checklist(
-    state: OnboardingState, profile: ProductProfile, plan: MarketingPlan, channels: _Channels
+    state: OnboardingState,
+    profile: ProductProfile,
+    plan: MarketingPlan,
+    channels: _Channels,
+    programs: list[RetentionProgram],
 ) -> list[ChecklistItem]:
     assert state.model is not None
     items = [
@@ -558,13 +675,27 @@ def checklist(
             "data",
         )
     )
-    if profile.usage_events:
-        events = ", ".join(profile.usage_events[:4])
+    for program in programs:
+        unrecorded = _unrecorded(program, profile)
+        runs_on = ", ".join(program.events) or "a date"
+        if unrecorded:
+            runs_on += f"; the product does not record {', '.join(unrecorded)} yet"
+        consent = f" ({_oneline(program.consent)})" if program.consent else ""
+        channel = program.channel or "its own channel"
+        metric = _oneline(program.metric) or "the result"
+        if program.holdout_percent:
+            reports = (
+                f"leaves out {program.holdout_percent}% of them as a comparison group, and reports {metric} "
+                "for both groups"
+            )
+        else:
+            reports = f"and reports {metric}; without a comparison group its effect cannot be measured"
         items.append(
             ChecklistItem(
-                f"A feed of what the product records per user ({events})",
-                "Reminders, progress updates and badges are built on it.",
-                "medium",
+                f"The product runs the retention program '{_oneline(program.name)}'",
+                f"It runs on {runs_on}. The product sends the approved messages ({channel}) to "
+                f"{program.audience}{consent}, {reports} (knowledge/docs/retention.md).",
+                "high" if program.priority == 1 else "medium",
                 "data",
             )
         )
@@ -628,12 +759,13 @@ def _next_steps(items: list[ChecklistItem], today: dt.date) -> str:
 
 
 def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.date) -> ProjectDraft:
-    if state.model is None or state.profile is None or state.plan is None:
-        raise OnboardingError("the interview and the plan are not finished yet")
+    if state.model is None or state.profile is None or state.plan is None or state.retention is None:
+        raise OnboardingError("the interview, the plan and the retention strategy are not finished yet")
     profile, plan = state.profile, state.plan
     warnings: list[str] = []
     channels = _channels(plan, profile, warnings)
     season = _season(plan, profile, channels, warnings)
+    programs = _programs(state.retention, profile, warnings)
     season_text = (
         f"# Drafted during onboarding on {today.isoformat()}. Phases, moments and their reasons are\n"
         "# explained in knowledge/docs/strategy.md. Adjust dates and budgets freely; see\n"
@@ -654,6 +786,7 @@ def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.
         "knowledge/docs/product.md": _product_doc(profile),
         "knowledge/docs/audiences.md": _audiences_doc(profile),
         "knowledge/docs/strategy.md": _strategy_doc(plan, season, channels, today),
+        "knowledge/docs/retention.md": _retention_doc(state.retention, programs, profile, today),
     }
     copies: dict[str, Path] = {}
     if state.brand.provided:
@@ -664,7 +797,7 @@ def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.
                 copies[f"knowledge/brand/{name}"] = source
             else:
                 warnings.append(f"brand file {name} is missing from {store.brand}")
-    items = checklist(state, profile, plan, channels)
+    items = checklist(state, profile, plan, channels, programs)
     files["NEXT-STEPS.md"] = _next_steps(items, today)
     return ProjectDraft(
         files=dict(sorted(files.items())),

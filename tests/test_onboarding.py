@@ -15,7 +15,7 @@ from marketing_agent.app import App
 from marketing_agent.cli import app as cli
 from marketing_agent.config import LLMProviderConfig, load_config
 from marketing_agent.db import ItemRow
-from marketing_agent.errors import OnboardingError
+from marketing_agent.errors import OnboardingError, ReplyCutOff
 from marketing_agent.knowledge import load_knowledge
 from marketing_agent.llm import build_provider
 from marketing_agent.onboarding.agent import Onboarder, build_onboarding_provider, tidy_profile
@@ -34,9 +34,15 @@ from marketing_agent.onboarding.models import (
     PlannedChannel,
     PlannedMoment,
     PlannedPhase,
+    ProductEvent,
+    ProductMessage,
     ProductProfile,
+    ProductUsage,
     Question,
-    RetentionIdea,
+    Rejected,
+    RetentionProgram,
+    RetentionStage,
+    RetentionStrategy,
     Sourced,
 )
 from marketing_agent.onboarding.project import create_project, render_project
@@ -72,7 +78,15 @@ def make_state() -> OnboardingState:
             Audience(key="teachers", name="Teachers", who="secondary school teachers", role="gatekeeper"),
             Audience(key="students", name="Students", minors=True),
         ],
-        usage_events=["door completed", "badge earned"],
+        usage=ProductUsage(
+            rhythm="daily in December",
+            channels=["email to teachers who opted in", "in-app notices"],
+            sends_already=[ProductMessage(what="password reset", channel="email")],
+            events=[
+                ProductEvent(name="door completed", details="which door, when"),
+                ProductEvent(name="badge earned"),
+            ],
+        ),
         claims=["Free for every school."],
         faq=[FAQEntry(question="Is it free?", answer="Yes.")],
         voice="Warm and plain.",
@@ -138,15 +152,57 @@ def make_state() -> OnboardingState:
             ),
         ],
         metrics=[Metric(name="registrations", how="export by source", target="500 classes")],
-        retention=[
-            RetentionIdea(event="badge earned", audience="teachers", message="Your class earned a badge")
-        ],
         needs=[Need(what="Photos of classes", why="Posts need pictures", impact="high", category="content")],
+    )
+    retention = RetentionStrategy(
+        retained="A class is kept when it opens doors until the 24th.",
+        stages=[
+            RetentionStage(
+                audience="teachers",
+                stage="registered, no door opened",
+                how_to_tell="no door completed by the class",
+                lever="message",
+            ),
+            RetentionStage(audience="students", stage="stopped after a few doors", lever="product"),
+        ],
+        programs=[
+            RetentionProgram(
+                name="Students | streak",
+                audience="students",
+                channel="Push notification",
+                events=["door completed"],
+                priority=1,
+            ),
+            RetentionProgram(name="Lost", audience="ghosts", channel="email"),
+            RetentionProgram(
+                name="Door still open",
+                audience="students",
+                channel="in-app",
+                trigger="a door is open and not completed",
+                events=["door completed"],
+                holdout_percent=0,
+                priority=2,
+            ),
+            RetentionProgram(
+                name="Class progress",
+                audience="teachers",
+                channel="email",
+                trigger="every Friday in December",
+                events=["Door completed", "class finished"],
+                consent="opt-in at registration",
+                metric="share of classes that complete door 24",
+                priority=1,
+            ),
+        ],
+        not_sending=[Rejected(message="A daily reminder to every student", why="Children under 16")],
+        product_changes=["Show each class's progress on the teacher's page"],
+        unknowns=["Where classes stop: a count per door would tell"],
     )
     return OnboardingState(
         model=ModelChoice(provider="openrouter", model="vendor/model", key_variable="OPENROUTER_API_KEY"),
         profile=profile,
         plan=plan,
+        retention=retention,
         interview_done=True,
         brand=BrandKit(provided=False),
     )
@@ -176,6 +232,18 @@ def test_onboarder_drafts_a_profile_asks_and_plans():
 
     plan = agent.draft_plan(updated, brand=BrandKit(provided=False), answers=answers)
     assert plan.phases and plan.channels and plan.moments
+
+    strategy = agent.draft_retention(updated, answers=answers)
+    assert strategy.programs and strategy.not_sending
+    sent = provider.calls[-1]["context"]  # type: ignore[attr-defined]
+    assert sent["profile"]["usage"]["events"] == [{"name": "signed up", "details": "when", "source": ""}]
+    assert sent["interview"][0]["answer"] == "500 classes" and "previous_strategy" not in sent
+
+    agent.draft_retention(updated, answers=answers, feedback="No emails on Sundays", previous=strategy)
+    revised = provider.calls[-1]  # type: ignore[attr-defined]
+    assert revised["context"]["feedback_on_previous_strategy"] == "No emails on Sundays"
+    assert revised["context"]["previous_strategy"]["programs"][0]["name"] == "First task"
+    assert "Revise it accordingly" in revised["system"]
 
 
 def test_onboarder_needs_something_to_read():
@@ -241,6 +309,9 @@ def test_render_project_reports_what_it_adjusted(tmp_path: Path):
         "no usable channel",
         "time '7.30' is not HH:MM",
         "link 'nowhere' is not in the profile",
+        "retention program 'Students | streak': Push notification to students, an audience with children "
+        "under 16, left out",
+        "retention program 'Lost': audience 'ghosts' is not in the profile, left out",
     ):
         assert expected in text, expected
     assert "press" not in text
@@ -256,7 +327,17 @@ def test_checklist_puts_high_impact_first_and_done_last(tmp_path: Path):
     assert "Photos or images for Instagram" in whats
     assert "The teachers list for newsletter, with a consent record for every address" in whats
     assert "Legal details in knowledge/facts.yaml: imprint page, contact email, postal address" in whats
-    assert "A feed of what the product records per user (door completed, badge earned)" in whats
+    progress = next(i for i in items if i.what == "The product runs the retention program 'Class progress'")
+    assert progress.impact == "high" and progress.category == "data"
+    assert progress.why == (
+        "It runs on Door completed, class finished; the product does not record class finished yet. The "
+        "product sends the approved messages (email) to teachers (opt-in at registration), leaves out 10% "
+        "of them as a comparison group, and reports share of classes that complete door 24 for both groups "
+        "(knowledge/docs/retention.md)."
+    )
+    door = next(i for i in items if i.what == "The product runs the retention program 'Door still open'")
+    assert door.impact == "medium" and "without a comparison group its effect cannot be measured" in door.why
+    assert not any("streak" in w or "Lost" in w for w in whats)
     assert "Contacts for press: editors, schools, partners" in whats
     assert "Photos of classes" in whats
     assert "- [x] **Access to a language model**" in draft.files["NEXT-STEPS.md"]
@@ -298,8 +379,19 @@ def test_created_project_loads_and_keeps_the_reasons(tmp_path: Path):
     assert kb.facts.facts == ["Taking part is free."]
     assert kb.facts.organization.imprint_url is None
     assert kb.facts.dates == {"door_1": date(2027, 12, 1)}
-    assert set(kb.docs) == {"product", "audiences", "strategy"}
+    assert set(kb.docs) == {"product", "audiences", "strategy", "retention"}
     assert "never by marketing email" in kb.docs["audiences"]
+    assert "- How often they come back: daily in December" in kb.docs["product"]
+    assert "- door completed: which door, when" in kb.docs["product"]
+    assert "- password reset (email)" in kb.docs["product"]
+    retention = kb.docs["retention"]
+    assert "A class is kept when it opens doors until the 24th." in retention
+    assert retention.index("### 1. Class progress") < retention.index("### 2. Door still open")
+    assert "- Events: Door completed, class finished (not recorded yet: class finished)" in retention
+    assert "- Comparison: none, so its effect cannot be measured" in retention
+    assert "- Where the fix lies: the product itself" in retention
+    assert "- A daily reminder to every student: Children under 16" in retention
+    assert "streak" not in retention and "Lost" not in retention
     facts_text = (store.root / "knowledge/facts.yaml").read_text()
     assert '"Taking part is free."  # website https://calendar.example/' in facts_text
     assert "imprint_url: null  # fill in" in facts_text
@@ -392,13 +484,24 @@ def test_walkthrough_creates_a_project_that_plans(setup, clock):
 
     assert client.post("/brand", data={"action": "none", "csrf": token}).headers["location"] == "/plan"
     assert client.post("/plan", data={"csrf": token}).headers["location"] == "/plan"
-    assert "linkedin" in client.get("/plan").text
+    plan_page = client.get("/plan").text
+    assert "linkedin" in plan_page and 'href="/retention"' in plan_page
+    assert client.get("/review").headers["location"] == "/retention"
+    assert "Draft the retention strategy" in client.get("/retention").text
+    assert client.post("/retention", data={"csrf": token}).headers["location"] == "/retention"
+    page = client.get("/retention").text
+    assert "First task" in page and "A weekly digest" in page and "against 10% who get nothing" in page
+    response = client.post("/retention", data={"feedback": "Fewer emails", "csrf": token})
+    assert response.headers["location"] == "/retention"
     review = client.get("/review")
     assert review.status_code == 200 and "NEXT-STEPS.md" in review.text
+    assert "knowledge/docs/retention.md" in review.text
+    assert "The product runs the retention program &#39;First task&#39;" in review.text
     assert client.post("/create", data={"csrf": token}).headers["location"] == "/done"
     assert client.get("/done").status_code == 200
 
     state = OnboardingStore(root).load()
+    assert state.retention_feedback == ["Fewer emails"]
     assert [a.skipped for a in state.answers] == [False, True, False]
     assert state.answers[-1].answer == "We also run a teacher webinar."
     assert {s.ref for s in state.sources} == {"your description", "brief.md"}
@@ -413,6 +516,43 @@ def test_walkthrough_creates_a_project_that_plans(setup, clock):
         assert rows and rows[0].brief["reason"] == "The first post sets what people remember."
     finally:
         instance.close()
+
+
+def test_a_change_to_the_profile_clears_the_plan_and_the_retention_strategy(setup):
+    client, root = setup
+    state = make_state()
+    state.model = ModelChoice(provider="offline")
+    OnboardingStore(root).save(state)
+    assert state.step() == "review"
+    token = csrf_of(client.get("/retention").text)
+    response = client.post("/interview", data={"action": "note", "answer": "Teachers sign up", "csrf": token})
+    assert response.headers["location"] == "/interview"
+    after = OnboardingStore(root).load()
+    assert after.plan is None and after.retention is None
+    after.plan = state.plan
+    assert after.step() == "retention"
+
+
+def test_a_reply_cut_off_at_the_limit_says_where_to_raise_it(tmp_path: Path):
+    provider = build_provider("onboarding", LLMProviderConfig(type="fake"))
+
+    def cut_off(**kwargs):  # type: ignore[no-untyped-def]
+        raise ReplyCutOff("onboarding: the reply was cut off at the limit of 24000 tokens")
+
+    provider.complete = cut_off  # type: ignore[method-assign]
+    root = tmp_path / "proj"
+    client = TestClient(
+        create_onboarding_app(root, today=lambda: TODAY, provider_factory=lambda choice, key: provider),
+        base_url="http://127.0.0.1",
+        follow_redirects=False,
+    )
+    state = make_state()
+    state.retention = None
+    OnboardingStore(root).save(state)
+    token = csrf_of(client.get("/retention").text)
+    page = client.post("/retention", data={"csrf": token})
+    assert page.status_code == 400
+    assert "Raise &#39;Longest reply&#39; in the model step" in page.text
 
 
 def test_api_key_goes_to_the_env_file_only(tmp_path: Path):

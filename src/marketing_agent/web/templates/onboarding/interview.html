@@ -46,7 +46,9 @@
         <dt>Languages</dt><dd>{{ p.languages | join(', ') }}{% if p.timezone %} · {{ p.timezone }}{% endif %}</dd>
         <dt>Goals</dt><dd>{{ p.goals | join('; ') or '—' }}</dd>
         <dt>Data</dt><dd>{{ p.data_available | join('; ') or '—' }}</dd>
-        <dt>Per-user events</dt><dd>{{ p.usage_events | join('; ') or '—' }}</dd>
+        <dt>Use</dt><dd>{{ p.usage.rhythm or '—' }}{% if p.usage.lifespan %} · {{ p.usage.lifespan }}{% endif %}</dd>
+        <dt>First value</dt><dd>{{ p.usage.first_value or '—' }}</dd>
+        <dt>Records</dt><dd>{{ p.usage.events | map(attribute='name') | join('; ') or '—' }}</dd>
       </dl>
       <h2>Audiences</h2>
       <ul class="small">{% for a in p.audiences %}<li><strong>{{ a.name }}</strong>{% if a.minors %} <span class="chip warn">under 16</span>{% endif %}: {{ a.message or a.who }}</li>{% else %}<li class="muted">none yet</li>{% endfor %}</ul>

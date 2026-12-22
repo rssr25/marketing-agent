@@ -32,17 +32,28 @@ The interview keeps its progress in `my-product/.onboarding/`, so you can stop i
      recognition first. A document with more than five email addresses is refused as data about people.
 
    The text read is sent to the model, which drafts a profile: what the product is, its audiences (marking
-   those that include children under 16), facts with their source, links, dates, what the product records about
-   each user, the data you have, your goals, its voice, approved claims and an FAQ.
+   those that include children under 16, and how the product may contact each once they use it), facts with
+   their source, links, dates, the data you have, your goals, its voice, approved claims and an FAQ. It also
+   describes how people use the product: what they get from it and when they first get it, how often and how
+   long they use it, what the organisation needs from them, where they stop, the channels the product
+   controls, the messages it already sends, and what it records about each user (as descriptions, never
+   records).
 3. **Interview.** One question at a time, most important first, each with the reason it matters. Answer, skip,
    or correct anything in the profile in your own words. Continue whenever you have said enough.
 4. **Brand kit.** Upload logos, artwork, fonts and guidelines, and give colours and fonts, or say there is
    none. Text from uploaded guidelines (PDF, DOCX, Markdown) becomes part of the knowledge base.
 5. **Plan.** A plan for the next twelve months: the strategy, channels (social, email, press, print,
-   outreach) with the audiences they reach, phases with goals and weekly budgets, dated moments, how success is
-   measured, and ideas for reminders and progress messages. Each part says why. Comment in your own words to
-   have it revised.
-6. **Review.** Every file as it will be written, what was adjusted while turning the plan into configuration,
+   outreach) with the audiences they reach, phases with goals and weekly budgets, dated moments, and how success
+   is measured. Each part says why. Comment in your own words to have it revised.
+6. **Retention.** How the product keeps the people who already use it, decided the way an experienced head of
+   marketing would: what keeping someone means for this product; the stages each audience goes through after
+   joining (including the people who decide or pay), and for each whether a message, a change to the product
+   or nothing is the answer; then at most three programs to start with. A program says whom it is for, what
+   they need at that moment, what triggers it in the product's records, the channel, its limits and consent,
+   a hypothesis, the number that shows whether it works, and the share of people who get nothing so its
+   effect can be measured. The strategy also lists the messages it decided against, what the product should
+   fix, and what is not known yet. "No programs" is a possible answer. Comment to have it revised.
+7. **Review.** Every file as it will be written, what was adjusted while turning the plan into configuration,
    and a checklist of what the team still needs from you, ordered by impact. Create the project when it looks
    right.
 
@@ -55,8 +66,9 @@ The interview keeps its progress in `my-product/.onboarding/`, so you can stop i
 | `knowledge/facts.yaml` | Organisation, product, links, dates and facts, each fact with a comment naming its source; legal details left as `null  # fill in` |
 | `knowledge/voice.md`, `claims.md`, `faq.md` | Voice guide, approved claims, questions people ask |
 | `knowledge/docs/product.md`, `audiences.md`, `strategy.md` | The profile and the plan in prose, including the reason for every channel, phase and moment |
+| `knowledge/docs/retention.md` | The retention strategy: what keeping someone means, stages, programs, messages decided against, product fixes, unknowns |
 | `knowledge/docs/brand.md`, `knowledge/brand/` | The brand kit, if there is one |
-| `NEXT-STEPS.md` | What the team needs from you: accounts, lists with consent, legal details, approvers, data exports, images |
+| `NEXT-STEPS.md` | What the team needs from you: accounts, lists with consent, legal details, approvers, data exports, images, and for each retention program what the product has to record, send and report |
 | `.env` | `MA_SECRET_KEY` and the model key |
 
 Nothing is published from the start: every channel uses the `console` adapter, which writes posts and emails to
@@ -66,7 +78,12 @@ Existing files are only replaced if you allow it on the review page.
 The plan is turned into configuration by code, not by the model, and the result is loaded the way `serve`
 loads it before anything is written. What does not fit is left out and listed on the review page: an
 unknown channel, a budget for something other than posts, emails and outreach, an email moment without an
-audience the list may mail, or an email list for an audience of children under 16.
+audience the list may mail, an email list for an audience of children under 16, a retention program for an
+audience the profile does not know, or one that would email, push or text children under 16.
+
+Retention programs run in the product, which knows each person: it sends the approved messages to the people
+who qualify, leaves out the comparison group, and reports the numbers for both groups. This system never needs
+records about individual people for it.
 
 ## Afterwards
 
