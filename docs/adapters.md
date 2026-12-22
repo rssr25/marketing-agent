@@ -36,9 +36,22 @@ adapters' own network, Postiz's `provider`, and `network` for the console and we
 channel through Postiz, for example, gets Instagram's 2200-character limit and the rule that every post needs
 an image. Set `max_length` in any social channel's settings to override the limit.
 
+## Product
+
+Product channels (`kind: product`) hand approved retention message templates to the product, which sends them
+to the people who qualify. [retention.md](retention.md) describes the payload and what the product does with
+it.
+
+| Type | Settings | Notes |
+| --- | --- | --- |
+| `webhook` | `url`, `secret`, `headers`, `timeout_seconds` | POSTs each template as JSON, signed with HMAC-SHA256 (`X-Marketing-Agent-Signature`), with `Idempotency-Key: <item>:<version>`. 429 and 5xx answers are retried. |
+| `file` | `path` | Writes `<path>/<program>/<message>.<language>.json`, replacing the earlier version in one step. |
+| `console` | none | Writes JSON files to `./data/outbox`. |
+
 ## Writing your own adapter
 
-1. Subclass `EmailChannel`, `SocialChannel`, `Notifier`, `SignalSource`, `SearchProvider` or `LLMProvider`.
+1. Subclass `EmailChannel`, `SocialChannel`, `ProductChannel`, `Notifier`, `SignalSource`, `SearchProvider` or
+   `LLMProvider`. A product channel implements `hand_off(payload, *, item_id)`.
 2. Define a nested pydantic `Settings` model; it validates the `settings:` block.
 3. Raise `TransientAdapterError` for retryable failures and `PermanentAdapterError` for the rest.
    An email channel can also override `campaign_stats(external_id, *, item_id, sent_at)` to return an

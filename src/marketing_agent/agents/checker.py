@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
 from datetime import date
 from typing import Literal
 
@@ -21,6 +22,7 @@ from marketing_agent.errors import LLMError
 from marketing_agent.http import USER_AGENT
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, CheckReport, Content, Issue, Severity
+from marketing_agent.retention import DIRECT_CHANNELS, VARIABLE, TemplateSpec, fill, spec_of, used_variables
 from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm
 
 log = logging.getLogger(__name__)
@@ -211,6 +213,15 @@ class Checker:
         if not content.body.strip():
             err("empty", "the draft has no text")
 
+        if kind == ActionKind.RETENTION_MESSAGE:
+            spec = spec_of(item.brief)
+            if spec is None:
+                err("template", "this retention message has lost its program; plan it again", fixable=False)
+                return issues
+            self._template_rules(spec, content, full_text, err, warn)
+            # The other checks read the text without its variables: their example values are invented.
+            full_text = VARIABLE.sub("…", full_text)
+
         # Length and structure per channel.
         if kind == ActionKind.SOCIAL_POST:
             limit = channel_max_length(self.cfg, item.channel) or 3000
@@ -278,14 +289,14 @@ class Checker:
                 else:
                     err("unknown_date", message)
 
-        # Personal data in public posts.
-        if kind == ActionKind.SOCIAL_POST:
+        # Personal data in public posts and in templates that go to many people.
+        if kind in (ActionKind.SOCIAL_POST, ActionKind.RETENTION_MESSAGE):
             contact = (self.app.kb.facts.organization.contact_email or "").lower()
-            for address in _EMAIL.findall(content.body):
+            for address in _EMAIL.findall(full_text):
                 if address.lower() != contact:
-                    err("personal_data", f"email address in a public post: {address}")
-            if _PHONE.search(content.body):
-                warn("phone_number", "the post contains what looks like a phone number")
+                    err("personal_data", f"email address in a text that many people read: {address}")
+            if _PHONE.search(full_text):
+                warn("phone_number", "the text contains what looks like a phone number")
 
         # Generic phrasing.
         phrases = list(self.cfg.checks.banned_phrases)
@@ -322,6 +333,48 @@ class Checker:
                 fixable=bool(available),
             )
         return issues
+
+    def _template_rules(
+        self,
+        spec: TemplateSpec,
+        content: Content,
+        text: str,
+        err: Callable[..., None],
+        warn: Callable[[str, str], None],
+    ) -> None:
+        if spec.minors and spec.channel in DIRECT_CHANNELS:
+            err(
+                "minors",
+                f"{spec.channel} to {spec.audience}, an audience with children under 16: only in_app "
+                "may go to them",
+                fixable=False,
+            )
+        declared = spec.variable_names()
+        unknown = [name for name in used_variables(text) if name not in declared]
+        if unknown:
+            offer = ", ".join(declared) if declared else "none: this program has no variables"
+            err(
+                "unknown_variable",
+                f"the product cannot fill {', '.join(unknown)}; the variables it fills are {offer}",
+            )
+        title = fill(content.subject or "", spec)
+        body = fill(content.body, spec)
+        if spec.channel == "email" and not title.strip():
+            err("subject_missing", "email needs a subject")
+        if spec.channel == "sms" and title.strip():
+            err("title", "an SMS has no title; put everything into the text")
+        if spec.max_title and len(title) > spec.max_title:
+            err(
+                "too_long",
+                f"title is {len(title)} characters with the examples filled in; at most {spec.max_title}",
+            )
+        if spec.max_body and len(body) > spec.max_body:
+            err(
+                "too_long",
+                f"text is {len(body)} characters with the examples filled in; at most {spec.max_body}",
+            )
+        if spec.channel != "email" and re.search(r"\*\*|__|^#{1,6}\s|\]\(", content.body, re.MULTILINE):
+            warn("markdown", f"{spec.channel} messages are plain text; Markdown symbols will show literally")
 
     def _verify(self, url: str) -> Issue | None:
         if url in self._link_cache:

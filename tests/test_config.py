@@ -10,7 +10,8 @@ def test_quickstart_loads(make_project):
     cfg = load_config(make_project())
     assert cfg.project.name == "Example Science Outreach"
     assert cfg.project.default_language == "en"
-    assert set(cfg.enabled_channels()) == {"newsletter", "linkedin", "bluesky"}
+    assert set(cfg.enabled_channels()) == {"newsletter", "linkedin", "bluesky", "product"}
+    assert set(cfg.outbound_channels()) == {"newsletter", "linkedin", "bluesky"}
     assert cfg.database_url().startswith("sqlite:////")
 
 

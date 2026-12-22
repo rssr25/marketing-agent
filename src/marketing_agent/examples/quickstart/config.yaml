@@ -20,6 +20,9 @@ knowledge:
 season:
   path: ./season.yaml
 
+retention:
+  path: ./retention.yaml
+
 llm:
   default: offline
   providers:
@@ -58,6 +61,10 @@ channels:
     settings:
       network: bluesky
       max_length: 300
+  product:
+    kind: product
+    type: console
+    description: Hands approved retention message templates to the product
 
 approvals:
   notifiers:
@@ -74,6 +81,7 @@ policy:
     social_post: one_tap
     outreach: draft_only
     report: auto
+    retention_message: one_tap
   caps:
     - channel: "*"
       kind: social_post

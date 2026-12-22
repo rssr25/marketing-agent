@@ -138,6 +138,8 @@ def test_cli_init_and_doctor(tmp_path: Path, monkeypatch):
     result = runner.invoke(cli, ["-c", str(target / "config.yaml"), "doctor"])
     assert result.exit_code == 0, result.output
     assert "all checks passed" in result.output
+    assert "retention   ok  (1 active program(s), templates go to product)" in result.output
+    assert "channel     ok  product (console)" in result.output
     result = runner.invoke(cli, ["-c", str(target / "config.yaml"), "db", "upgrade"])
     assert result.exit_code == 0, result.output
     result = runner.invoke(cli, ["-c", str(target / "config.yaml"), "run", "cycle"])
@@ -159,4 +161,4 @@ def test_cli_version_needs_no_command():
 def test_cli_demo():
     result = CliRunner().invoke(cli, ["demo"])
     assert result.exit_code == 0, result.output
-    assert '"published": 2' in result.output
+    assert '"published": 3' in result.output  # an email, a post and a retention message template

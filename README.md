@@ -40,6 +40,10 @@ no marketing department.
   edit one character and the approval is void.
 - **Publishes** at the right time within quiet hours, blocked weekdays, blackout dates, per-channel caps and
   audience cooldowns, with retries for transient errors and at-most-once sending.
+- **Keeps the people who use it** through retention programs the product runs: it writes each message as a
+  template with variables the product fills in for each person, checks it, has a person approve it, and hands
+  it to the product, which sends it and leaves out a comparison group. No record about a person ever reaches
+  it or a model ([docs/retention.md](docs/retention.md)).
 - **Measures** what each channel, post and email brought: every own link gets UTM tags, the product exports
   sign-ups by tag, and the email providers' opens, clicks and unsubscribes come in each night. The weekly
   report shows the results and the planner uses them.
@@ -51,6 +55,8 @@ no marketing department.
 | Rule | Enforced by |
 | --- | --- |
 | Email campaigns always need a person's approval | Code ceiling (`MAX_AUTONOMY`), not config |
+| Retention message templates always need a person's approval | Code ceiling |
+| No email, push or SMS from a retention program to an audience with children under 16 | Refused when `retention.yaml` loads, again by the Checker and the Publisher |
 | Outreach to ministries, partners or creators is draft-only; a person sends it | Code ceiling |
 | An approval only covers the exact content that was reviewed | SHA-256 of the content, re-checked before sending |
 | Nothing is sent twice | Atomic state transitions; interrupted sends are flagged, not retried |
@@ -66,6 +72,7 @@ no marketing department.
 | --- | --- |
 | Email | Mailjet, SendGrid, Brevo, Mailchimp, any SMTP server (own consent-tracked contact list with one-click unsubscribe), console (dry run) |
 | Social | Postiz (30+ networks), LinkedIn, Instagram, Bluesky, Mastodon, webhook (Zapier, Make, n8n, ...), console (dry run) |
+| Product (retention templates) | Signed webhook, folder, console (dry run) |
 | Approvals and notifications | Dashboard, Slack (interactive buttons), Microsoft Teams, email, webhook (Mattermost and others), log |
 | Language models | Anthropic, OpenAI, OpenRouter, any OpenAI-compatible endpoint (Azure OpenAI, Ollama, vLLM, ...), offline fake |
 | Signals | CSV, JSON over HTTP, SQL; email statistics from Brevo, Mailjet, Mailchimp, SendGrid |
@@ -115,6 +122,7 @@ marketing-agent hash-password        # for auth.users[].password_hash
 - [Configuration](docs/configuration.md): every section of `config.yaml`, knowledge base and season plan
 - [Adapters](docs/adapters.md): provider notes and how to write your own
 - [Measurement](docs/measurement.md): what the product exports, how sign-ups are matched, email statistics
+- [Retention](docs/retention.md): retention programs, message templates, and what the product receives
 - [Security](docs/security.md): threat model, credentials, prompt injection, deployment hardening
 - [Compliance](docs/compliance.md): consent, unsubscribe, minors, platform rules (written with German/EU law in mind)
 - [Operations](docs/operations.md): deployment, scheduling, backups, upgrades, monitoring

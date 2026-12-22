@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import pytest
+
 from marketing_agent.models import Content
 from marketing_agent.rendering import markdown_to_html, markdown_to_text, page_markdown_to_html, render_email
+from marketing_agent.text import slug
 from marketing_agent.utm import add_utm, find_urls, tag_links
 
 
@@ -56,3 +59,21 @@ def test_pages_render_tables_and_emails_stay_plain():
     assert "<table>" in page and "<td>newsletter</td>" in page
     assert "<table>" not in markdown_to_html(table)
     assert "<script>" not in page_markdown_to_html("<script>alert(1)</script>")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("Türchen noch offen", "turchen-noch-offen"),
+        ("Straße, Ærø, Łódź", "strasse-aero-lodz"),
+        ("Привет", "item"),  # nothing left to spell in ASCII: the fallback stands in
+        ("am 2. Tag nach Türchen-Öffnung (beim nächsten Besuch)", "am-2-tag-nach-turchen-offnung-beim"),
+    ],
+)
+def test_slugs_keep_accented_words_readable_and_cut_at_a_word(value, expected):
+    assert slug(value, max_len=40) == expected
+
+
+def test_ids_that_must_start_with_a_letter_get_the_fallback_in_front():
+    assert slug("1. Woche", sep="_", fallback="value", letter_first=True) == "value_1_woche"
+    assert slug("", fallback="program", letter_first=True) == "program"

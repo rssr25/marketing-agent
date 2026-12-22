@@ -1,7 +1,9 @@
-"""Channel interfaces. A channel is a configured connection to one email provider or social account.
+"""Channel interfaces. A channel is a configured connection to one email provider, one social account, or the
+product itself (which receives approved retention message templates and sends them).
 
-To add a provider, subclass :class:`EmailChannel` or :class:`SocialChannel`, define a ``Settings`` model,
-and register it in ``registry.BUILTINS`` or through the ``marketing_agent.adapters`` entry-point group.
+To add a provider, subclass :class:`EmailChannel`, :class:`SocialChannel` or :class:`ProductChannel`, define a
+``Settings`` model, and register it in ``registry.BUILTINS`` or through the ``marketing_agent.adapters``
+entry-point group.
 """
 
 from __future__ import annotations
@@ -128,6 +130,25 @@ class SocialChannel(Channel):
     def publish(self, post: SocialPost, *, item_id: str) -> PublishResult: ...
 
 
+class ProductChannel(Channel):
+    """Hands approved retention message templates to the product, which fills them in and sends them to the
+    people who qualify. The payload is the same for every adapter (``retention.hand_off_payload``)."""
+
+    kind = "product"
+
+    @abstractmethod
+    def hand_off(self, payload: dict[str, Any], *, item_id: str) -> PublishResult:
+        """Deliver one approved template. A newer version of the same ``payload['template']`` replaces the
+        older one in the product."""
+
+
+_CHANNEL_CLASSES: dict[str, type[Channel]] = {
+    "email": EmailChannel,
+    "social": SocialChannel,
+    "product": ProductChannel,
+}
+
+
 def build_channel(cfg: AppConfig, name: str, ctx: AdapterContext) -> Channel:
     from marketing_agent.errors import ConfigError
     from marketing_agent.registry import adapter_class, parse_settings
@@ -138,7 +159,7 @@ def build_channel(cfg: AppConfig, name: str, ctx: AdapterContext) -> Channel:
     if not conf.enabled:
         raise ConfigError(f"channel {name!r} is disabled")
     cls = adapter_class(conf.kind, conf.type)
-    expected = EmailChannel if conf.kind == "email" else SocialChannel
+    expected = _CHANNEL_CLASSES[conf.kind]
     if not issubclass(cls, expected):
         raise ConfigError(f"{conf.type} is not a {conf.kind} adapter")
     settings = parse_settings(cls, conf.settings, f"channels.{name}.settings")

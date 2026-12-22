@@ -11,8 +11,10 @@ from marketing_agent.app import App
 from marketing_agent.channels.base import channel_max_length, channel_network
 from marketing_agent.clock import to_local
 from marketing_agent.db import ItemRow
+from marketing_agent.errors import ConfigError
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, Content, Issue, MediaRef
+from marketing_agent.retention import spec_of
 from marketing_agent.skills import skills_prompt
 from marketing_agent.utm import item_tags, tag_links
 
@@ -20,6 +22,13 @@ KIND_LABELS = {
     ActionKind.EMAIL_CAMPAIGN: "an email campaign",
     ActionKind.SOCIAL_POST: "a social media post",
     ActionKind.OUTREACH: "a personal outreach message",
+    ActionKind.RETENTION_MESSAGE: "a message template that the product sends to people who already use it",
+}
+CHANNEL_LABELS = {
+    "email": "an email",
+    "in_app": "an in-app message",
+    "push": "a push notification",
+    "sms": "an SMS",
 }
 
 
@@ -41,6 +50,14 @@ class OutreachDraft(BaseModel):
     body_markdown: str
 
 
+class TemplateDraft(BaseModel):
+    title: str = Field(
+        default="", description="the email's subject, or the push or in-app title; empty for an SMS"
+    )
+    preheader: str = Field(default="", description="emails only: one sentence that adds to the subject")
+    body: str = Field(description="Markdown for an email; plain text otherwise")
+
+
 class Writer:
     def __init__(self, app: App) -> None:
         self.app = app
@@ -57,6 +74,9 @@ class Writer:
         audience_desc = ""
         if conf and item.audience and item.audience in conf.audiences:
             audience_desc = conf.audiences[item.audience].description
+        spec = spec_of(brief) if kind == ActionKind.RETENTION_MESSAGE else None
+        if kind == ActionKind.RETENTION_MESSAGE and spec is None:
+            raise ConfigError(f"item {item.id} is a retention message without its program")
 
         system = render_prompt(
             "writer",
@@ -69,6 +89,10 @@ class Writer:
             subject_max=self.app.cfg.checks.email_subject_max,
             max_length=max_length or 3000,
             max_hashtags=MAX_HASHTAGS,
+            template_channel=spec.channel if spec else "",
+            template_channel_label=CHANNEL_LABELS.get(spec.channel, spec.channel) if spec else "",
+            max_title=spec.max_title if spec else None,
+            max_body=spec.max_body if spec else None,
             voice=kb.voice_for(item.language),
             skills=skills_prompt(self.app.skills),
             knowledge=kb.prompt_context(),
@@ -89,6 +113,16 @@ class Writer:
             },
             "hashtags": kb.facts.hashtags,
         }
+        if spec is not None:
+            item_context = context["item"]
+            assert isinstance(item_context, dict)
+            item_context["audience_description"] = spec.audience_name
+            item_context["channel"] = spec.channel  # how the product reaches the person, not the hand-off
+            for key in ("network", "publish_at_local", "max_length"):  # the product decides when, per person
+                item_context.pop(key)
+            context["template"] = spec.model_dump(
+                mode="json", exclude={"version", "consent", "hypothesis", "metric", "holdout_percent"}
+            )
         if kind == ActionKind.SOCIAL_POST:
             context["available_assets"] = [
                 {"id": a.id, "alt": a.alt_for(item.language), "tags": a.tags}
@@ -106,6 +140,15 @@ class Writer:
             content = Content(
                 subject=e.subject.strip(), preheader=e.preheader.strip() or None, body=e.body_markdown.strip()
             )
+        elif kind == ActionKind.RETENTION_MESSAGE:
+            assert spec is not None
+            t = complete_json(llm, system=system, user=user, schema=TemplateDraft)
+            email = spec.channel == "email"
+            return Content(
+                subject=t.title.strip() or None,
+                preheader=(t.preheader.strip() or None) if email else None,
+                body=t.body.strip(),
+            )  # no UTM tags: retention is measured against the comparison group, not by sign-ups
         elif kind == ActionKind.OUTREACH:
             o = complete_json(llm, system=system, user=user, schema=OutreachDraft)
             content = Content(
@@ -132,7 +175,7 @@ class Writer:
     def tag(self, item: ItemRow, content: Content) -> Content:
         """Add UTM parameters to links that point at your own domains."""
         cfg = self.app.cfg
-        if not cfg.utm.enabled:
+        if not cfg.utm.enabled or item.kind == ActionKind.RETENTION_MESSAGE.value:
             return content
         tags = item_tags(
             cfg,

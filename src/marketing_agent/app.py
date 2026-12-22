@@ -7,7 +7,14 @@ import logging
 from zoneinfo import ZoneInfo
 
 from marketing_agent.approvals import ApprovalService
-from marketing_agent.channels.base import AdapterContext, Channel, EmailChannel, SocialChannel, build_channel
+from marketing_agent.channels.base import (
+    AdapterContext,
+    Channel,
+    EmailChannel,
+    ProductChannel,
+    SocialChannel,
+    build_channel,
+)
 from marketing_agent.clock import Clock, to_local
 from marketing_agent.config import AppConfig, load_config
 from marketing_agent.db import Database, ItemRow
@@ -18,6 +25,7 @@ from marketing_agent.models import ItemStatus
 from marketing_agent.notify import ItemSummary, NotificationHub, build_notifiers
 from marketing_agent.policy import PolicyEngine
 from marketing_agent.repository import content_of, is_paused, report_of
+from marketing_agent.retention import RetentionPlan, load_retention
 from marketing_agent.season import SeasonPlan, load_season
 from marketing_agent.skills import StyleSkill, load_skills
 
@@ -39,7 +47,13 @@ class App:
         self.tz = ZoneInfo(cfg.project.timezone)
         self.db = db or Database(cfg.database_url())
         self.kb: KnowledgeBase = load_knowledge(cfg.knowledge_dir)
-        self.season: SeasonPlan = load_season(cfg.season_file, channels=set(cfg.enabled_channels()))
+        self.season: SeasonPlan = load_season(cfg.season_file, channels=set(cfg.outbound_channels()))
+        self.retention: RetentionPlan = load_retention(
+            cfg.retention_file,
+            languages=cfg.project.languages,
+            channels={name: conf.kind for name, conf in cfg.enabled_channels().items()},
+            links=set(self.kb.facts.links),
+        )
         self.skills: list[StyleSkill] = load_skills([cfg.resolve(p) for p in cfg.style.skills])
         self.policy = PolicyEngine(cfg)
         self.approvals = ApprovalService(cfg, self.policy, self.clock)
@@ -69,6 +83,12 @@ class App:
         channel = self.channel(name)
         if not isinstance(channel, SocialChannel):
             raise ConfigError(f"channel {name!r} is not a social channel")
+        return channel
+
+    def product_channel(self, name: str) -> ProductChannel:
+        channel = self.channel(name)
+        if not isinstance(channel, ProductChannel):
+            raise ConfigError(f"channel {name!r} is not a product channel")
         return channel
 
     @property

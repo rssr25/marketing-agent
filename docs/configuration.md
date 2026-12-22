@@ -1,7 +1,7 @@
 # Configuration
 
-A project is a folder with `config.yaml`, a knowledge folder, an optional `season.yaml`, and `.env` for
-secrets. `${VAR}` and `${VAR:-default}` in `config.yaml` are read from the environment (and `.env` next to the
+A project is a folder with `config.yaml`, a knowledge folder, an optional `season.yaml`, an optional
+`retention.yaml`, and `.env` for secrets. `${VAR}` and `${VAR:-default}` in `config.yaml` are read from the environment (and `.env` next to the
 config). Blocks with `enabled: false` are not resolved, so disabled channels need no secrets.
 
 Run `marketing-agent doctor` after every change; `--online` also tests credentials.
@@ -84,6 +84,9 @@ channels:
 `basis` records the legal basis for mailing an audience (`consent` or `service`) in the audit log of every
 send. Provider settings are listed in [adapters.md](adapters.md).
 
+`kind: product` is the third kind of channel: it hands approved retention message templates to the product,
+which sends them ([retention](retention.md)). The season plan and the planner model never use it.
+
 ## `approvals`
 
 ```yaml
@@ -114,7 +117,8 @@ Link Slack users with `slack_user_id` so their button clicks count as their appr
 
 ```yaml
 policy:
-  autonomy: {email_campaign: one_tap, social_post: one_tap, outreach: draft_only, report: auto}
+  autonomy: {email_campaign: one_tap, social_post: one_tap, outreach: draft_only, report: auto,
+             retention_message: one_tap}
   channel_autonomy: {instagram: auto_with_veto}    # per channel, still capped by the code ceilings
   veto_window_minutes: 120
   caps:
@@ -129,6 +133,9 @@ policy:
 ```
 
 Moments from the season plan follow timing rules but are exempt from caps and cooldowns (people planned them).
+Code ceilings: `email_campaign` and `retention_message` at most `one_tap`, `outreach` always `draft_only`.
+Retention message templates have no send time, so timing rules, caps and cooldowns do not apply to them; the
+product applies each program's `limits`.
 
 ## `checks`, `utm`, `style`
 
@@ -217,3 +224,14 @@ triggers:
 
 `why` is optional on phases and moments. The planner model sees a phase's `why` next to its goal, and a moment's
 `why` becomes the reason shown on the items it creates. `marketing-agent onboard` fills both in.
+
+## Retention programs
+
+```yaml
+retention:
+  path: ./retention.yaml
+```
+
+`retention.yaml` lists the messages the product sends to the people who already use it: their audiences,
+channels, triggers, variables and comparison groups. [retention.md](retention.md) explains every field and
+what the product does with the approved templates.

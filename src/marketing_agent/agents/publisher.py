@@ -3,13 +3,16 @@
 Before sending it re-verifies everything: the kill switch, that the approved content hash still matches the
 content, timing and volume rules. Sending is at-most-once: an item is moved to ``publishing`` atomically
 first, and an item interrupted mid-send is flagged for a person instead of being retried blindly.
+
+Retention message templates are not sent to people: they are handed to the product through a product
+channel, and the product sends them.
 """
 
 from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import select, update
 
@@ -22,6 +25,7 @@ from marketing_agent.measurement import STATS_SOURCE, email_points
 from marketing_agent.models import ActionKind, Content, ItemStatus, PublishResult
 from marketing_agent.rendering import RenderedEmail, render_email, render_social
 from marketing_agent.repository import content_of, due_items, get_item, is_paused, transition
+from marketing_agent.retention import DIRECT_CHANNELS, hand_off_payload, spec_of
 from marketing_agent.signals import upsert_points
 
 log = logging.getLogger(__name__)
@@ -119,6 +123,7 @@ class Publisher:
             content = content_of(item)
             snapshot = (item.kind, item.channel, item.audience, item.language, item.publish_attempts)
             sent_hash = item.content_hash
+            brief, approved_at = dict(item.brief or {}), item.approved_at
         if problem or content is None:
             with self.app.db.session() as session:
                 self.app.notify_item("needs_attention", get_item(session, item_id))
@@ -126,7 +131,12 @@ class Publisher:
 
         kind, channel, audience, language, attempts = snapshot
         try:
-            result = self._send(ActionKind(kind), channel, audience, language, item_id, content)
+            if kind == ActionKind.RETENTION_MESSAGE.value:
+                result = self._hand_off(
+                    channel, language, item_id, content, sent_hash or "", brief, approved_at
+                )
+            else:
+                result = self._send(ActionKind(kind), channel, audience, language, item_id, content)
         except AdapterError as exc:
             self._on_failure(item_id, str(exc), transient=exc.transient, attempts=attempts, run=run)
             return
@@ -196,6 +206,23 @@ class Publisher:
             return "item has no content"
         if not item.approved_by or item.approved_hash != item.content_hash:
             return "the content changed after it was approved; it needs a new approval"
+        if item.kind == ActionKind.RETENTION_MESSAGE.value:
+            spec = spec_of(item.brief)
+            if spec is None:
+                return "this retention message has lost its program"
+            if spec.minors and spec.channel in DIRECT_CHANNELS:
+                return f"{spec.channel} to an audience with children under 16 is never handed to the product"
+            current = self.app.retention.current_spec(
+                spec.program, spec.message, email_subject_max=self.app.cfg.checks.email_subject_max
+            )
+            if current is None:
+                return "retention.yaml no longer runs this program or message, or switched the program off"
+            if current.version != spec.version:
+                return (
+                    "retention.yaml changed this program after the template was drafted; the plan job "
+                    "drafts it again"
+                )
+            return None  # not sent to people at a set time: timing and volume rules are the product's
         when = self.app.policy.next_allowed_time(ActionKind(item.kind), self.app.clock.now())
         if when > self.app.clock.now() + timedelta(minutes=1):
             transition(  # a deferral is not a failed attempt
@@ -292,6 +319,31 @@ class Publisher:
             social = self.app.social_channel(channel_name)
             return social.publish(render_social(content, language), item_id=item_id)
         raise ConfigError(f"cannot publish {kind.value}")
+
+    def _hand_off(
+        self,
+        channel_name: str,
+        language: str,
+        item_id: str,
+        content: Content,
+        content_hash: str,
+        brief: dict[str, object],
+        approved_at: datetime | None,
+    ) -> PublishResult:
+        spec = spec_of(brief)
+        if spec is None:
+            raise ConfigError("this retention message has lost its program")
+        payload = hand_off_payload(
+            item_id=item_id,
+            language=language,
+            content_hash=content_hash,
+            spec=spec,
+            title=content.subject or "",
+            preheader=content.preheader or "",
+            body=content.body,
+            approved_at=approved_at,
+        )
+        return self.app.product_channel(channel_name).hand_off(payload, item_id=item_id)
 
     def collect_stats(self) -> StatsRun:
         """Import the statistics of the email campaigns sent in the last ``signals.stats_days`` days as

@@ -32,8 +32,10 @@ from marketing_agent.onboarding.models import (
     OnboardingState,
     Organization,
     PlannedChannel,
+    PlannedMessage,
     PlannedMoment,
     PlannedPhase,
+    PlannedVariable,
     ProductEvent,
     ProductMessage,
     ProductProfile,
@@ -50,6 +52,7 @@ from marketing_agent.onboarding.sources import SourceText
 from marketing_agent.onboarding.store import OnboardingStore, env_values, safe_filename, set_env_values
 from marketing_agent.onboarding.web import create_onboarding_app
 from marketing_agent.pipeline import Pipeline
+from marketing_agent.retention import load_retention
 from marketing_agent.season import load_season
 
 TODAY = date(2027, 3, 2)
@@ -180,6 +183,10 @@ def make_state() -> OnboardingState:
                 channel="in-app",
                 trigger="a door is open and not completed",
                 events=["door completed"],
+                messages=[
+                    PlannedMessage(when="one day before a door closes", says="Which door is still open")
+                ],
+                variables=[PlannedVariable(name="Door Number", means="the open door", example="7")],
                 holdout_percent=0,
                 priority=2,
             ),
@@ -191,8 +198,10 @@ def make_state() -> OnboardingState:
                 events=["Door completed", "class finished"],
                 consent="opt-in at registration",
                 metric="share of classes that complete door 24",
+                messages=[PlannedMessage(when="Friday", says="How far the class got this week")],
                 priority=1,
             ),
+            RetentionProgram(name="Silent", audience="teachers", channel="email"),
         ],
         not_sending=[Rejected(message="A daily reminder to every student", why="Children under 16")],
         product_changes=["Show each class's progress on the teacher's page"],
@@ -309,8 +318,9 @@ def test_render_project_reports_what_it_adjusted(tmp_path: Path):
         "no usable channel",
         "time '7.30' is not HH:MM",
         "link 'nowhere' is not in the profile",
-        "retention program 'Students | streak': Push notification to students, an audience with children "
-        "under 16, left out",
+        "retention program 'Students | streak': push to students, an audience with children under 16, "
+        "left out",
+        "retention program 'Silent': no messages, left out",
         "retention program 'Lost': audience 'ghosts' is not in the profile, left out",
     ):
         assert expected in text, expected
@@ -331,12 +341,18 @@ def test_checklist_puts_high_impact_first_and_done_last(tmp_path: Path):
     assert progress.impact == "high" and progress.category == "data"
     assert progress.why == (
         "It runs on Door completed, class finished; the product does not record class finished yet. The "
-        "product sends the approved messages (email) to teachers (opt-in at registration), leaves out 10% "
+        "product sends the approved templates (email) to teachers (opt-in at registration), leaves out 10% "
         "of them as a comparison group, and reports share of classes that complete door 24 for both groups "
-        "(knowledge/docs/retention.md)."
+        "(retention.yaml, docs/retention.md)."
     )
     door = next(i for i in items if i.what == "The product runs the retention program 'Door still open'")
     assert door.impact == "medium" and "without a comparison group its effect cannot be measured" in door.why
+    assert door.why.endswith("It fills in door_number for each person.")
+    hand_off = next(i for i in items if i.what.startswith("A way for the product to receive approved"))
+    assert (hand_off.what, hand_off.impact) == (
+        "A way for the product to receive approved message templates (product)",
+        "high",
+    )
     assert not any("streak" in w or "Lost" in w for w in whats)
     assert "Contacts for press: editors, schools, partners" in whats
     assert "Photos of classes" in whats
@@ -356,13 +372,31 @@ def test_created_project_loads_and_keeps_the_reasons(tmp_path: Path):
     assert cfg.llm.providers["main"].api_key == "k"
     assert cfg.llm.providers["main"].max_tokens == 24_000  # the limit chosen for the interview
     assert cfg.llm.providers["main"].timeout_seconds == 600  # room for a reasoning model
-    assert set(cfg.channels) == {"instagram", "newsletter"}
+    assert set(cfg.channels) == {"instagram", "newsletter", "product"}
+    assert (cfg.channels["product"].kind, cfg.channels["product"].type) == ("product", "console")
+    assert cfg.policy.autonomy["retention_message"] == "one_tap"
     assert cfg.channels["instagram"].type == "console"
     assert cfg.channels["instagram"].settings == {"network": "instagram", "max_length": 2200}
     assert list(cfg.channels["newsletter"].audiences) == ["teachers"]
     assert cfg.checks.allowed_link_domains == ["calendar.example"]
 
-    season = load_season(cfg.season_file, channels=set(cfg.enabled_channels()))
+    retention = load_retention(
+        cfg.retention_file,
+        languages=cfg.project.languages,
+        channels={name: conf.kind for name, conf in cfg.enabled_channels().items()},
+    )
+    assert retention.hand_off == "product"
+    assert [p.id for p in retention.programs] == ["class-progress", "door-still-open"]
+    door_open = retention.programs[1]
+    assert (door_open.channel, door_open.holdout_percent) == ("in_app", 0)
+    assert [(v.name, v.example) for v in door_open.variables] == [("door_number", "7")]
+    assert [(m.id, m.says) for m in door_open.messages] == [
+        ("one-day-before-a-door-closes", "Which door is still open")
+    ]
+    assert retention.audiences["students"].minors and not retention.audiences["teachers"].minors
+    assert "stage" not in (store.root / "retention.yaml").read_text()  # empty fields are left out
+
+    season = load_season(cfg.season_file, channels=set(cfg.outbound_channels()))
     assert [p.name for p in season.phases] == ["build", "announce"]
     assert season.phases[0].channels == ["instagram"]
     assert season.phases[0].weekly_budget == {"social_post": 2, "outreach": 1}

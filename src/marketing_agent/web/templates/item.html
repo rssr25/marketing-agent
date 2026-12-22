@@ -27,6 +27,20 @@
         <div class="post">{{ social_text }}</div>
         <p class="small muted">{{ social_text | length }}{% if limit %} / {{ limit }}{% endif %} characters</p>
         {% if content.media %}<div class="media">{% for m in content.media %}<img src="{{ m.url }}" alt="{{ m.alt }}" title="{{ m.alt }}">{% endfor %}</div>{% endif %}
+      {% elif template %}
+        <p class="small muted">{{ template.channel | capitalize }} to {{ template.spec.audience_name or template.spec.audience }}, as one person would see it, with the examples filled in.</p>
+        {% if template.title %}<p><strong>{{ 'Subject' if template.spec.channel == 'email' else 'Title' }}:</strong> {{ template.title }}</p>{% endif %}
+        {% if content.preheader %}<p><strong>Preheader:</strong> {{ content.preheader }}</p>{% endif %}
+        <div class="post">{{ template.body }}</div>
+        <p class="small muted">{{ template.body | length }}{% if template.spec.max_body %} / {{ template.spec.max_body }}{% endif %} characters</p>
+        <h3>Template</h3>
+        {% if content.subject %}<p class="small"><strong>{{ 'Subject' if template.spec.channel == 'email' else 'Title' }}:</strong> {{ content.subject }}</p>{% endif %}
+        <div class="post">{{ content.body }}</div>
+        {% if template.spec.variables %}
+        <table><thead><tr><th>Variable</th><th>The product fills in</th><th>Example</th></tr></thead><tbody>
+        {% for v in template.spec.variables %}<tr><td><code>{{ '{{ ' ~ v.name ~ ' }}' }}</code></td><td>{{ v.means }}</td><td>{{ v.example }}</td></tr>{% endfor %}
+        </tbody></table>
+        {% else %}<p class="small muted">This program has no variables: every person gets the same text.</p>{% endif %}
       {% else %}
         {% if content.recipient %}<p><strong>To:</strong> {{ content.recipient }}</p>{% endif %}
         {% if content.subject %}<p><strong>Subject:</strong> {{ content.subject }}</p>{% endif %}
@@ -41,14 +55,18 @@
         <form method="post" action="/items/{{ item.id }}/edit">
           <input type="hidden" name="csrf" value="{{ csrf }}">
           {% if item.kind == 'outreach' %}<label>Recipient</label><input type="text" name="recipient" value="{{ content.recipient or '' }}">{% endif %}
-          {% if item.kind in ('email_campaign', 'outreach') %}
+          {% set template_email = template and template.spec.channel == 'email' %}
+          {% if item.kind in ('email_campaign', 'outreach') or template_email %}
           <label>Subject</label><input type="text" name="subject" value="{{ content.subject or '' }}">
+          {% elif template and template.spec.channel != 'sms' %}
+          <label>Title</label><input type="text" name="subject" value="{{ content.subject or '' }}">
           {% endif %}
-          {% if item.kind == 'email_campaign' %}
+          {% if item.kind == 'email_campaign' or template_email %}
           <label>Preheader</label><input type="text" name="preheader" value="{{ content.preheader or '' }}">
           {% endif %}
-          <label>{{ 'Body (Markdown)' if item.kind != 'social_post' else 'Text' }}</label>
+          <label>{{ 'Body (Markdown)' if item.kind in ('email_campaign', 'outreach') or template_email else 'Text' }}</label>
           <textarea name="body">{{ content.body }}</textarea>
+          {% if template and template.spec.variables %}<p class="small muted">Variables the product fills in: {% for v in template.spec.variables %}<code>{{ '{{ ' ~ v.name ~ ' }}' }}</code>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
           {% if item.kind == 'social_post' %}
           <label>Hashtags (without #, separated by spaces)</label>
           <input type="text" name="hashtags" value="{{ content.hashtags | join(' ') }}">
@@ -72,12 +90,12 @@
         <dt>Kind</dt><dd>{{ item.kind | replace('_', ' ') }}</dd>
         <dt>Channel</dt><dd>{{ item.channel }}{% if item.audience %} / {{ item.audience }}{% endif %}</dd>
         <dt>Language</dt><dd>{{ item.language }}</dd>
-        <dt>When</dt><dd>{{ item.scheduled_for | local }}</dd>
+        <dt>When</dt><dd>{% if template %}to the product as soon as it is approved{% else %}{{ item.scheduled_for | local }}{% endif %}</dd>
         <dt>Autonomy</dt><dd>{{ item.autonomy | replace('_', ' ') }}</dd>
         {% if approver %}<dt>Approver today</dt><dd>{{ approver }}</dd>{% endif %}
         {% if item.approved_by %}<dt>Approved by</dt><dd>{{ item.approved_by }}, {{ item.approved_at | local("%d %b %H:%M") }}</dd>{% endif %}
         {% if item.veto_deadline %}<dt>Veto until</dt><dd>{{ item.veto_deadline | local }}</dd>{% endif %}
-        {% if item.external_url %}<dt>Published</dt><dd><a href="{{ item.external_url }}" rel="noopener">{{ item.external_id or 'view' }}</a></dd>
+        {% if item.external_url %}<dt>{{ 'Handed to the product' if template else 'Published' }}</dt><dd><a href="{{ item.external_url }}" rel="noopener">{{ item.external_id or 'view' }}</a></dd>
         {% elif item.external_id %}<dt>Provider id</dt><dd>{{ item.external_id }}</dd>{% endif %}
         {% if item.error %}<dt>Note</dt><dd style="color:var(--bad)">{{ item.error }}</dd>{% endif %}
       </dl>
@@ -89,6 +107,19 @@
       {% if item.brief.angle %}<p class="small"><span class="muted">Angle:</span> {{ item.brief.angle }}</p>{% endif %}
       {% if item.brief.reason %}<p class="small"><span class="muted">Why:</span> {{ item.brief.reason }}</p>{% endif %}
       <p class="small muted">Source: {{ item.brief.source }}{% if item.brief.ref %} ({{ item.brief.ref }}){% endif %}</p>
+      {% if template %}
+      {% set t = template.spec %}
+      <dl class="meta">
+        <dt>Program</dt><dd>{{ t.program_name }}</dd>
+        <dt>Goes to</dt><dd>{{ t.audience_name or t.audience }}, {{ template.channel }}</dd>
+        <dt>Who qualifies</dt><dd>{{ t.trigger or '—' }}</dd>
+        <dt>When</dt><dd>{{ t.when or '—' }}</dd>
+        <dt>Limits</dt><dd>{{ t.limits or '—' }}</dd>
+        <dt>Consent</dt><dd>{{ t.consent or '—' }}</dd>
+        <dt>Measured by</dt><dd>{{ t.metric or '—' }}</dd>
+        <dt>Comparison</dt><dd>{% if t.holdout_percent %}{{ t.holdout_percent }}% of those who qualify get nothing{% else %}none: its effect cannot be measured{% endif %}</dd>
+      </dl>
+      {% endif %}
     </div>
 
     {% if can_decide %}
@@ -98,7 +129,7 @@
         {% if item.status == 'pending_approval' and report and report.passed %}
         <form method="post" action="/items/{{ item.id }}/approve">
           <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="content_hash" value="{{ item.content_hash }}">
-          <button class="primary">{{ 'Approve: I will send it myself' if draft_only else 'Approve' }}</button>
+          <button class="primary">{{ 'Approve: I will send it myself' if draft_only else ('Approve: hand it to the product' if template else 'Approve') }}</button>
         </form>
         {% endif %}
         {% if item.kind == 'email_campaign' and content %}
@@ -119,7 +150,13 @@
         <p><button class="danger">Reject</button></p>
       </form>
       {% endif %}
-      {% if item.status in ('pending_approval', 'scheduled', 'needs_attention', 'failed') %}
+      {% if template and item.status == 'failed' and item.approved_hash == item.content_hash %}
+      <form method="post" action="/items/{{ item.id }}/retry">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <p><button>Hand it to the product again</button></p>
+      </form>
+      {% endif %}
+      {% if item.status in ('pending_approval', 'scheduled', 'needs_attention', 'failed') and not template %}
       <form method="post" action="/items/{{ item.id }}/reschedule">
         <input type="hidden" name="csrf" value="{{ csrf }}">
         <label>Move to ({{ project.timezone }})</label>

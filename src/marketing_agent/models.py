@@ -17,6 +17,7 @@ class ActionKind(StrEnum):
     SOCIAL_POST = "social_post"
     OUTREACH = "outreach"
     REPORT = "report"
+    RETENTION_MESSAGE = "retention_message"
 
 
 class ItemStatus(StrEnum):
@@ -69,7 +70,12 @@ MAX_AUTONOMY: dict[ActionKind, Autonomy] = {
     ActionKind.OUTREACH: Autonomy.DRAFT_ONLY,
     ActionKind.SOCIAL_POST: Autonomy.AUTO,
     ActionKind.REPORT: Autonomy.AUTO,
+    # A template goes to the product, which sends it to everyone who qualifies, again and again.
+    ActionKind.RETENTION_MESSAGE: Autonomy.ONE_TAP,
 }
+
+# Kinds that are not sent at a set time: they go out as soon as they are approved.
+TIMELESS_KINDS = frozenset({ActionKind.RETENTION_MESSAGE})
 
 
 class Severity(StrEnum):
@@ -83,9 +89,12 @@ class Brief(BaseModel):
     angle: str = ""
     reason: str = ""
     cta_link: str | None = None
-    source: Literal["planner", "moment", "trigger", "manual"] = "planner"
+    source: Literal["planner", "moment", "trigger", "manual", "retention"] = "planner"
     ref: str | None = None
     notes: str = ""
+    template: dict[str, Any] | None = Field(
+        default=None, description="For a retention message: the program and message it belongs to"
+    )
 
 
 class MediaRef(BaseModel):

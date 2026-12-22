@@ -9,6 +9,8 @@
   {% else %}
     {% if preview_html %}<iframe class="email" sandbox="" srcdoc="{{ preview_html }}" title="Email preview"></iframe>
     {% elif social_text %}<div class="post">{{ social_text }}</div>
+    {% elif template %}<p class="small muted">{{ template.channel | capitalize }}, with the examples filled in; the product fills in each person's own values.</p>
+      {% if template.title %}<p><strong>{{ template.title }}</strong></p>{% endif %}<div class="post">{{ template.body }}</div>
     {% elif content %}<div class="post">{{ content.body }}</div>{% endif %}
     <form method="post" action="/decide/{{ token }}">
       {% if purpose == 'reject' %}<label>Reason (optional)</label><input type="text" name="reason">{% endif %}

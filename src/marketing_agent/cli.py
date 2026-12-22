@@ -186,6 +186,12 @@ def doctor(
         f"season      ok  ({instance.season.campaign}: {len(instance.season.phases)} phases, "
         f"{len(instance.season.moments)} moments, {len(instance.season.triggers)} triggers)"
     )
+    active = instance.retention.active()
+    typer.echo(
+        f"retention   ok  ({len(active)} active program(s)"
+        + (f", templates go to {instance.retention.hand_off}" if active else "")
+        + ")"
+    )
     typer.echo(f"skills      ok  ({', '.join(s.name for s in instance.skills) or 'none'})")
     for name in cfg.enabled_channels():
         try:

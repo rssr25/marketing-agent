@@ -1,9 +1,10 @@
 """The Planner decides what should happen in the next days.
 
-Three sources, in this order:
+Four sources, in this order:
 1. moments from the season plan (dated, written by people) become items deterministically;
 2. triggers fire when a signal crosses a threshold;
-3. the model proposes actions for the remaining weekly budget of the current phase.
+3. each message of an active retention program becomes a template item, once per language and version;
+4. the model proposes actions for the remaining weekly budget of the current phase.
 
 Every proposal passes the policy engine (timing, caps, cooldowns) before it becomes an item.
 """
@@ -28,6 +29,8 @@ from marketing_agent.db import ItemRow
 from marketing_agent.llm import complete_json
 from marketing_agent.measurement import STATS_SOURCE, results
 from marketing_agent.models import ACTIVE_STATUSES, COMMITTED_STATUSES, ActionKind, Brief, ItemStatus
+from marketing_agent.repository import transition
+from marketing_agent.retention import spec_for
 from marketing_agent.season import Phase
 from marketing_agent.signals import metric_value, summarize
 
@@ -58,6 +61,7 @@ class PlanOutput(BaseModel):
 class PlanResult:
     created: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    cancelled: list[str] = field(default_factory=list)
 
 
 class Planner:
@@ -74,6 +78,7 @@ class Planner:
         horizon_end = today + timedelta(days=self.cfg.project.horizon_days)
         self._moments(result, now, today, horizon_end)
         self._triggers(result, now, today)
+        self._retention(result, now)
         phase = self.app.season.phase_at(today)
         if phase is not None and len(result.created) < self.cfg.policy.max_new_items_per_run:
             self._model(result, now, today, horizon_end, phase)
@@ -165,7 +170,7 @@ class Planner:
     # ------------------------------------------------------------------ 1. moments
 
     def _moments(self, result: PlanResult, now: datetime, today: date, horizon_end: date) -> None:
-        enabled = self.cfg.enabled_channels()
+        enabled = self.cfg.outbound_channels()
         for moment in self.app.season.moments_between(today, horizon_end):
             when = local_to_utc(datetime.combine(moment.date, moment.time), self.app.tz)
             if when < now:
@@ -228,7 +233,7 @@ class Planner:
                 if recent:
                     continue
             action = trigger.action
-            if action.channel not in self.cfg.enabled_channels():
+            if action.channel not in self.cfg.outbound_channels():
                 continue
             kind = self._kind_for(action.channel)
             send = local_to_utc(datetime.combine(today, action.send_time), self.app.tz)
@@ -255,7 +260,76 @@ class Planner:
                     dedupe_key=f"trigger:{trigger.id}:{today.isoformat()}:{action.channel}:{language}",
                 )
 
-    # ------------------------------------------------------------------ 3. model
+    # ------------------------------------------------------------------ 3. retention programs
+
+    def _retention(self, result: PlanResult, now: datetime) -> None:
+        """One template per message of each active program and language. A program changed in retention.yaml
+        gets new drafts: the drafts of its earlier version that are not handed off yet are cancelled, and so
+        are those of programs, messages or languages that were removed or switched off."""
+        plan = self.app.retention
+        wanted: dict[str, tuple[str, Brief, str]] = {}
+        for program in plan.active():
+            for message in program.messages:
+                spec = spec_for(plan, program, message, email_subject_max=self.cfg.checks.email_subject_max)
+                brief = Brief(
+                    intent=message.says,
+                    angle=program.name,
+                    reason=f"retention program {program.id}: {program.hypothesis or program.need}".strip(),
+                    # A push notification carries no link: tapping it opens the product.
+                    cta_link=None if program.channel == "push" else program.cta_link,
+                    source="retention",
+                    ref=spec.key,
+                    template=spec.model_dump(mode="json"),
+                )
+                for language in program.languages or [str(self.cfg.project.default_language)]:
+                    key = f"retention:{program.id}:{message.id}:{language}:{spec.version}"
+                    wanted[key] = (program.audience, brief, language)
+        self._cancel_outdated(result, set(wanted))
+        for key, (audience, brief, language) in wanted.items():
+            self._create(
+                result,
+                kind=ActionKind.RETENTION_MESSAGE,
+                channel=str(plan.hand_off),
+                audience=audience,
+                language=language,
+                when=now,
+                brief=brief,
+                dedupe_key=key,
+                enforce_volume=False,
+            )
+
+    def _cancel_outdated(self, result: PlanResult, wanted: set[str]) -> None:
+        open_statuses = ACTIVE_STATUSES | {ItemStatus.NEEDS_ATTENTION}
+        with self.app.db.session() as session:
+            outdated = [
+                (row.id, ItemStatus(row.status))
+                for row in session.scalars(
+                    select(ItemRow).where(
+                        ItemRow.kind == ActionKind.RETENTION_MESSAGE.value,
+                        ItemRow.status.in_([s.value for s in open_statuses]),
+                    )
+                )
+                if row.dedupe_key not in wanted
+            ]
+            for item_id, observed in outdated:
+                if observed == ItemStatus.PUBLISHING:
+                    continue  # going to the product right now; the next version replaces it there
+                # The key is released, so the same version can come back if the program is switched on again.
+                if transition(
+                    session,
+                    item_id,
+                    {observed},
+                    ItemStatus.CANCELLED,
+                    dedupe_key=None,
+                    error="retention.yaml no longer asks for this version: the program, the message or its "
+                    "languages changed, or the program was switched off",
+                ):
+                    audit.record(
+                        session, "agent:planner", "item.cancelled", item_id, reason="retention.yaml changed"
+                    )
+                    result.cancelled.append(item_id)
+
+    # ------------------------------------------------------------------ 4. model
 
     def _budget(self, phase: Phase, today: date) -> dict[str, int]:
         week_start = today - timedelta(days=today.weekday())
@@ -277,7 +351,7 @@ class Planner:
         budget = self._budget(phase, today)
         if not any(budget.values()):
             return
-        enabled = self.cfg.enabled_channels()
+        enabled = self.cfg.outbound_channels()
         channels = [
             {
                 "name": name,

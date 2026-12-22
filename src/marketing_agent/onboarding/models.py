@@ -8,9 +8,12 @@ still validates, and the deterministic code that turns them into project files d
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from marketing_agent.text import slug
 
 # --------------------------------------------------------------------------- product profile
 
@@ -247,6 +250,38 @@ class RetentionStage(BaseModel):
     why: str = ""
 
 
+_CHANNEL_WORDS = {
+    "email": "email",
+    "e_mail": "email",
+    "mail": "email",
+    "in_app": "in_app",
+    "inapp": "in_app",
+    "in_app_message": "in_app",
+    "push": "push",
+    "push_notification": "push",
+    "sms": "sms",
+    "text_message": "sms",
+}
+
+
+class PlannedMessage(BaseModel):
+    when: str = Field(description="when it goes out, counted from the trigger, e.g. 'day 3'")
+    says: str = Field(description="what the message gives the person, in a sentence")
+
+
+class PlannedVariable(BaseModel):
+    name: str = Field(description="lowercase_with_underscores, e.g. first_name or next_lesson")
+    means: str = Field(description="what the product fills in for each person, from what it records already")
+    example: str = Field(description="an invented example value; never a real person's data")
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, value: str) -> str:
+        """The name as a template writes it: lowercase letters, digits and _, starting with a letter."""
+        # 36 leaves room for a suffix that keeps two names apart
+        return slug(value, sep="_", max_len=36, fallback="value", letter_first=True)
+
+
 class RetentionProgram(BaseModel):
     name: str
     audience: str = Field(description="audience key from the profile")
@@ -260,8 +295,17 @@ class RetentionProgram(BaseModel):
         description="names only: events from the profile's usage.events as written there, or a short name "
         "for one the product does not record yet",
     )
-    channel: str = Field(default="", description="a channel the product controls: email, in-app, push, SMS")
-    messages: str = Field(default="", description="The gist of each message in order, with its timing")
+    channel: Literal["email", "in_app", "push", "sms"] = Field(
+        description="the channel of the product that sends it"
+    )
+    messages: list[PlannedMessage] = Field(
+        default_factory=list, description="each message in order, at most three; most programs need one"
+    )
+    variables: list[PlannedVariable] = Field(
+        default_factory=list,
+        description="what the product fills in per person, only where the text needs it and only from what "
+        "the product records; often none",
+    )
     limits: str = Field(default="", description="How often at most, when not to send, when to stop")
     consent: str = Field(
         default="", description="A message the service needs in order to work, or the opt-in it relies on"
@@ -274,6 +318,22 @@ class RetentionProgram(BaseModel):
         default=10, ge=0, le=50, description="share of eligible people who get nothing, to compare against"
     )
     priority: int = Field(default=2, ge=1, le=3, description="1: start with this one")
+
+    @field_validator("channel", mode="before")
+    @classmethod
+    def _channel(cls, value: object) -> object:
+        if isinstance(value, str):
+            key = re.sub(r"[^a-z]+", "_", value.lower()).strip("_")
+            return _CHANNEL_WORDS.get(key, value)
+        return value
+
+    @field_validator("messages", mode="before")
+    @classmethod
+    def _messages(cls, value: object) -> object:
+        """Strategies drafted before messages were listed one by one held them as one text."""
+        if isinstance(value, str):
+            return [{"when": "", "says": value}] if value.strip() else []
+        return value
 
 
 class Rejected(BaseModel):

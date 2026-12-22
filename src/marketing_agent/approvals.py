@@ -26,7 +26,15 @@ from marketing_agent.clock import Clock, ensure_utc
 from marketing_agent.config import WEEKDAYS, AppConfig
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import ApprovalError
-from marketing_agent.models import WAITING_FOR_DRAFT, ActionKind, Autonomy, CheckReport, Content, ItemStatus
+from marketing_agent.models import (
+    TIMELESS_KINDS,
+    WAITING_FOR_DRAFT,
+    ActionKind,
+    Autonomy,
+    CheckReport,
+    Content,
+    ItemStatus,
+)
 from marketing_agent.policy import PolicyEngine
 from marketing_agent.repository import content_values, get_item, transition
 
@@ -168,7 +176,9 @@ class ApprovalService:
         if not content_hash or content_hash != item.content_hash:
             raise ApprovalError("the content changed after you reviewed it; reload and review again")
         now = self.clock.now()
-        if Autonomy(item.autonomy) != Autonomy.DRAFT_ONLY and item.scheduled_for < now - timedelta(hours=1):
+        timeless = ActionKind(item.kind) in TIMELESS_KINDS  # goes out as soon as it is approved
+        late = item.scheduled_for < now - timedelta(hours=1)
+        if Autonomy(item.autonomy) != Autonomy.DRAFT_ONLY and late and not timeless:
             raise ApprovalError("the planned time has passed; reschedule the item before approving it")
         if Autonomy(item.autonomy) == Autonomy.DRAFT_ONLY:
             ok = transition(
@@ -190,7 +200,7 @@ class ApprovalService:
             kind=ActionKind(item.kind),
             channel=item.channel,
             audience=item.audience,
-            when=max(item.scheduled_for, now),
+            when=now if timeless else max(item.scheduled_for, now),
             exclude_id=item.id,
             include_pending=False,
             enforce_volume=(item.brief or {}).get("source") != "moment",

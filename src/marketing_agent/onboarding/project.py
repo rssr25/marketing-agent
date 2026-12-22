@@ -1,5 +1,5 @@
-"""Turn the onboarding result into a project: config, knowledge base, season plan, retention strategy, and a
-checklist of needs.
+"""Turn the onboarding result into a project: config, knowledge base, season plan, retention programs and
+strategy, and a checklist of needs.
 
 The files are the ones people otherwise write by hand (docs/configuration.md). They are rendered into a
 staging folder and loaded exactly as ``serve`` loads them before anything is copied into the project. Every
@@ -34,6 +34,7 @@ from marketing_agent.onboarding.models import (
     RetentionStrategy,
 )
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
+from marketing_agent.retention import DIRECT_CHANNELS, load_retention
 from marketing_agent.season import load_season
 
 # The agents' replies are shorter than the interview's, but a reasoning model still needs minutes for some.
@@ -42,8 +43,6 @@ BUDGET_KINDS = ("social_post", "email_campaign", "outreach")
 _IMPACT = {"high": 0, "medium": 1, "low": 2}
 _CATEGORY = {"access": 0, "legal": 1, "people": 2, "data": 3, "content": 4}
 _BUDGET_WORDS = {"social_post": "social posts", "email_campaign": "emails", "outreach": "outreach drafts"}
-# Channels that reach a person directly, outside the product; none of them goes to children under 16.
-_DIRECT_CHANNELS = ("mail", "push", "sms", "text message", "whatsapp", "messenger", "telegram", "signal")
 _LEVERS = {"message": "a message", "product": "the product itself", "nothing": "nothing needed"}
 
 
@@ -253,7 +252,12 @@ def _link_domains(profile: ProductProfile) -> list[str]:
     return sorted(h for h in hosts if h)
 
 
-def _config(state: OnboardingState, profile: ProductProfile, configured: dict[str, dict[str, Any]]) -> str:
+def _config(
+    state: OnboardingState,
+    profile: ProductProfile,
+    configured: dict[str, dict[str, Any]],
+    product_channel: str | None,
+) -> str:
     assert state.model is not None
     languages = profile.languages or ["en"]
     caps: list[dict[str, Any]] = []
@@ -275,6 +279,7 @@ def _config(state: OnboardingState, profile: ProductProfile, configured: dict[st
         "database": {"url": "sqlite:///./data/marketing-agent.db"},
         "knowledge": {"path": "./knowledge"},
         "season": {"path": "./season.yaml"},
+        "retention": {"path": "./retention.yaml"},
         "llm": {"default": "main", "providers": {"main": llm_block(state.model)}},
         "channels": configured,
         "approvals": {"notifiers": {"log": {"type": "console"}}},
@@ -285,6 +290,7 @@ def _config(state: OnboardingState, profile: ProductProfile, configured: dict[st
                 "social_post": "one_tap",
                 "outreach": "draft_only",
                 "report": "auto",
+                "retention_message": "one_tap",
             },
             "caps": caps,
             "audience_cooldown_days": 7,
@@ -293,6 +299,16 @@ def _config(state: OnboardingState, profile: ProductProfile, configured: dict[st
         "checks": {"allowed_link_domains": _link_domains(profile), "verify_links": True},
         "utm": {"enabled": True},
     }
+    if product_channel:
+        config["channels"] = {
+            **configured,
+            product_channel: {
+                "kind": "product",
+                "type": "console",
+                "description": "Hands approved retention message templates to the product "
+                "(docs/retention.md)",
+            },
+        }
     header = (
         "# Drafted by marketing-agent onboarding. See docs/configuration.md for every option.\n"
         "# Channels use the console adapter: posts and emails go to ./data/outbox until you connect real\n"
@@ -488,10 +504,13 @@ def _programs(
         if audience is None:
             warnings.append(f"{label}: audience '{program.audience}' is not in the profile, left out")
             continue
-        if audience.minors and any(word in program.channel.lower() for word in _DIRECT_CHANNELS):
+        if audience.minors and program.channel in DIRECT_CHANNELS:
             warnings.append(
                 f"{label}: {program.channel} to {audience.key}, an audience with children under 16, left out"
             )
+            continue
+        if not program.messages:
+            warnings.append(f"{label}: no messages, left out")
             continue
         usable.append(program)
     return sorted(usable, key=lambda p: p.priority)
@@ -500,6 +519,75 @@ def _programs(
 def _unrecorded(program: RetentionProgram, profile: ProductProfile) -> list[str]:
     known = {slug(e.name) for e in profile.usage.events}
     return [e for e in program.events if slug(e) not in known]
+
+
+def _retention_file(
+    programs: list[RetentionProgram], profile: ProductProfile, product_channel: str | None, today: dt.date
+) -> str:
+    """retention.yaml: the programs as the planner reads them. Each message becomes a template that a person
+    approves before the product channel hands it to the product."""
+    ids: set[str] = set()
+    entries: list[dict[str, Any]] = []
+    for program in programs:
+        message_ids: set[str] = set()
+        names: set[str] = set()
+        entries.append(
+            {
+                "id": unique(slug(program.name, fallback="program", sep="-", max_len=50), ids, sep="-"),
+                "name": _oneline(program.name),
+                "active": True,
+                "audience": program.audience,
+                "channel": program.channel,
+                "stage": _oneline(program.stage),
+                "need": _oneline(program.need),
+                "trigger": _oneline(program.trigger),
+                "events": program.events,
+                "limits": _oneline(program.limits),
+                "consent": _oneline(program.consent),
+                "hypothesis": _oneline(program.hypothesis),
+                "metric": _oneline(program.metric),
+                "holdout_percent": program.holdout_percent,
+                "variables": [
+                    {
+                        "name": unique(v.name, names),
+                        "means": _oneline(v.means),
+                        "example": _oneline(v.example),
+                    }
+                    for v in program.variables
+                ],
+                "messages": [
+                    {
+                        "id": unique(
+                            slug(m.when or f"message {n}", fallback="message", sep="-", max_len=40),
+                            message_ids,
+                            sep="-",
+                        ),
+                        "when": _oneline(m.when),
+                        "says": _oneline(m.says),
+                    }
+                    for n, m in enumerate(program.messages, 1)
+                ],
+            }
+        )
+    optional = ("stage", "need", "events", "limits", "consent", "hypothesis", "metric", "variables")
+    entries = [{k: v for k, v in e.items() if v or k not in optional} for e in entries]
+    data: dict[str, Any] = {
+        "hand_off": product_channel,
+        "audiences": {
+            a.key: {"name": a.name, "minors": a.minors, "description": _oneline(a.contact)}
+            for a in profile.audiences
+        },
+        "programs": entries,
+    }
+    header = (
+        f"# Drafted during onboarding on {today.isoformat()} from the retention strategy\n"
+        "# (knowledge/docs/retention.md). Each message of an active program becomes a template that the\n"
+        "# writer drafts and a person approves; the product channel then hands it to the product, which\n"
+        "# sends it.\n"
+        "# Change a program and its templates are drafted again; set active: false to stop new drafts.\n"
+        "# docs/retention.md explains every field.\n\n"
+    )
+    return header + yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=110)
 
 
 def _comparison(program: RetentionProgram) -> str:
@@ -542,12 +630,18 @@ def _retention_doc(
         events = ", ".join(program.events) or "none"
         if unrecorded:
             events += f" (not recorded yet: {', '.join(unrecorded)})"
+        messages = "; ".join(
+            f"{_oneline(m.when)}: {_oneline(m.says)}" if m.when else _oneline(m.says)
+            for m in program.messages
+        )
+        variables = ", ".join(f"{v.name} ({_oneline(v.means)})" for v in program.variables)
         rows = [
             ("Stage", program.stage),
             ("What they need", program.need),
             ("When", program.trigger),
             ("Events", events),
-            ("Messages", program.messages),
+            ("Messages", messages),
+            ("Filled in per person", variables),
             ("Limits", program.limits),
             ("Consent", program.consent),
             ("Hypothesis", program.hypothesis),
@@ -587,6 +681,7 @@ def checklist(
     plan: MarketingPlan,
     channels: _Channels,
     programs: list[RetentionProgram],
+    product_channel: str | None = None,
 ) -> list[ChecklistItem]:
     assert state.model is not None
     items = [
@@ -675,14 +770,29 @@ def checklist(
             "data",
         )
     )
+    if product_channel:
+        items.append(
+            ChecklistItem(
+                f"A way for the product to receive approved message templates ({product_channel})",
+                "A webhook in the product, or a folder it reads (docs/retention.md). Until then approved "
+                "templates go to ./data/outbox and no retention message reaches anyone.",
+                "high",
+                "access",
+            )
+        )
     for program in programs:
         unrecorded = _unrecorded(program, profile)
         runs_on = ", ".join(program.events) or "a date"
         if unrecorded:
             runs_on += f"; the product does not record {', '.join(unrecorded)} yet"
         consent = f" ({_oneline(program.consent)})" if program.consent else ""
-        channel = program.channel or "its own channel"
+        channel = program.channel.replace("_", "-")
         metric = _oneline(program.metric) or "the result"
+        fills = (
+            f" It fills in {', '.join(v.name for v in program.variables)} for each person."
+            if program.variables
+            else ""
+        )
         if program.holdout_percent:
             reports = (
                 f"leaves out {program.holdout_percent}% of them as a comparison group, and reports {metric} "
@@ -693,8 +803,8 @@ def checklist(
         items.append(
             ChecklistItem(
                 f"The product runs the retention program '{_oneline(program.name)}'",
-                f"It runs on {runs_on}. The product sends the approved messages ({channel}) to "
-                f"{program.audience}{consent}, {reports} (knowledge/docs/retention.md).",
+                f"It runs on {runs_on}. The product sends the approved templates ({channel}) to "
+                f"{program.audience}{consent}, {reports} (retention.yaml, docs/retention.md).{fills}",
                 "high" if program.priority == 1 else "medium",
                 "data",
             )
@@ -766,6 +876,9 @@ def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.
     channels = _channels(plan, profile, warnings)
     season = _season(plan, profile, channels, warnings)
     programs = _programs(state.retention, profile, warnings)
+    product_channel = (
+        unique("product", set(channels.configured) | set(RESERVED_CHANNELS), sep="-") if programs else None
+    )
     season_text = (
         f"# Drafted during onboarding on {today.isoformat()}. Phases, moments and their reasons are\n"
         "# explained in knowledge/docs/strategy.md. Adjust dates and budgets freely; see\n"
@@ -776,8 +889,9 @@ def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.
     faq = "\n\n".join(f"## {_oneline(e.question)}\n\n{e.answer.strip()}" for e in profile.faq) or "(none yet)"
     voice = profile.voice.strip() or "(Describe how the product speaks to each audience.)"
     files = {
-        "config.yaml": _config(state, profile, channels.configured),
+        "config.yaml": _config(state, profile, channels.configured, product_channel),
         "season.yaml": season_text,
+        "retention.yaml": _retention_file(programs, profile, product_channel, today),
         "knowledge/facts.yaml": _facts(profile, today),
         "knowledge/voice.md": f"# Voice\n\n{voice}\n",
         "knowledge/claims.md": "# Approved claims\n\nStatements agents may repeat. Delete any you would not "
@@ -797,7 +911,7 @@ def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.
                 copies[f"knowledge/brand/{name}"] = source
             else:
                 warnings.append(f"brand file {name} is missing from {store.brand}")
-    items = checklist(state, profile, plan, channels, programs)
+    items = checklist(state, profile, plan, channels, programs, product_channel)
     files["NEXT-STEPS.md"] = _next_steps(items, today)
     return ProjectDraft(
         files=dict(sorted(files.items())),
@@ -830,7 +944,12 @@ def validate(draft: ProjectDraft, store: OnboardingStore, choice: ModelChoice) -
             env[choice.key_variable] = "placeholder"
         cfg = load_config(staging / "config.yaml", env=env)
         load_knowledge(cfg.knowledge_dir)
-        load_season(cfg.season_file, channels=set(cfg.enabled_channels()))
+        load_season(cfg.season_file, channels=set(cfg.outbound_channels()))
+        load_retention(
+            cfg.retention_file,
+            languages=cfg.project.languages,
+            channels={name: conf.kind for name, conf in cfg.enabled_channels().items()},
+        )
     except ConfigError as exc:
         raise OnboardingError(f"the drafted project would not load: {exc}") from exc
     finally:

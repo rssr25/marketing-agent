@@ -8,7 +8,6 @@ project.
 
 from __future__ import annotations
 
-import re
 from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -26,6 +25,7 @@ from marketing_agent.onboarding.models import (
     RetentionStrategy,
 )
 from marketing_agent.onboarding.sources import SourceText
+from marketing_agent.text import slug as text_slug
 
 SOURCE_BUDGET = 120_000
 MAX_OPEN_QUESTIONS = 12
@@ -36,18 +36,14 @@ KEY_VARIABLES = {
     "openai_compatible": "LLM_API_KEY",
 }
 _SOURCE_ORDER = {"description": 0, "document": 1, "website": 2, "repository": 3}
-_KEY = re.compile(r"[^a-z0-9]+")
 
 
 # A reasoning model can take ten minutes and more for a long reply; a timeout makes it start over.
 MODEL_TIMEOUT_SECONDS = 900.0
 
 
-def slug(value: str, *, fallback: str = "item", sep: str = "_") -> str:
-    cleaned = _KEY.sub(sep, value.lower()).strip(sep)
-    if not cleaned or not cleaned[0].isalpha():
-        cleaned = f"{fallback}{sep}{cleaned}".strip(sep)
-    return cleaned[:64].rstrip(sep)
+def slug(value: str, *, fallback: str = "item", sep: str = "_", max_len: int = 64) -> str:
+    return text_slug(value, sep=sep, max_len=max_len, fallback=fallback, letter_first=True)
 
 
 def unique(value: str, taken: set[str], sep: str = "_") -> str:

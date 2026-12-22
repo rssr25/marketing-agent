@@ -21,7 +21,7 @@ from pydantic import BaseModel, ValidationError
 from marketing_agent.config import format_validation_error
 from marketing_agent.errors import ConfigError
 
-AdapterKind = Literal["llm", "email", "social", "notifier", "signals", "search"]
+AdapterKind = Literal["llm", "email", "social", "product", "notifier", "signals", "search"]
 
 BUILTINS: dict[tuple[str, str], str] = {
     ("llm", "anthropic"): "marketing_agent.llm.anthropic:AnthropicProvider",
@@ -42,6 +42,9 @@ BUILTINS: dict[tuple[str, str], str] = {
     ("social", "instagram"): "marketing_agent.channels.social.instagram:InstagramChannel",
     ("social", "webhook"): "marketing_agent.channels.social.webhook:WebhookSocialChannel",
     ("social", "console"): "marketing_agent.channels.social.console:ConsoleSocialChannel",
+    ("product", "webhook"): "marketing_agent.channels.product:WebhookProductChannel",
+    ("product", "file"): "marketing_agent.channels.product:FileProductChannel",
+    ("product", "console"): "marketing_agent.channels.product:ConsoleProductChannel",
     ("notifier", "slack"): "marketing_agent.notify.slack:SlackNotifier",
     ("notifier", "teams"): "marketing_agent.notify.teams:TeamsNotifier",
     ("notifier", "email"): "marketing_agent.notify.email:EmailNotifier",

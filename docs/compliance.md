@@ -30,7 +30,8 @@ stores with each registration; the product exports daily counts only ([measureme
 
 Reminders to people who registered (for example "door 3 is still open until Sunday") may be service messages
 rather than advertising. Mark such audiences `basis: service` only after your DPO agrees, and keep them
-strictly about the service the person signed up for.
+strictly about the service the person signed up for. Retention programs state their basis in `consent`
+([retention](retention.md)); the product sends them, so it has to keep to that basis and to unsubscribes.
 
 ## Minors
 
@@ -38,6 +39,10 @@ Programs for school students reach minors. Address teachers and parents in promo
 show individual students without written permission (the Writer and Checker are instructed accordingly); ask
 your DPO what existing registration data allows before contacting past participants. Paid advertising aimed at
 under-18s is heavily restricted on the major platforms.
+
+Retention programs never email, push or text an audience that includes children under 16: only in-app
+messages may reach them. `retention.yaml` does not load otherwise, and the Checker and the Publisher refuse
+such a template again.
 
 ## Platforms
 

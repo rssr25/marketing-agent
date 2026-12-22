@@ -67,6 +67,9 @@ def headline(event: str, item: ItemSummary) -> str:
         "vetoable": "Goes out automatically unless stopped",
     }
     where = item.channel + (f" / {item.audience}" if item.audience else "")
+    if item.kind == "retention_message":  # a template: the product sends it whenever someone qualifies
+        labels.update(published="Handed to the product", failed="Handing to the product failed")
+        return f"{labels.get(event, event)}: retention message template on {where}"
     return f"{labels.get(event, event)}: {item.kind.replace('_', ' ')} on {where} ({item.when_local})"
 
 

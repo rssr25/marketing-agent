@@ -24,12 +24,13 @@
 <h2>Programs</h2>
 {% for p in r.programs %}
 <div class="panel">
-  <h3 style="margin-top:0">{{ p.name }} <span class="chip">{{ p.audience }}</span> <span class="chip">{{ p.channel }}</span>{% if p.priority == 1 %} <span class="chip warn">start here</span>{% endif %}</h3>
+  <h3 style="margin-top:0">{{ p.name }} <span class="chip">{{ p.audience }}</span> <span class="chip">{{ p.channel | replace('_', '-') }}</span>{% if p.priority == 1 %} <span class="chip warn">start here</span>{% endif %}</h3>
   <dl class="meta">
     {% if p.stage %}<dt>Stage</dt><dd>{{ p.stage }}</dd>{% endif %}
     <dt>What they need</dt><dd>{{ p.need or '—' }}</dd>
     <dt>When</dt><dd>{{ p.trigger or '—' }}{% if p.events %} <span class="muted small">({{ p.events | join(', ') }})</span>{% endif %}</dd>
-    <dt>Messages</dt><dd>{{ p.messages or '—' }}</dd>
+    <dt>Messages</dt><dd>{% for m in p.messages %}{% if m.when %}<strong>{{ m.when }}:</strong> {% endif %}{{ m.says }}{% if not loop.last %}<br>{% endif %}{% else %}—{% endfor %}</dd>
+    {% if p.variables %}<dt>Filled in per person</dt><dd>{% for v in p.variables %}<code>{{ v.name }}</code> <span class="muted small">{{ v.means }}, e.g. {{ v.example }}</span>{% if not loop.last %}<br>{% endif %}{% endfor %}</dd>{% endif %}
     <dt>Limits</dt><dd>{{ p.limits or '—' }}</dd>
     <dt>Consent</dt><dd>{{ p.consent or '—' }}</dd>
     <dt>Hypothesis</dt><dd>{{ p.hypothesis or '—' }}</dd>

@@ -7,6 +7,9 @@
 | A model writes something false, off-brand or harmful | Facts-only prompts, rule checks (links, dates, placeholders, personal data), model review, human approval |
 | Content changes after approval (bug, agent, person) | Approval bound to the content SHA-256; the Publisher re-checks it |
 | Mass email sent without a person | Email autonomy is capped at one-tap in code; config cannot raise it |
+| A retention message reaching people without a person's approval | Retention message templates are capped at one-tap in code; the product receives only approved versions, each with its content hash |
+| A forged template reaching the product | The product webhook signs every body with HMAC-SHA256 (`X-Marketing-Agent-Signature`); the product checks it before storing anything |
+| Records about people reaching a model | Retention templates hold variables that the product fills in; agents see only what each variable means and an invented example |
 | Duplicate sends after a crash or retry | Atomic `scheduled -> publishing` claim; interrupted items are flagged, not resent; SMTP keeps a per-recipient delivery log |
 | Prompt injection through web pages, emails or comments | The Scout only sees search snippets as delimited data and can only propose candidates; onboarding sources (websites, repositories, documents) reach a model that can only draft files a person reviews; no agent that reads untrusted text holds credentials |
 | Another web page driving a dashboard without sign-in, or the onboarding interview | They listen on localhost only and answer only requests addressed to a localhost name, so DNS rebinding cannot reach them |

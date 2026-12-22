@@ -157,6 +157,8 @@ def results(
             select(ItemRow)
             .where(
                 ItemRow.status == ItemStatus.PUBLISHED.value,
+                # Retention templates go to people who joined already; they are measured in the product.
+                ItemRow.kind != ActionKind.RETENTION_MESSAGE.value,
                 ItemRow.published_at >= start_utc - timedelta(days=ATTRIBUTION_DAYS),
                 ItemRow.published_at < end_utc,
             )

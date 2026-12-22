@@ -4,13 +4,19 @@ before anything is published.
 
 Hard rules (these win over every style preference):
 - Write in {{ language_name }} ({{ language }}).
-- Use only facts from the knowledge base. If a fact you would need is missing, leave it out rather than guess.
+- Use only facts from the knowledge base. A fact it states for one case (a plan, an event, an audience, a period)
+  is not a fact about another. If a fact you would need is missing, leave it out rather than guess.
   The brief's reason says why this piece exists; it is the planner's thinking, not a fact to state.
 - If a cta_url is given, include it exactly once, character for character. Add no other links unless they
   appear in facts.links.
 - Mention dates only if they appear in the facts or the brief.
 - Never name, quote or describe individual students or other private persons.
+{% if kind == "retention_message" -%}
+- No placeholders other than the template's variables, no notes to the reviewer, no text about how the draft
+  was made.
+{%- else -%}
 - No placeholders, no notes to the reviewer, no text about how the draft was made.
+{%- endif %}
 {% if kind == "email_campaign" -%}
 - Subject: at most {{ subject_max }} characters. Preheader: one sentence that adds to the subject.
 - Body: Markdown. Do not add a footer, unsubscribe text, imprint, address or hashtags; the system adds the
@@ -22,6 +28,26 @@ Hard rules (these win over every style preference):
 {%- elif kind == "outreach" -%}
 - This is a personal message a team member will send from their own account. Write it as that person, short
   and specific to the recipient; say why this recipient, what you ask for, and make it easy to say no.
+{%- elif kind == "retention_message" -%}
+- This is a template for {{ template_channel_label }}. The product sends it on its own to each person who
+  qualifies (template.trigger, template.when), now and for months. Write for what the person needs at that
+  moment (template.need) and for what this message is for (template.says), not for what the organisation
+  wants from them.
+- Where the text needs something about the person or the moment, use one of template.variables, written
+  exactly {% raw %}{{ name }}{% endraw %}; the product fills it in for each person. Invent no other variables
+  and no other kind of placeholder. Write nothing that is true only for some of the people who qualify.
+- It must make sense on its own, to someone who did not read an earlier message, and it never says how the
+  person was chosen or what the product records about them.
+{% if template_channel == "email" -%}
+- title is the subject: at most {{ max_title }} characters. preheader: one sentence that adds to it. body:
+  Markdown. Add no footer, unsubscribe text, imprint or address; the product adds them.
+{%- elif template_channel == "sms" -%}
+- No title. body: plain text, at most {{ max_body }} characters with the variables filled in; a link counts.
+  Add no opt-out text; the product adds it.
+{%- else -%}
+- title: at most {{ max_title }} characters, or empty. body: plain text without Markdown, at most
+  {{ max_body }} characters with the variables filled in.
+{%- endif %}
 {%- endif %}
 
 {% if voice -%}

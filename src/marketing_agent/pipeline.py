@@ -27,9 +27,16 @@ from marketing_agent.agents.writer import Writer
 from marketing_agent.app import App
 from marketing_agent.clock import to_local
 from marketing_agent.db import Database, ItemRow, JobRunRow, LockRow, utcnow
-from marketing_agent.errors import AdapterError, LLMError
+from marketing_agent.errors import AdapterError, ConfigError, LLMError
 from marketing_agent.measurement import STATS_SOURCE
-from marketing_agent.models import WAITING_FOR_DRAFT, CheckReport, Content, ItemStatus
+from marketing_agent.models import (
+    TIMELESS_KINDS,
+    WAITING_FOR_DRAFT,
+    ActionKind,
+    CheckReport,
+    Content,
+    ItemStatus,
+)
 from marketing_agent.repository import content_values, get_item, transition
 from marketing_agent.signals import build_sources, upsert_points
 
@@ -104,7 +111,7 @@ class Pipeline:
         for item_id in ids:
             try:
                 self.prepare_one(item_id, run)
-            except LLMError as exc:
+            except (LLMError, ConfigError) as exc:  # this item cannot be written; the others still can
                 log.warning("writing %s failed: %s", item_id, exc)
                 run.errors.append(f"{item_id}: {exc}")
                 self._record_error(item_id, str(exc))
@@ -115,7 +122,8 @@ class Pipeline:
             item = get_item(session, item_id)
             observed = ItemStatus(item.status)
             if observed in WAITING_FOR_DRAFT:  # else a person moved it meanwhile; keep their decision
-                overdue = item.scheduled_for < self.app.clock.now()
+                timeless = ActionKind(item.kind) in TIMELESS_KINDS
+                overdue = item.scheduled_for < self.app.clock.now() and not timeless
                 target = ItemStatus.NEEDS_ATTENTION if overdue else observed
                 transition(session, item_id, {observed}, target, error=message)
             audit.record(session, "agent:writer", "write.failed", item_id, error=message)

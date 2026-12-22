@@ -23,6 +23,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from marketing_agent import __version__, audit
+from marketing_agent.agents.writer import CHANNEL_LABELS
 from marketing_agent.app import App
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ContactRow, ItemRow, JobRunRow, ReportRow, utcnow
@@ -40,6 +41,7 @@ from marketing_agent.repository import (
     set_setting,
     status_counts,
 )
+from marketing_agent.retention import fill, spec_of
 from marketing_agent.signals import summarize
 from marketing_agent.web.auth import (
     LOCAL_HOSTS,
@@ -230,6 +232,18 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
         )
         return rendered.html
 
+    def template_preview(item: ItemRow, content: Content | None) -> dict[str, Any] | None:
+        """A retention template as one person would see it, with the variables' examples filled in."""
+        spec = spec_of(item.brief) if item.kind == ActionKind.RETENTION_MESSAGE.value else None
+        if spec is None:
+            return None
+        return {
+            "spec": spec,
+            "channel": CHANNEL_LABELS.get(spec.channel, spec.channel),
+            "title": fill(content.subject or "", spec) if content else "",
+            "body": fill(content.body, spec) if content else "",
+        }
+
     @web.get("/items/{item_id}", response_class=HTMLResponse)
     def item_page(request: Request, item_id: str, msg: str | None = None) -> HTMLResponse:
         user = require_user(request)
@@ -261,6 +275,7 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
                 if content and item.kind == ActionKind.SOCIAL_POST.value
                 else None,
                 "limit": limit,
+                "template": template_preview(item, content),
                 "history": history,
                 "can_decide": user.role in DECIDERS,
                 "local_when_input": f"{local_when:%Y-%m-%dT%H:%M}",
@@ -281,9 +296,13 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
         user = require_role(request, *DECIDERS)
         with app.db.session() as session:
             status = app.approvals.approve(session, item_id, user.email, content_hash)
-        label = (
-            "Handed off; send it yourself" if status == ItemStatus.HANDED_OFF else "Approved and scheduled"
-        )
+            kind = get_item(session, item_id).kind
+        if status == ItemStatus.HANDED_OFF:
+            label = "Handed off; send it yourself"
+        elif kind == ActionKind.RETENTION_MESSAGE.value:
+            label = "Approved; it goes to the product with the next publish run"
+        else:
+            label = "Approved and scheduled"
         return back(f"/items/{item_id}", label)
 
     @web.post("/items/{item_id}/reject")
@@ -321,6 +340,17 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
         with app.db.session() as session:
             new_when = app.approvals.reschedule(session, item_id, user.email, local_to_utc(local, app.tz))
         return back(f"/items/{item_id}", f"Moved to {to_local(new_when, app.tz):%a %d %b %H:%M}")
+
+    @web.post("/items/{item_id}/retry")
+    def retry(request: Request, item_id: str, csrf: str = Form("")) -> Response:
+        """Hand a retention template whose hand-off failed to the product again."""
+        check_csrf(request, csrf)
+        user = require_role(request, *DECIDERS)
+        with app.db.session() as session:
+            if get_item(session, item_id).kind != ActionKind.RETENTION_MESSAGE.value:
+                raise ApprovalError("only retention message templates are handed off again this way")
+            app.approvals.reschedule(session, item_id, user.email, app.clock.now() + timedelta(seconds=5))
+        return back(f"/items/{item_id}", "It goes to the product with the next publish run")
 
     @web.post("/items/{item_id}/edit")
     def edit(
@@ -408,6 +438,7 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
                 "social_text": content.social_text()
                 if content and item.kind == ActionKind.SOCIAL_POST.value
                 else None,
+                "template": template_preview(item, content),
             },
         )
 

@@ -33,15 +33,18 @@ def approve_all(app) -> list[str]:
 def test_full_cycle_offline(app):
     pipeline = Pipeline(app)
     plan = pipeline.run_job("plan")
-    assert plan["created"] == 2
+    assert plan["created"] == 3  # an email, a post and the quickstart's retention message template
     prepared = pipeline.run_job("prepare")
-    assert prepared["submitted"] == 2
+    assert prepared["submitted"] == 3
     ids = approve_all(app)
     published = pipeline.run_job("publish")
-    assert published["published"] == 2
+    assert published["published"] == 3
     outbox = app.cfg.data_dir / "outbox"
     files = sorted(p.name for p in outbox.iterdir())
     assert any(f.endswith(".eml") for f in files) and any(f.endswith(".json") for f in files)
+    handed = [json.loads(p.read_text()) for p in outbox.glob("product-*.json")]
+    assert [h["template"] for h in handed] == ["first-puzzle/day-3/en"]
+    assert "{{ first_name }}" in handed[0]["body"] and "utm_" not in handed[0]["body"]
     with app.db.session() as session:
         for item_id in ids:
             assert get_item(session, item_id).status == ItemStatus.PUBLISHED.value

@@ -138,5 +138,7 @@ def load_season(path: Path | None, *, channels: set[str] | None = None) -> Seaso
             if trigger.action.channel not in channels:
                 unknown.add(trigger.action.channel)
         if unknown:
-            raise ConfigError(f"season plan refers to unknown or disabled channels: {sorted(unknown)}")
+            raise ConfigError(
+                f"season plan refers to unknown or disabled channels (email or social): {sorted(unknown)}"
+            )
     return plan

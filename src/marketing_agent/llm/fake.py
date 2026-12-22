@@ -107,6 +107,20 @@ class FakeProvider(LLMProvider):
         if item.get("kind") == "email_campaign":
             body = f"{intent}.\n\n{brief.get('angle', '')}\n\n[{program}]({url})" if url else f"{intent}."
             return {"subject": f"{program}: {intent}"[:80], "preheader": intent[:90], "body_markdown": body}
+        if item.get("kind") == "retention_message":
+            template = ctx.get("template", {})
+            names = [v["name"] for v in template.get("variables", [])]
+            greeting = f"Hi {{{{ {names[0]} }}}}, " if names else ""
+            text = f"{greeting}{template.get('says') or intent}."
+            if url and template.get("channel") != "push":
+                text += f" {url}"
+            limit = int(template.get("max_body") or 300)
+            title = "" if template.get("channel") == "sms" else str(template.get("program_name", ""))
+            return {
+                "title": title[: int(template.get("max_title") or 50)],
+                "preheader": "",
+                "body": text[:limit],
+            }
         if item.get("kind") == "outreach":
             return {
                 "recipient": brief.get("notes") or "partner organisation",
@@ -240,7 +254,9 @@ class FakeProvider(LLMProvider):
                  "need": "To see how the first task works.",
                  "trigger": "two days after signing up, no task finished",
                  "events": ["signed up", "task finished"], "channel": "email",
-                 "messages": "Day 2: how to finish the first task.",
+                 "messages": [{"when": "day 2", "says": "How to finish the first task."}],
+                 "variables": [{"name": "first_name", "means": "the first name they gave",
+                                "example": "Alex"}],
                  "limits": "once; not after a finished task", "consent": "opt-in at sign-up",
                  "hypothesis": "If we show the first step, more people finish one.",
                  "metric": "share who finish a task within 7 days", "holdout_percent": 10, "priority": 1},

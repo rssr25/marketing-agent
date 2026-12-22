@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
+from marketing_agent import text
+
 if TYPE_CHECKING:
     from marketing_agent.config import AppConfig
 
@@ -70,8 +72,7 @@ def tag_links(
 
 
 def slug(value: str, max_len: int = 60) -> str:
-    cleaned = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
-    return cleaned[:max_len] or "item"
+    return text.slug(value, max_len=max_len)
 
 
 @dataclass(frozen=True)

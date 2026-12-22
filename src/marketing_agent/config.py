@@ -128,7 +128,10 @@ class AudienceConfig(_Strict):
 
 
 class ChannelConfig(_Strict):
-    kind: Literal["email", "social"]
+    kind: Literal["email", "social", "product"] = Field(
+        description="email and social reach people; a product channel hands approved retention message "
+        "templates to the product, which sends them"
+    )
     type: str
     enabled: bool = True
     description: str = ""
@@ -197,7 +200,13 @@ class QuietHours(_Strict):
 
 
 def _default_autonomy() -> dict[str, AutonomyName]:
-    return {"email_campaign": "one_tap", "social_post": "one_tap", "outreach": "draft_only", "report": "auto"}
+    return {
+        "email_campaign": "one_tap",
+        "social_post": "one_tap",
+        "outreach": "draft_only",
+        "report": "auto",
+        "retention_message": "one_tap",
+    }
 
 
 class PolicyConfig(_Strict):
@@ -276,6 +285,7 @@ class AppConfig(_Strict):
     database: DatabaseConfig = Field(default_factory=DatabaseConfig)
     knowledge: PathConfig
     season: PathConfig | None = None
+    retention: PathConfig | None = None
     llm: LLMConfig
     channels: dict[str, ChannelConfig] = Field(default_factory=dict)
     approvals: ApprovalsConfig = Field(default_factory=ApprovalsConfig)
@@ -333,8 +343,17 @@ class AppConfig(_Strict):
     def season_file(self) -> Path | None:
         return self.resolve(self.season.path) if self.season else None
 
-    def enabled_channels(self) -> dict[str, ChannelConfig]:
-        return {k: v for k, v in self.channels.items() if v.enabled}
+    @property
+    def retention_file(self) -> Path | None:
+        return self.resolve(self.retention.path) if self.retention else None
+
+    def enabled_channels(self, *kinds: str) -> dict[str, ChannelConfig]:
+        """Enabled channels, only those of ``kinds`` when given."""
+        return {k: v for k, v in self.channels.items() if v.enabled and (not kinds or v.kind in kinds)}
+
+    def outbound_channels(self) -> dict[str, ChannelConfig]:
+        """The enabled channels that reach people directly: email and social, which the season plans for."""
+        return self.enabled_channels("email", "social")
 
     def database_url(self) -> str:
         url = self.database.url

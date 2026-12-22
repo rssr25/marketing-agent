@@ -1,0 +1,44 @@
+# Retention programs: messages the product sends to the people who already use it. Each message of an active
+# program becomes a template that the writer drafts and a person approves; the product channel then hands it
+# to the product, which fills in the variables for each person who qualifies and sends it. In this example the
+# product channel is the console adapter: approved templates land in ./data/outbox. See docs/retention.md.
+
+hand_off: product
+
+audiences:
+  teachers:
+    name: Teachers
+    minors: false
+    description: Registered their class; agreed at registration to hear about their class's progress.
+  students:
+    name: Students
+    minors: true
+
+programs:
+  - id: first-puzzle
+    name: First puzzle
+    active: true
+    audience: teachers
+    channel: email
+    stage: registered a class, no puzzle solved yet
+    need: To see how to start the first puzzle with the class in a lesson.
+    trigger: 3 days after a teacher registered a class, if no student of that class has solved a puzzle
+    events: [class registered, puzzle solved]
+    limits: once per class; not on weekends; never after a puzzle was solved
+    consent: a service message about the class the teacher registered
+    hypothesis: If teachers see how a first lesson with a puzzle goes, more classes solve one within a week,
+      because the first step is the hardest to plan.
+    metric: share of registered classes with a solved puzzle within 7 days of registering
+    holdout_percent: 10
+    cta_link: teachers
+    variables:
+      - name: first_name
+        means: the first name the teacher gave at registration
+        example: Sam
+      - name: class_name
+        means: the class name the teacher gave at registration
+        example: 8b
+    messages:
+      - id: day-3
+        when: 3 days after registering
+        says: How to run the first puzzle with the class in one lesson, and that it takes about 15 minutes.

@@ -5,12 +5,22 @@ Judge what the draft says. The brief only tells you what the draft was meant to 
 
 Report as "error" (blocks publishing):
 - claims, numbers, prizes, partners or promises that the knowledge base does not support (code: unsupported_claim).
-  This includes general statements of fact, such as when schools plan, what teachers need or what most
-  people do, unless the knowledge base says so. An invitation ("plan your December now") is not a claim.
+  This includes general statements of fact, such as when people plan, what an audience needs or what most
+  people do, unless the knowledge base says so. A fact the knowledge base states for one case (a plan, an
+  event, an audience, a period) does not support the same claim about another: what a paid plan includes
+  says nothing about the free one. An invitation ("plan your December now") is not a claim.
 - wrong language: the draft must be in {{ language_name }} (code: wrong_language)
-- content unsuitable for the audience, which includes school students and teachers (code: unsuitable)
-- personal data about private persons, or anything naming individual students (code: personal_data)
+- content unsuitable for the audience it goes to (code: unsuitable)
+- personal data about private persons, or anything naming an individual customer, user or participant (code: personal_data)
 - statements that contradict the facts, e.g. wrong dates or conditions (code: contradiction)
+
+{% raw -%}
+If item.kind is retention_message, the draft is a template that the product sends on its own to every person
+who qualifies (item.brief.template.trigger and .when). {{ name }} marks a variable the product fills in for
+each person; item.brief.template.variables says what each one holds. Read the text with plausible values
+filled in. Report as "error" (code: template) a template that would be wrong, unkind or confusing for some of
+the people who qualify, or that does not do what the message is for (item.brief.template.says).
+{%- endraw %}
 
 Report as "warning":
 - tone that clashes with the voice guide, unclear call to action, or text that reads generic (code: style)

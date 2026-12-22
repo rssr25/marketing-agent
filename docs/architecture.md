@@ -7,14 +7,15 @@
 | Onboarding | `onboarding/` | Guided interview (`marketing-agent onboard`): reads the product's sources, asks, drafts the plan and the retention strategy, writes the project files after review. Model only, no adapters. |
 | Knowledge base | `knowledge.py` | Facts, voice, FAQ, claims, assets. Read-only for agents; people edit it, ideally in git. |
 | Season plan | `season.py` | Phases with goals and weekly budgets, dated moments, metric triggers. |
+| Retention programs | `retention.py` | Messages the product sends to people who already use it (`retention.yaml`); each becomes a template item. |
 | Signals | `signals/` | Imports metrics (registrations, activity, ...) from CSV, HTTP or SQL into `signals`. |
 | Measurement | `measurement.py` | Matches sign-ups to channels, posts and emails by their UTM tags; email statistics as signals. |
-| Planner | `agents/planner.py` | Moments and triggers deterministically, then model proposals within the remaining budget. |
-| Writer | `agents/writer.py` | Drafts per channel and language; tags own links with UTM parameters. |
+| Planner | `agents/planner.py` | Moments, triggers and retention templates deterministically, then model proposals within the remaining budget. |
+| Writer | `agents/writer.py` | Drafts per channel and language; tags own links with UTM parameters. Retention templates use the variables the product fills in. |
 | Checker | `agents/checker.py` | Rule checks, then a model review. Errors block; warnings inform. |
 | Approval service | `approvals.py` | Autonomy levels, content-hash-bound approvals, signed links, veto, reschedule, edit. |
 | Policy engine | `policy.py` | Autonomy ceilings, quiet hours, weekdays, blackout dates, caps, audience cooldowns. |
-| Publisher | `agents/publisher.py` | The only component that uses credentials. Pre-flight checks, sending, retries, email statistics. |
+| Publisher | `agents/publisher.py` | The only component that uses credentials. Pre-flight checks, sending, retries, email statistics; hands retention templates to the product. |
 | Analyst | `agents/analyst.py` | Weekly report from signals, measurement results and the publishing history. |
 | Scout | `agents/scout.py` | Web search for channels and partners; proposes candidates only. |
 | Pipeline | `pipeline.py` | Jobs with lease locks and run records; the write-check-rewrite loop. |
@@ -36,15 +37,18 @@ needs_attention ◀──edit─────┘   draft_only items: approve ─�
   them back to `pending_approval`.
 * An item stuck in `publishing` for 30 minutes becomes `needs_attention`: the provider may or may not have
   sent it, so a person checks before retrying.
+* A retention message template has no send time: once approved it is `scheduled` for the next `publish` run,
+  which hands it to the product. `published` means the product has it. When `retention.yaml` changes, open
+  drafts of the earlier version become `cancelled`.
 
 ## Jobs
 
 | Job | Default schedule | What it does |
 | --- | --- | --- |
 | `signals` | 02:00 daily | Import metrics for the lookback window and the statistics of recent email campaigns (idempotent upsert). |
-| `plan` | 02:30 daily | Create items for the planning horizon. |
+| `plan` | 02:30 daily | Create items for the planning horizon, and a template item for each new or changed retention message. |
 | `prepare` | every 15 min | Write, check, rewrite, submit for approval, notify. |
-| `publish` | every 5 min | Send due, approved items. |
+| `publish` | every 5 min | Send due, approved items; hand approved retention templates to the product. |
 | `analyst` | Monday 08:00 | Weekly report to the dashboard, a Markdown file, and notifiers. |
 | `scout` | off | Search for channel candidates. |
 
