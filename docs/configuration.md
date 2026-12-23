@@ -159,9 +159,21 @@ style:
 ## `brand`
 
 How emails look. Campaigns and retention email templates share one layout: a logo or the product's name at the
-top, a white card with the headline, the text and one button, and a footer with the unsubscribe link, legal
-notice, privacy notice and the sender's address. It is built from tables with inline styles, so it holds in Gmail,
-Apple Mail and Outlook, and it narrows to one column on a phone. Each email also has a plain-text part.
+top, a white card with a picture (if the writer picked one from your library), the headline, the text, one
+button and the closing words, and a footer that says why the person gets it, with the unsubscribe link, legal
+notice, privacy notice and the sender's address. It is built from tables with inline styles, so it holds in
+Gmail, Apple Mail and Outlook, and it narrows to one column on a phone. Each email also has a plain-text part.
+
+The text of an email is Markdown, and the layout draws some of it as designed blocks. The writer uses them, and
+so can you when you change an email:
+
+| Markdown | What it becomes |
+| --- | --- |
+| `1. **Open the sample.** It has your name already.` | Numbered steps |
+| `- **When:** 5 October, 10:00` | A table of details |
+| the same with a sentence or two after each label | Highlights with small headings |
+| `> Only until Friday.` | A coloured box |
+| `> **40%** less waste than last year` | A box with the number in large |
 
 ```yaml
 brand:

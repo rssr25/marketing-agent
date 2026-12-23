@@ -113,7 +113,9 @@ class FakeProvider(LLMProvider):
                 "headline": intent[:60],
                 "body_markdown": body,
                 "cta_label": f"Open {product}"[:40] if url else "",
+                "sign_off": f"The {product} team",
                 "footer_note": f"You get this email because you asked for news about {product}.",
+                "asset_ids": [],
             }
         if item.get("kind") == "retention_message":
             template = ctx.get("template", {})
@@ -133,6 +135,7 @@ class FakeProvider(LLMProvider):
                 "headline": str(template.get("program_name", "")) if email else "",
                 "body": text[:limit],
                 "cta_label": f"Open {product}"[:40] if button else "",
+                "sign_off": f"The {product} team" if email else "",
                 "footer_note": f"You get this email because you use {product}." if email else "",
             }
         if item.get("kind") == "outreach":

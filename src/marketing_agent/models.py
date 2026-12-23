@@ -124,15 +124,15 @@ class MediaRef(BaseModel):
 
 # Fields added after approvals were first stored: left out of the hash while empty, so that content
 # approved before they existed keeps its hash.
-_HASHED_WHEN_SET = ("headline", "cta_label", "cta_url", "footer_note")
+_HASHED_WHEN_SET = ("headline", "cta_label", "cta_url", "sign_off", "footer_note")
 
 
 class Content(BaseModel):
     """What gets published. ``body`` is Markdown for email and outreach, plain text for social posts.
 
-    An email also has a headline, one call to action (a button with ``cta_label``, leading to ``cta_url``)
-    and, for a template the product sends, ``footer_note``: why the person gets it. The layout around
-    them is code (``rendering``), so no model writes HTML."""
+    An email also has a headline, one call to action (a button with ``cta_label``, leading to ``cta_url``),
+    a ``sign_off`` below it, and a ``footer_note``: why the person gets it. The layout around them is code
+    (``rendering``), so no model writes HTML."""
 
     subject: str | None = None
     preheader: str | None = None
@@ -140,6 +140,7 @@ class Content(BaseModel):
     body: str
     cta_label: str | None = None
     cta_url: str | None = None
+    sign_off: str | None = None
     footer_note: str | None = None
     hashtags: list[str] = Field(default_factory=list)
     media: list[MediaRef] = Field(default_factory=list)

@@ -43,7 +43,7 @@ _VARIABLE_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PAYLOAD_SCHEMA = 1
 # Every email template links to the person's own way to stop such emails; the product fills it in.
 UNSUBSCRIBE_VARIABLE = "unsubscribe_url"
-_FILLED = ("subject", "preheader", "headline", "body", "cta_label", "footer_note")
+_FILLED = ("subject", "preheader", "headline", "body", "cta_label", "sign_off", "footer_note")
 
 
 class _Strict(BaseModel):
@@ -380,6 +380,7 @@ def hand_off_payload(
         "body": content.body,
         "body_format": "markdown" if spec.channel == "email" else "text",
         "cta": cta,
+        "sign_off": content.sign_off or "",
         "footer_note": content.footer_note or "",
         "html": html,
         "text": text,

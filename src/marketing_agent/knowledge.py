@@ -24,6 +24,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from marketing_agent.errors import ConfigError
+from marketing_agent.models import MediaRef
 from marketing_agent.utm import find_urls
 
 MAX_DOC_CHARS = 12_000
@@ -87,6 +88,11 @@ class Asset(BaseModel):
         if isinstance(self.alt, dict):
             return self.alt.get(language) or next(iter(self.alt.values()), "")
         return self.alt
+
+    def media(self, language: str) -> MediaRef:
+        """The picture as a message in ``language`` carries it."""
+        alt = self.alt_for(language)
+        return MediaRef(url=self.url, alt=alt, asset_id=self.id, ai_generated=self.ai_generated)
 
 
 @dataclass

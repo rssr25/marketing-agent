@@ -1,0 +1,37 @@
+{# The designed parts of an email's text (rendering/body.py decides which): tables, so that Outlook draws them
+   like everyone else. Takes `blocks`, `b` (the brand's look) and `direction`. The values are HTML from there. #}
+{%- set font = "font-family: " ~ b.font_stack ~ ";" %}
+{%- set words = font ~ " font-size: 16px; line-height: 24px; color: " ~ b.text_color ~ ";" %}
+{%- set title = "font-weight: 700; color: " ~ b.heading_color ~ ";" %}
+{%- macro table(margin) %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: {{ margin }};">{% endmacro %}
+{%- macro named(row) %}{% if row.label %}<strong style="{{ title }}">{{ row.label | safe }}</strong>{% if row.text %}<br>{% endif %}{% endif %}{{ row.text | safe }}{% endmacro %}
+{%- for block in blocks %}
+{%- if block.kind == "steps" %}
+{{ table("4px 0 8px") }}
+{% for row in block.rows %}<tr>
+<td width="46" valign="top" style="padding: 0 0 18px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" width="30" height="30" bgcolor="{{ b.color }}" style="width: 30px; height: 30px; border-radius: 15px; background-color: {{ b.color }}; {{ font }} font-size: 15px; line-height: 30px; font-weight: 700; color: {{ b.button_text }};">{{ row.number }}</td></tr></table></td>
+<td valign="top" style="padding: 3px 0 18px; {{ words }}">{{ named(row) }}</td>
+</tr>
+{% endfor %}</table>
+{%- elif block.kind == "highlights" %}
+{{ table("4px 0 8px") }}
+{% for row in block.rows %}<tr>
+<td width="26" valign="top" style="padding: 7px 0 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td width="10" height="10" bgcolor="{{ b.color }}" style="width: 10px; height: 10px; font-size: 1px; line-height: 1px; background-color: {{ b.color }};">&nbsp;</td></tr></table></td>
+<td valign="top" style="padding: 0 0 16px; {{ words }}">{{ named(row) }}</td>
+</tr>
+{% endfor %}</table>
+{%- elif block.kind == "details" %}
+{{ table("4px 0 24px") }}
+{% for row in block.rows %}{% set line = ("border-top: 1px solid #e5e7eb; " if loop.first else "") ~ "border-bottom: 1px solid #e5e7eb;" %}<tr>
+<td class="label" width="32%" valign="top" style="padding: 11px {{ "0 11px 12px" if direction == "rtl" else "12px 11px 0" }}; {{ line }} {{ font }} font-size: 14px; line-height: 24px; color: #4b5563;">{{ row.label | safe }}</td>
+<td valign="top" style="padding: 11px 0; {{ line }} {{ words }} font-weight: 600;">{{ row.text | safe }}</td>
+</tr>
+{% endfor %}</table>
+{%- elif block.kind in ("box", "figure") %}
+{{ table("4px 0 24px") }}<tr>
+<td bgcolor="{{ b.tint }}" style="padding: 18px 22px; border-radius: 8px; background-color: {{ b.tint }}; {{ words }}">{% if block.kind == "figure" %}{% for row in block.rows %}<span style="font-size: 38px; line-height: 46px; font-weight: 700; color: {{ b.link_color }};">{{ row.label | safe }}</span><br>{{ row.text | safe }}{% endfor %}{% else %}{{ block.html | safe }}{% endif %}</td>
+</tr></table>
+{%- else %}
+{{ block.html | safe }}
+{%- endif %}
+{%- endfor %}

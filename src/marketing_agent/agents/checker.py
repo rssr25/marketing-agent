@@ -196,6 +196,7 @@ class Checker:
             content.headline or "",
             content.body,
             content.cta_label or "",
+            content.sign_off or "",
             content.footer_note or "",
         ]
         full_text = "\n".join(part for part in text_parts if part)

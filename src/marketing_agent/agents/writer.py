@@ -39,7 +39,11 @@ class EmailDraft(BaseModel):
     headline: str = Field(default="", description="the one idea in a few words, above the text")
     body_markdown: str
     cta_label: str = Field(default="", description="what the button says; empty when there is no cta_url")
+    sign_off: str = Field(
+        default="", description="below the button: who writes, after a closing line at most"
+    )
     footer_note: str = Field(default="", description="why the person gets this email, in one sentence")
+    asset_ids: list[str] = Field(default_factory=list, description="at most one picture for the top")
 
 
 class SocialDraft(BaseModel):
@@ -62,6 +66,7 @@ class TemplateDraft(BaseModel):
     headline: str = Field(default="", description="emails only: the one idea in a few words, above the text")
     body: str = Field(description="Markdown for an email; plain text otherwise")
     cta_label: str = Field(default="", description="what the button says, when there is a cta_url")
+    sign_off: str = Field(default="", description="emails only: who writes, after a closing line at most")
     footer_note: str = Field(default="", description="emails only: why the person gets this email")
 
 
@@ -136,7 +141,7 @@ class Writer:
             context["template"] = spec.model_dump(
                 mode="json", exclude={"version", "consent", "hypothesis", "metric", "holdout_percent"}
             )
-        if kind == ActionKind.SOCIAL_POST:
+        if kind in (ActionKind.SOCIAL_POST, ActionKind.EMAIL_CAMPAIGN):
             context["available_assets"] = [
                 {"id": a.id, "alt": a.alt_for(item.language), "tags": a.tags}
                 for a in kb.assets_for(item.channel)
@@ -157,7 +162,9 @@ class Writer:
                 body=e.body_markdown.strip(),
                 cta_label=(e.cta_label.strip() or None) if button else None,
                 cta_url=cta_url if button else None,
+                sign_off=e.sign_off.strip() or None,
                 footer_note=e.footer_note.strip() or None,
+                media=self._pictures(e.asset_ids[:1], item.language),
             )
         elif kind == ActionKind.RETENTION_MESSAGE:
             assert spec is not None
@@ -169,6 +176,7 @@ class Writer:
                 body=t.body.strip(),
                 cta_label=(t.cta_label.strip() or None) if button else None,
                 cta_url=cta_url if button else None,
+                sign_off=(t.sign_off.strip() or None) if email else None,
                 footer_note=(t.footer_note.strip() or None) if email else None,
             )  # no UTM tags: retention is measured against the comparison group, not by conversions
         elif kind == ActionKind.OUTREACH:
@@ -179,20 +187,14 @@ class Writer:
         else:
             s = complete_json(llm, system=system, user=user, schema=SocialDraft)
             tags = list(dict.fromkeys(t.strip().lstrip("#") for t in s.hashtags if t.strip()))
-            media: list[MediaRef] = []
-            for asset_id in s.asset_ids:
-                asset = kb.asset(asset_id)
-                if asset is not None:
-                    media.append(
-                        MediaRef(
-                            url=asset.url,
-                            alt=asset.alt_for(item.language),
-                            asset_id=asset.id,
-                            ai_generated=asset.ai_generated,
-                        )
-                    )
-            content = Content(body=s.text.strip(), hashtags=tags, media=media)
+            content = Content(
+                body=s.text.strip(), hashtags=tags, media=self._pictures(s.asset_ids, item.language)
+            )
         return self.tag(item, content)
+
+    def _pictures(self, asset_ids: list[str], language: str) -> list[MediaRef]:
+        assets = (self.app.kb.asset(asset_id) for asset_id in asset_ids)
+        return [asset.media(language) for asset in assets if asset is not None]
 
     def tag(self, item: ItemRow, content: Content) -> Content:
         """Add UTM parameters to links that point at your own domains."""
@@ -218,7 +220,5 @@ class Writer:
                 content=tags.content,
             )
 
-        update = {"body": tagged(content.body)}
-        if content.cta_url:
-            update["cta_url"] = tagged(content.cta_url)
-        return content.model_copy(update=update)
+        parts = {"body": content.body, "sign_off": content.sign_off, "cta_url": content.cta_url}
+        return content.model_copy(update={key: tagged(text) for key, text in parts.items() if text})

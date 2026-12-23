@@ -98,6 +98,7 @@ Rules the code enforces, whatever the file says:
 | `headline` | the one idea, above the text | none | none | none |
 | `body` | Markdown | plain text | plain text | plain text, with the link |
 | `cta` | the button | a button | none | none |
+| `sign_off` | who writes, below the button | none | none | none |
 | `footer_note` | why the person gets it | none | none | none |
 
 The button leads to the program's `cta_link`. An email template also goes to the product as a finished email
@@ -146,6 +147,7 @@ channels:
   "body": "Hi {{ first_name }}, …",
   "body_format": "markdown",
   "cta": {"label": "Write the first invoice", "url": "https://example.org/first-invoice"},
+  "sign_off": "Mara from Example Invoices",
   "footer_note": "You get this email because you opened an account.",
   "html": "<!DOCTYPE html>…",
   "text": "…",

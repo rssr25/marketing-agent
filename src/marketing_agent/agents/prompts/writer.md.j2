@@ -7,9 +7,21 @@ ROLE: writer
 - preheader: one sentence that continues the subject without repeating it.
 - headline: the email's one idea in a few words, as the reader would put it. It may say what the subject
   says in other words; never a side point.
-- body: Markdown. Short paragraphs of one to three sentences, the most important one first; a list only for
-  steps or several items; no headings in a short email. Speak to the reader directly and sign off as the
-  voice guide says.
+- body: Markdown. Open with what makes this matter to the reader now, then what they need to believe or do it,
+  and end where the button takes over: no signature there. Short paragraphs of one to three sentences; no
+  headings in a short email. Speak to the reader directly.
+- The layout turns some Markdown into designed blocks. Use one where the content has that shape, at most two in
+  one email, and never for decoration:
+  - a numbered list becomes steps. Only for what the reader does in order; open each with a few bold words and
+    a full stop ("1. **Open the sample.** It has your name already.").
+  - a list whose points open with a bold label and a colon becomes a table: the facts of an event, an offer or
+    an order, a few words each ("- **When:** 5 October, 10:00"). With a sentence or two behind each label it
+    becomes highlights with small headings.
+  - a quote (">") becomes a coloured box for the one thing nobody should miss, in a sentence or two. When it
+    opens with a short bold number ("> **40%** less waste than last year"), that number stands there in large;
+    only a number the facts state.
+- sign_off: what stands below the button: who writes, as the voice guide says, after one closing sentence at
+  most. Many readers stop at the button, so put nothing there that they need.
 - Add no footer, unsubscribe text, imprint, address or hashtags: {{ footer_by }}.
 - footer_note: one sentence on why the person gets this email, from {{ footer_from }}.
 {%- endmacro %}
@@ -42,6 +54,8 @@ Hard rules (these win over every style preference):
 {%- endif %}
 {% if kind == "email_campaign" -%}
 {{ email_rules("subject", subject_max, "the layout adds the footer", 'item.audience_description, spoken to that person ("You get this email because you asked for our news."), and nothing it does not say') }}
+- asset_ids: at most one of available_assets, shown across the top of the email. Pick one only when it shows
+  what this email is about; leave it empty otherwise.
 {%- elif kind == "social_post" -%}
 - The post itself (the text field) is plain text without Markdown, at most {{ max_length }} characters
   including hashtags. Put hashtags in the hashtags list, without the # sign, at most {{ max_hashtags }}.

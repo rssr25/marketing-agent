@@ -25,15 +25,22 @@
       {% endif %}
       <label for="body">Text</label>
       <textarea id="body" name="body" rows="{{ 16 if email or r.pic.view == 'letter' else 10 }}" required>{{ c.body }}</textarea>
-      {% if email %}<p class="hint">**bold**, *italic*, [a link](https://…), and lines that start with - for a list.</p>{% endif %}
+      {% if email %}<details class="plain"><summary>What the layout makes of your text</summary><dl class="facts">
+        <dt>**bold**, *italic*</dt><dd><b>bold</b>, <i>italic</i></dd>
+        <dt>[words](https://…)</dt><dd>a link</dd>
+        <dt>1. First</dt><dd>numbered steps</dd>
+        <dt>- **When:** Friday</dt><dd>a table of details; with longer texts, points with small headings</dd>
+        <dt>&gt; Not to be missed</dt><dd>a coloured box</dd>
+        <dt>&gt; **40%** less waste</dt><dd>a box with the number in large</dd></dl></details>{% endif %}
       {% if c.cta_url %}<label for="cta_label">Button</label><input type="text" id="cta_label" name="cta_label" value="{{ c.cta_label or '' }}"><p class="hint">It leads to {{ c.cta_url | truncate(90) }}</p>{% endif %}
-      {% if r.spec and email %}<label for="footer_note">Why they get this email, at the bottom</label><input type="text" id="footer_note" name="footer_note" value="{{ c.footer_note or '' }}">{% endif %}
+      {% if email %}<label for="sign_off">Closing words, below the button</label><textarea id="sign_off" name="sign_off" rows="2">{{ c.sign_off or '' }}</textarea>
+      <label for="footer_note">Why they get this email, at the bottom</label><input type="text" id="footer_note" name="footer_note" value="{{ c.footer_note or '' }}">{% endif %}
       {% if r.spec and r.spec.variables %}<p class="hint">Your product fills in {% for v in r.spec.variables %}<code>{{ '{{ ' ~ v.name ~ ' }}' }}</code> ({{ v.means | plain }}){{ ', ' if not loop.last }}{% endfor %}.</p>{% endif %}
       {% if r.pic.view == 'post' %}
       <label for="hashtags">Hashtags</label><input type="text" id="hashtags" name="hashtags" value="{{ c.hashtags | join(' ') }}">
-      {% if assets %}{% set chosen = c.media | map(attribute='asset_id') | list %}
-      <fieldset><legend>Pictures</legend>{% for a in assets %}<label class="pick"><input type="checkbox" name="asset_ids" value="{{ a.id }}"{% if a.id in chosen %} checked{% endif %}><img src="{{ a.url }}" alt="{{ a.alt_for(r.item.language) or a.id }}"></label>{% endfor %}</fieldset>{% endif %}
       {% endif %}
+      {% if assets %}{% set chosen = c.media | map(attribute='asset_id') | list %}
+      <fieldset><legend>{{ 'Picture at the top' if email else 'Pictures' }}</legend>{% if email %}<label class="pick none"><input type="radio" name="asset_ids" value=""{% if not chosen %} checked{% endif %}> None</label>{% endif %}{% for a in assets %}<label class="pick"><input type="{{ 'radio' if email else 'checkbox' }}" name="asset_ids" value="{{ a.id }}"{% if a.id in chosen %} checked{% endif %}><img src="{{ a.url }}" alt="{{ a.alt_for(r.item.language) or a.id }}"></label>{% endfor %}</fieldset>{% endif %}
       <button class="ok">Save and check it</button>
       <p class="fine">{% if r.card.tone == 'going' %}It needs a new OK after this. {% endif %}<a href="{{ at }}/items/{{ r.card.id }}">Leave it as it was</a></p>
     </div>

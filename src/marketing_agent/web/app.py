@@ -33,7 +33,7 @@ from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ContactRow, ItemRow, JobRunRow, ReportRow, utcnow
 from marketing_agent.errors import ApprovalError, MarketingAgentError, NotFoundError
 from marketing_agent.measurement import metric_name
-from marketing_agent.models import WAITING_FOR_DRAFT, ActionKind, Content, ItemStatus, MediaRef
+from marketing_agent.models import WAITING_FOR_DRAFT, ActionKind, Content, ItemStatus
 from marketing_agent.pipeline import JOBS, Pipeline
 from marketing_agent.rendering import EmailLook, footer_text, page_markdown_to_html
 from marketing_agent.repository import (
@@ -98,6 +98,7 @@ class Draft:
         preheader: str = Form(""),
         headline: str = Form(""),
         cta_label: str = Form(""),
+        sign_off: str = Form(""),
         footer_note: str = Form(""),
         hashtags: str = Form(""),
         recipient: str = Form(""),
@@ -108,6 +109,7 @@ class Draft:
         self.preheader = preheader
         self.headline = headline
         self.cta_label = cta_label
+        self.sign_off = sign_off
         self.footer_note = footer_note
         self.hashtags = hashtags
         self.recipient = recipient
@@ -365,7 +367,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
                 "editable": editable,
                 "editing": edit and editable,
                 "assets": app.kb.assets_for(item.channel)
-                if item.kind == ActionKind.SOCIAL_POST.value
+                if item.kind in (ActionKind.SOCIAL_POST.value, ActionKind.EMAIL_CAMPAIGN.value)
                 else [],
             },
         )
@@ -452,18 +454,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
 
     def edited(item: ItemRow, draft: Draft) -> Content:
         """The form as content. What a person cannot change there, such as where the button leads, stays."""
-        media = []
-        for asset_id in draft.asset_ids:
-            asset = app.kb.asset(asset_id)
-            if asset:
-                media.append(
-                    MediaRef(
-                        url=asset.url,
-                        alt=asset.alt_for(item.language),
-                        asset_id=asset.id,
-                        ai_generated=asset.ai_generated,
-                    )
-                )
+        chosen = (app.kb.asset(asset_id) for asset_id in draft.asset_ids)
         before = content_of(item)
         cta_url = before.cta_url if before else None  # the link comes from the brief, not the form
         return Content(
@@ -473,9 +464,10 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
             body=draft.body.replace("\r\n", "\n").strip(),
             cta_label=(draft.cta_label.strip() or None) if cta_url else None,
             cta_url=cta_url,
+            sign_off=draft.sign_off.replace("\r\n", "\n").strip() or None,
             footer_note=draft.footer_note.strip() or None,
             hashtags=[t.strip().lstrip("#") for t in draft.hashtags.replace(",", " ").split() if t.strip()],
-            media=media,
+            media=[asset.media(item.language) for asset in chosen if asset],
             recipient=draft.recipient.strip() or None,
         )
 

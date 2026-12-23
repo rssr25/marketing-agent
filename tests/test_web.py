@@ -14,7 +14,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from marketing_agent.db import ContactRow, JobRunRow
-from marketing_agent.models import ItemStatus
+from marketing_agent.knowledge import Asset
+from marketing_agent.models import ActionKind, Content, ItemStatus
 from marketing_agent.repository import get_item
 from marketing_agent.web.app import create_app
 from marketing_agent.web.auth import hash_password, verify_password
@@ -298,6 +299,40 @@ def test_edit_reruns_checks(client, web_app):
         row = get_item(session, item_id)
     assert row.status == ItemStatus.PENDING_APPROVAL.value
     assert "utm_source=linkedin" in row.content["body"]
+
+
+def test_editing_an_email_keeps_every_part_of_it(client, web_app):
+    login(client)
+    bowl = Asset(id="bowl", url="https://example.org/bowl.png", alt="A bowl")
+    web_app.kb.assets.append(bowl)
+    email = Content(
+        subject="Hello",
+        body="Try it: https://example.org/signup",
+        sign_off="Warm regards\nThe team",
+        footer_note="You get this email because you asked for our news.",
+        media=[bowl.media("en")],
+    )
+    item_id = add_item(
+        web_app,
+        kind=ActionKind.EMAIL_CAMPAIGN,
+        channel="newsletter",
+        audience="customers",
+        when=T0 + timedelta(days=1),
+        content=email,
+    )
+    page = client.get(f"/items/{item_id}?edit=1").text
+    assert "Closing words, below the button" in page and 'asked for our news."' in page
+    assert re.search(r'type="radio" name="asset_ids" value="bowl" checked', page)
+    form = {"subject": "Hello again", "body": email.body, "sign_off": "Warm regards\r\nThe team"}
+    form |= {"footer_note": email.footer_note or "", "asset_ids": "bowl", "csrf": csrf_of(page)}
+    client.post(f"/items/{item_id}/edit", data=form)
+    with web_app.db.session() as session:
+        saved = Content.model_validate(get_item(session, item_id).content)
+    assert saved.subject == "Hello again" and saved.media == email.media
+    assert (saved.sign_off, saved.footer_note) == (email.sign_off, email.footer_note)
+    client.post(f"/items/{item_id}/edit", data=form | {"asset_ids": ""})
+    with web_app.db.session() as session:
+        assert get_item(session, item_id).content["media"] == []
 
 
 def test_pause_and_resume_roles(client, web_app):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from marketing_agent.models import Content
-from marketing_agent.rendering import markdown_to_html, markdown_to_text, page_markdown_to_html, render_email
+from marketing_agent.rendering import markdown_to_text, page_markdown_to_html, render_email
 from marketing_agent.text import slug
 from marketing_agent.utm import add_utm, find_urls, tag_links
 
@@ -53,11 +53,10 @@ def test_social_text_appends_missing_hashtags():
     assert c.social_text() == "Hello #STEM\n\n#AI"
 
 
-def test_pages_render_tables_and_emails_stay_plain():
+def test_pages_render_tables_but_no_html_of_a_model():
     table = "| Source | Registrations |\n| --- | ---: |\n| newsletter | 5 |\n"
     page = page_markdown_to_html(table)
     assert "<table>" in page and "<td>newsletter</td>" in page
-    assert "<table>" not in markdown_to_html(table)
     assert "<script>" not in page_markdown_to_html("<script>alert(1)</script>")
 
 

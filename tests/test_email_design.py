@@ -10,8 +10,9 @@ from pydantic import ValidationError
 
 from marketing_agent.config import BrandConfig
 from marketing_agent.languages import FOOTER_KEYS
-from marketing_agent.models import Content
+from marketing_agent.models import Content, MediaRef
 from marketing_agent.rendering import EmailLook, contrast, render_email
+from marketing_agent.rendering.body import Block, email_blocks
 
 
 def email(**fields: str) -> Content:
@@ -37,6 +38,106 @@ def test_an_email_has_a_headline_a_button_and_the_footer(app):
     assert 'href="{{ unsubscribe_url }}"' in html and "Keep your stats" in html.split("<body")[1][:600]
     assert rendered.text.startswith("Keep your stats\n\nHello.")
     assert "Choose your plan: https://example.org/plans" in rendered.text
+
+
+def drawn(markdown: str) -> list[Block]:
+    return email_blocks(markdown, EmailLook.of(BrandConfig(), "P"))
+
+
+def test_a_numbered_list_becomes_steps():
+    (steps,) = drawn(
+        "1. **Open the sample.** It has your name.\n2. **Change it:** the client, the price\n3. Send it."
+    )
+    assert steps.kind == "steps"
+    assert [(row.number, row.label, row.text) for row in steps.rows[:2]] == [
+        (1, "Open the sample", "It has your name."),
+        (2, "Change it", "The client, the price"),  # it stands on its own line, so it starts like one
+    ]
+    assert steps.rows[2].label == "" and "Send it." in steps.rows[2].text
+    (rest,) = drawn("4. Four\n5. Five")
+    assert [row.number for row in rest.rows] == [4, 5]
+
+
+def test_points_with_labels_become_details_or_highlights():
+    (details,) = drawn("- **When:** 5 October, 10:00\n- **Where** \u2013 [online](https://example.org/x)")
+    assert details.kind == "details"
+    assert [row.label for row in details.rows] == ["When", "Where"]
+    assert (
+        details.rows[0].text == "5 October, 10:00" and 'href="https://example.org/x"' in details.rows[1].text
+    )
+    long = "It shows each attempt, the error it ended in and when the next one starts, so nobody reads logs."
+    (highlights,) = drawn(f"- **A timeline.** {long}\n- **Less memory:** only the next hour")
+    assert highlights.kind == "highlights" and highlights.rows[0].text == long
+    assert highlights.rows[1].text == "Only the next hour"
+
+
+@pytest.mark.parametrize(
+    "markdown",
+    [
+        "- one\n- two",
+        "- **Five invoices** a month are free\n- **Unlimited** ones cost 9 euros",  # the start of a sentence
+        "- **When:** Friday\n- bring a friend",  # only some points have a label
+        "- **Bold**\n- **Bolder**",
+    ],
+)
+def test_other_lists_stay_lists(markdown):
+    (block,) = drawn(markdown)
+    assert block.kind == "text" and block.html.startswith("<ul") and block.html.count("<li") == 2
+    assert block.html.count("<strong>") == markdown.count("**") / 2
+
+
+def test_a_quote_becomes_a_box_and_its_number_stands_large():
+    (box,) = drawn("> Only until Friday.")
+    assert box.kind == "box" and "Only until Friday." in box.html
+    (figure,) = drawn("> **40%** less waste than last year")
+    assert figure.kind == "figure"
+    assert (figure.rows[0].label, figure.rows[0].text) == ("40%", "less waste than last year")
+    assert [b.kind for b in drawn("> **Good to know:** it is free")] == ["box"]
+    assert [b.kind for b in drawn("> **40%** less\n>\n> And more.")] == ["box"]
+
+
+def test_the_blocks_reach_the_email_and_its_plain_text(app):
+    body = "Hi,\n\n1. **Open it.** Now.\n\n- **When:** Friday\n\n> **9 euros** a month\n\n<b>no</b>"
+    sent = render_email(
+        Content(
+            subject="S",
+            body=body,
+            sign_off="Warm regards\nThe team",
+            cta_label="Go",
+            cta_url="https://x.org/",
+        ),
+        app.kb,
+        language="en",
+        unsubscribe="u",
+        brand=BrandConfig(color="#0f766e"),
+    )
+    html = sent.html
+    assert ">1</td>" in html and 'class="label"' in html and ">9 euros</span>" in html
+    assert "&lt;b&gt;no" in html and "<b>no" not in html  # HTML from a model stays text
+    assert "Warm regards<br />" in html and html.index(">Go</a>") < html.index("Warm regards")
+    assert "> " not in sent.text and "9 euros a month" in sent.text and "1. Open it. Now." in sent.text
+    assert "Go: https://x.org/\n\nWarm regards\nThe team\n\n--" in sent.text
+
+
+@pytest.mark.parametrize("background", ["#f3f4f6", "#111827", "#7c3aed", "#ffffff"])
+def test_the_footer_reads_on_any_background(background):
+    look = EmailLook.of(BrandConfig(background=background, text_color="#111827", color="#111827"), "P")
+    assert contrast(look.muted, background) >= 4.5 and contrast(look.color_on_background, background) >= 3
+
+
+def test_a_white_brand_colour_does_not_vanish():
+    assert EmailLook.of(BrandConfig(color="#ffffff"), "P").color == "#1f2937"
+
+
+def test_a_picture_stands_at_the_top(app):
+    picture = MediaRef(url="https://example.org/a.png", alt="A bowl")
+    html = render_email(
+        Content(subject="S", headline="Bowls", body="B", media=[picture]),
+        app.kb,
+        language="en",
+        unsubscribe="u",
+    ).html
+    assert html.index('<img src="https://example.org/a.png"') < html.index(">Bowls</h1>")
 
 
 def test_the_footer_speaks_the_readers_language_in_your_words(app):

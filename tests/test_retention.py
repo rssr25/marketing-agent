@@ -558,6 +558,7 @@ def test_an_email_template_goes_to_the_product_as_a_finished_email(make_app, tmp
         headline="Your first invoice",
         cta_label="Write the first invoice",
         cta_url="https://example.org/first-invoice",
+        sign_off="Questions, {{ first_name }}? Just reply.",
         footer_note="You get this email because you opened an account.",
     )
     Pipeline(app).publisher.run()
@@ -568,6 +569,8 @@ def test_an_email_template_goes_to_the_product_as_a_finished_email(make_app, tmp
     assert 'href="https://example.org/first-invoice"' in html and "Write the first invoice</a>" in html
     assert "You get this email because you opened an account." in html
     assert "Write the first invoice: https://example.org/first-invoice" in payload["text"]
+    assert payload["sign_off"] == "Questions, {{ first_name }}? Just reply."
+    assert "Questions, {{ first_name }}? Just reply." in payload["text"]
 
 
 def test_the_item_page_shows_an_email_template_as_it_lands(app):

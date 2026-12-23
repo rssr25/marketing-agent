@@ -25,6 +25,7 @@
     .headline { font-size: 26px !important; line-height: 32px !important; }
     .button { width: 100% !important; }
     .button a { display: block !important; text-align: center !important; }
+    .label { width: 38% !important; }
   }
 </style>
 </head>
@@ -42,20 +43,26 @@
 {% endif %}</td>
 </tr>
 <tr>
-<td style="background-color: #ffffff; border-radius: 12px; border-top: 4px solid {{ b.color }};">
+<td height="6" bgcolor="{{ b.color }}" style="height: 6px; font-size: 1px; line-height: 6px; border-radius: 6px 6px 0 0; background-color: {{ b.color }};">&nbsp;</td>
+</tr>
+<tr>
+<td bgcolor="#ffffff" style="background-color: #ffffff; border-radius: 0 0 12px 12px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-{% if headline %}<tr>
+{% if picture %}<tr>
+<td><img src="{{ picture.url }}" width="600" alt="{{ picture.alt }}" style="display: block; width: 100%; max-width: 100%; height: auto; border: 0; font-family: {{ b.font_stack }}; font-size: 14px; line-height: 20px; color: {{ b.muted }};"></td>
+</tr>
+{% endif %}{% if headline %}<tr>
 <td class="px" style="padding: 36px 40px 4px;">
 <h1 class="headline" style="margin: 0; font-family: {{ b.font_stack }}; font-size: 28px; line-height: 36px; font-weight: 700; color: {{ b.heading_color }};">{{ headline }}</h1>
 </td>
 </tr>
 {% endif %}<tr>
-<td class="px" style="padding: {{ '20px' if headline else '36px' }} 40px {{ '8px' if cta_label else '24px' }}; font-family: {{ b.font_stack }}; font-size: 16px; line-height: 26px; color: {{ b.text_color }};">
-{{ body_html | safe }}
+<td class="px" style="padding: {{ '20px' if headline else '36px' }} 40px {{ '8px' if cta_label or closing else '24px' }}; font-family: {{ b.font_stack }}; font-size: 16px; line-height: 26px; color: {{ b.text_color }};">
+{% include "email_blocks.html.j2" %}
 </td>
 </tr>
 {% if cta_label %}<tr>
-<td class="px" style="padding: 8px 40px 40px;">
+<td class="px" style="padding: 8px 40px {{ '32px' if closing else '40px' }};">
 <table role="presentation" class="button" cellpadding="0" cellspacing="0" border="0">
 <tr>
 <td align="center" bgcolor="{{ b.color }}" style="border-radius: 8px; background-color: {{ b.color }};">
@@ -68,6 +75,11 @@
 </td>
 </tr>
 </table>
+</td>
+</tr>
+{% endif %}{% if closing %}<tr>
+<td class="px" style="padding: 0 40px 24px; font-family: {{ b.font_stack }}; font-size: 16px; line-height: 26px; color: {{ b.text_color }};">
+{% with blocks = closing %}{% include "email_blocks.html.j2" %}{% endwith %}
 </td>
 </tr>
 {% endif %}</table>
