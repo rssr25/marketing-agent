@@ -39,6 +39,31 @@ def test_extract_dates_many_formats():
     assert found == {date(2027, 12, d) for d in (1, 24, 3, 5, 6, 7)} | {date(2027, 12, 1)}
 
 
+@pytest.mark.parametrize(
+    ("text", "day"),
+    [
+        ("Rendez-vous le 6 décembre 2027.", date(2027, 12, 6)),
+        ("Ci vediamo il 6 dicembre 2027.", date(2027, 12, 6)),
+        ("Tot 6 december 2027.", date(2027, 12, 6)),
+        ("Do zobaczenia 6 grudnia 2027.", date(2027, 12, 6)),
+        ("6 Eylül 2027 tarihinde.", date(2027, 9, 6)),
+        ("Nähdään 6. joulukuuta 2027.", date(2027, 12, 6)),
+        ("Offer ends 12/24/2027.", date(2027, 12, 24)),
+        ("Offre valable jusqu'au 24/12/2027.", date(2027, 12, 24)),
+    ],
+)
+def test_dates_are_found_in_many_languages(text, day):
+    assert [d for _, d in extract_dates(text, REF)] == [day]
+
+
+def test_a_date_that_reads_two_ways_counts_as_known_when_one_of_them_is(app):
+    app.kb.facts.dates["fair"] = date(2027, 6, 5)
+    for phrase in ("05/06/2027", "06/05/2027"):
+        assert "unknown_date" not in codes(check(app, Content(body=f"See you on {phrase}.")))
+    assert "unknown_date" in codes(check(app, Content(body="See you on 07/05/2027.")))
+    assert extract_dates("Open 24/7, about 1/2 off", REF) == []
+
+
 def test_year_inferred_near_reference():
     assert extract_dates("am 2. Januar", date(2027, 12, 20))[0][1] == date(2028, 1, 2)
 
@@ -84,6 +109,38 @@ def test_banned_phrase_warning(app):
     report = check(app, Content(body="This game-changer will unlock the power of science"))
     banned = [i for i in report.issues if i.code == "banned_phrase"]
     assert banned and all(i.severity == Severity.WARNING for i in banned)
+
+
+@pytest.mark.parametrize(
+    ("timezone", "language", "needed"),
+    [
+        ("Europe/Berlin", "en", True),
+        ("America/New_York", "de", True),
+        ("America/New_York", "en", False),
+        ("Asia/Tokyo", "pt-BR", False),
+    ],
+)
+def test_an_imprint_is_needed_only_where_the_law_asks_for_it(make_app, timezone, language, needed):
+    app = make_app({"project": {"timezone": timezone, "languages": ["en", "de", "pt-BR"]}})
+    app.kb.facts.organization.imprint_url = None
+    report = check(
+        app,
+        Content(subject="Hello", body="Hello"),
+        kind=ActionKind.EMAIL_CAMPAIGN,
+        channel="newsletter",
+        audience="customers",
+        language=language,
+    )
+    assert ("footer_facts" in codes(report)) is needed
+
+
+def test_an_email_in_a_language_without_footer_words_is_held_back(make_app):
+    app = make_app({"project": {"languages": ["en", "de", "is"]}})
+    email = {"kind": ActionKind.EMAIL_CAMPAIGN, "channel": "newsletter", "audience": "customers"}
+    report = check(app, Content(subject="Halló", body="Halló"), language="is", **email)
+    (problem,) = [i for i in report.errors if i.code == "footer_language"]
+    assert "no words in Icelandic yet. Add them under brand.footer.is" in problem.message
+    assert not problem.fixable
 
 
 def test_email_needs_subject_and_footer_facts(make_app):

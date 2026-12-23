@@ -17,11 +17,11 @@ from apscheduler.triggers.cron import CronTrigger
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from marketing_agent.agents.base import language_name
 from marketing_agent.app import App
 from marketing_agent.channels.base import channel_max_length
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ItemRow, JobRunRow, ReportRow
+from marketing_agent.languages import language_name
 from marketing_agent.measurement import STATS_SOURCE, Results, metric_name, results
 from marketing_agent.models import ActionKind, Autonomy, Content, ItemStatus
 from marketing_agent.rendering import RenderedEmail, markdown_to_text, render_email

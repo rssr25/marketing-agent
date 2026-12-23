@@ -19,6 +19,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from marketing_agent.errors import ConfigError
+from marketing_agent.languages import FOOTER_KEYS, missing_words
 
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 AutonomyName = Literal["auto", "auto_with_veto", "one_tap", "draft_only"]
@@ -258,6 +259,11 @@ class BrandConfig(_Strict):
     text_color: str = "#1f2937"
     background: str = Field(default="#f3f4f6", description="around the white card")
     font: str | None = Field(default=None, description="a font family; system fonts stand in for it")
+    footer: dict[str, dict[str, str]] = Field(
+        default_factory=dict,
+        description="your own words for the foot of an email, by language; needed for a language that is "
+        "not built in",
+    )
 
     @field_validator("color", "text_color", "background")
     @classmethod
@@ -266,6 +272,18 @@ class BrandConfig(_Strict):
             raise ValueError(f"{value!r} is not a colour like #1d4ed8")
         value = value.strip().lower()
         return "#" + "".join(c * 2 for c in value[1:]) if len(value) == 4 else value
+
+    @field_validator("footer")
+    @classmethod
+    def _footer(cls, value: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+        for language, words in value.items():
+            unknown = sorted(set(words) - set(FOOTER_KEYS))
+            if unknown:
+                raise ValueError(f"footer.{language} has {unknown}; it can set {list(FOOTER_KEYS)}")
+            missing = missing_words(language, words)
+            if missing:
+                raise ValueError(f"footer.{language} also needs {missing}: this language is not built in")
+        return value
 
     @field_validator("logo_url")
     @classmethod

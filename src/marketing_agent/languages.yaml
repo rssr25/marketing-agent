@@ -1,0 +1,228 @@
+# What the system knows about languages. The agents write in any language; these are the words around them.
+# months: as they stand in a date, for the check that a draft names no date that is not in your facts.
+# footer: the foot of every email and the page behind its unsubscribe link (stop, stop_text, stopped,
+# stopped_text). {name} is the product. A project adds a language, or its own words for one of these, under
+# brand.footer in config.yaml.
+
+en:
+  name: English
+  months: [january, february, march, april, may, june, july, august, september, october, november, december]
+  footer:
+    unsubscribe: Unsubscribe
+    imprint: Legal notice
+    privacy: Privacy
+    why: Why you get this email
+    stop: No more emails?
+    stop_text: '{name} stops sending you emails from this list.'
+    stopped: You are unsubscribed
+    stopped_text: '{name} sends you no more emails from this list.'
+
+de:
+  name: German
+  months: [januar, februar, märz, april, mai, juni, juli, august, september, oktober, november, dezember]
+  footer:
+    unsubscribe: Abmelden
+    imprint: Impressum
+    privacy: Datenschutz
+    why: Warum Sie diese E-Mail erhalten
+    stop: Keine E-Mails mehr?
+    stop_text: '{name} schickt Ihnen dann keine E-Mails aus diesem Verteiler mehr.'
+    stopped: Sie sind abgemeldet
+    stopped_text: '{name} schickt Ihnen keine E-Mails aus diesem Verteiler mehr.'
+
+fr:
+  name: French
+  months: [janvier, février, mars, avril, mai, juin, juillet, août, septembre, octobre, novembre, décembre]
+  footer:
+    unsubscribe: Se désabonner
+    imprint: Mentions légales
+    privacy: Confidentialité
+    why: Pourquoi vous recevez cet e-mail
+    stop: Plus d'e-mails ?
+    stop_text: '{name} ne vous enverra plus d''e-mails de cette liste.'
+    stopped: Désabonnement confirmé
+    stopped_text: '{name} ne vous envoie plus d''e-mails de cette liste.'
+
+es:
+  name: Spanish
+  months: [enero, febrero, marzo, abril, mayo, junio, julio, agosto, septiembre, octubre, noviembre,
+    diciembre]
+  footer:
+    unsubscribe: Darse de baja
+    imprint: Aviso legal
+    privacy: Privacidad
+    why: Por qué recibes este correo
+    stop: ¿No quieres más correos?
+    stop_text: '{name} dejará de enviarte correos de esta lista.'
+    stopped: Baja confirmada
+    stopped_text: '{name} ya no te enviará correos de esta lista.'
+
+pt:
+  name: Portuguese
+  months: [janeiro, fevereiro, março, abril, maio, junho, julho, agosto, setembro, outubro, novembro,
+    dezembro]
+  footer:
+    unsubscribe: Cancelar subscrição
+    imprint: Informação legal
+    privacy: Privacidade
+    why: Porque recebe este e-mail
+    stop: Não quer mais e-mails?
+    stop_text: '{name} deixa de lhe enviar e-mails desta lista.'
+    stopped: Subscrição cancelada
+    stopped_text: '{name} já não lhe envia e-mails desta lista.'
+
+it:
+  name: Italian
+  months: [gennaio, febbraio, marzo, aprile, maggio, giugno, luglio, agosto, settembre, ottobre, novembre,
+    dicembre]
+  footer:
+    unsubscribe: Annulla l'iscrizione
+    imprint: Note legali
+    privacy: Privacy
+    why: Perché ricevi questa e-mail
+    stop: Non vuoi più ricevere e-mail?
+    stop_text: '{name} non ti invierà più e-mail da questa lista.'
+    stopped: Iscrizione annullata
+    stopped_text: '{name} non ti invia più e-mail da questa lista.'
+
+nl:
+  name: Dutch
+  months: [januari, februari, maart, april, mei, juni, juli, augustus, september, oktober, november,
+    december]
+  footer:
+    unsubscribe: Afmelden
+    imprint: Colofon
+    privacy: Privacy
+    why: Waarom u deze e-mail krijgt
+    stop: Geen e-mails meer?
+    stop_text: '{name} stuurt u dan geen e-mails van deze lijst meer.'
+    stopped: U bent afgemeld
+    stopped_text: '{name} stuurt u geen e-mails van deze lijst meer.'
+
+pl:
+  name: Polish
+  months: [stycznia, lutego, marca, kwietnia, maja, czerwca, lipca, sierpnia, września, października,
+    listopada, grudnia]
+  footer:
+    unsubscribe: Wypisz się
+    imprint: Informacje prawne
+    privacy: Prywatność
+    why: Dlaczego otrzymujesz tę wiadomość
+    stop: Nie chcesz więcej wiadomości?
+    stop_text: '{name} nie będzie już wysyłać Ci wiadomości z tej listy.'
+    stopped: Wypisano Cię z listy
+    stopped_text: '{name} nie wysyła Ci już wiadomości z tej listy.'
+
+tr:
+  name: Turkish
+  months: [ocak, şubat, mart, nisan, mayıs, haziran, temmuz, ağustos, eylül, ekim, kasım, aralık]
+  footer:
+    unsubscribe: Abonelikten çık
+    imprint: Yasal bilgiler
+    privacy: Gizlilik
+    why: Bu e-postayı neden alıyorsunuz
+    stop: Artık e-posta almak istemiyor musunuz?
+    stop_text: '{name} size bu listeden artık e-posta göndermeyecek.'
+    stopped: Abonelikten çıktınız
+    stopped_text: '{name} size bu listeden artık e-posta göndermiyor.'
+
+sv:
+  name: Swedish
+  months: [januari, februari, mars, april, maj, juni, juli, augusti, september, oktober, november, december]
+  footer:
+    unsubscribe: Avsluta prenumerationen
+    imprint: Juridisk information
+    privacy: Integritet
+    why: Därför får du det här mejlet
+    stop: Vill du inte ha fler mejl?
+    stop_text: '{name} slutar då att skicka mejl till dig från den här listan.'
+    stopped: Prenumerationen är avslutad
+    stopped_text: '{name} skickar inga fler mejl till dig från den här listan.'
+
+da:
+  name: Danish
+  months: [januar, februar, marts, april, maj, juni, juli, august, september, oktober, november, december]
+  footer:
+    unsubscribe: Afmeld
+    imprint: Juridiske oplysninger
+    privacy: Privatliv
+    why: Derfor får du denne e-mail
+    stop: Vil du ikke have flere e-mails?
+    stop_text: '{name} holder så op med at sende dig e-mails fra denne liste.'
+    stopped: Du er afmeldt
+    stopped_text: '{name} sender dig ikke flere e-mails fra denne liste.'
+
+nb:
+  name: Norwegian
+  months: [januar, februar, mars, april, mai, juni, juli, august, september, oktober, november, desember]
+  footer:
+    unsubscribe: Meld deg av
+    imprint: Juridisk informasjon
+    privacy: Personvern
+    why: Derfor får du denne e-posten
+    stop: Vil du ikke ha flere e-poster?
+    stop_text: '{name} slutter da å sende deg e-poster fra denne listen.'
+    stopped: Du er meldt av
+    stopped_text: '{name} sender deg ikke flere e-poster fra denne listen.'
+
+fi:
+  name: Finnish
+  months: [tammikuuta, helmikuuta, maaliskuuta, huhtikuuta, toukokuuta, kesäkuuta, heinäkuuta, elokuuta,
+    syyskuuta, lokakuuta, marraskuuta, joulukuuta]
+  footer:
+    unsubscribe: Peruuta tilaus
+    imprint: Oikeudelliset tiedot
+    privacy: Tietosuoja
+    why: Miksi saat tämän viestin
+    stop: Etkö halua enää sähköposteja?
+    stop_text: '{name} ei enää lähetä sinulle sähköposteja tältä listalta.'
+    stopped: Tilaus on peruutettu
+    stopped_text: '{name} ei enää lähetä sinulle sähköposteja tältä listalta.'
+
+cs:
+  name: Czech
+  months: [ledna, února, března, dubna, května, června, července, srpna, září, října, listopadu, prosince]
+  footer:
+    unsubscribe: Odhlásit odběr
+    imprint: Právní informace
+    privacy: Ochrana osobních údajů
+    why: Proč vám tento e-mail přišel
+    stop: Nechcete už další e-maily?
+    stop_text: '{name} vám z tohoto seznamu přestane posílat e-maily.'
+    stopped: Odběr je odhlášen
+    stopped_text: '{name} vám z tohoto seznamu už neposílá e-maily.'
+
+# Languages with a name only: an email in one of them needs its words under brand.footer first.
+ar: {name: Arabic, rtl: true}
+bg: {name: Bulgarian}
+ca: {name: Catalan}
+el: {name: Greek}
+et: {name: Estonian}
+eu: {name: Basque}
+fa: {name: Persian, rtl: true}
+ga: {name: Irish}
+gl: {name: Galician}
+he: {name: Hebrew, rtl: true}
+hi: {name: Hindi}
+hr: {name: Croatian}
+hu: {name: Hungarian}
+id: {name: Indonesian}
+is: {name: Icelandic}
+ja: {name: Japanese}
+ko: {name: Korean}
+lt: {name: Lithuanian}
+lv: {name: Latvian}
+ms: {name: Malay}
+mt: {name: Maltese}
+ro: {name: Romanian}
+ru: {name: Russian}
+sk: {name: Slovak}
+sl: {name: Slovenian}
+sq: {name: Albanian}
+sr: {name: Serbian}
+sw: {name: Swahili}
+th: {name: Thai}
+uk: {name: Ukrainian}
+ur: {name: Urdu, rtl: true}
+vi: {name: Vietnamese}
+zh: {name: Chinese}

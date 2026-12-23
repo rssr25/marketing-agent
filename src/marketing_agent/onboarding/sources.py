@@ -31,6 +31,7 @@ import httpx
 
 from marketing_agent.errors import OnboardingError
 from marketing_agent.http import make_client
+from marketing_agent.languages import LANGUAGES
 from marketing_agent.onboarding.look import find_look
 from marketing_agent.onboarding.models import FoundLook
 from marketing_agent.text import fold
@@ -223,11 +224,6 @@ _LITTLE = {
     "account", "konto", "cart", "warenkorb", "basket", "checkout", "kasse", "wishlist", "terms", "agb",
     "cookie", "cookies", "changelog", "release", "releases", "status", "search", "suche", "feed",
 }  # fmt: skip
-_LANGUAGES = {
-    "ar", "bg", "ca", "cs", "da", "de", "el", "en", "es", "et", "fa", "fi", "fr", "he", "hi", "hr", "hu",
-    "id", "it", "ja", "ko", "lt", "lv", "ms", "nb", "nl", "no", "pl", "pt", "ro", "ru", "sk", "sl", "sr",
-    "sv", "th", "tr", "uk", "ur", "vi", "zh",
-}  # fmt: skip
 _SKIP_SUFFIXES = {
     ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".avif", ".ico", ".zip", ".gz", ".mp4", ".webm",
     ".mp3", ".wav", ".css", ".js", ".mjs", ".map", ".xml", ".json", ".rss", ".woff", ".woff2", ".ttf",
@@ -246,7 +242,7 @@ def _parts(url: str) -> list[str]:
 def _language(part: str) -> str:
     """The language a part of an address stands for: "de" and "de-at" are German, "shop" is none."""
     code = re.fullmatch(r"([a-z]{2})(?:[-_][a-z]{2,4})?", part)
-    return code[1] if code and code[1] in _LANGUAGES else ""
+    return code[1] if code and code[1] in LANGUAGES else ""
 
 
 def reading_rank(url: str, start: str, language: str = "") -> int:

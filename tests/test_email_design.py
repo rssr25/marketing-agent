@@ -6,8 +6,10 @@ import hashlib
 import json
 
 import pytest
+from pydantic import ValidationError
 
 from marketing_agent.config import BrandConfig
+from marketing_agent.languages import FOOTER_KEYS
 from marketing_agent.models import Content
 from marketing_agent.rendering import EmailLook, contrast, render_email
 
@@ -35,6 +37,30 @@ def test_an_email_has_a_headline_a_button_and_the_footer(app):
     assert 'href="{{ unsubscribe_url }}"' in html and "Keep your stats" in html.split("<body")[1][:600]
     assert rendered.text.startswith("Keep your stats\n\nHello.")
     assert "Choose your plan: https://example.org/plans" in rendered.text
+
+
+def test_the_footer_speaks_the_readers_language_in_your_words(app):
+    def foot(language: str, **footer: dict[str, str]) -> str:
+        brand = BrandConfig(footer=footer)
+        return render_email(email(), app.kb, language=language, unsubscribe="u", brand=brand).text
+
+    assert "Cancelar subscri\u00e7\u00e3o: u" in foot("pt-BR")
+    assert "Abmelden: u" in foot("de") and "Impressum: https://example.org/imprint" in foot("de")
+    assert "Tsch\u00fcss: u" in foot("de-AT", de={"unsubscribe": "Tsch\u00fcss"})
+    icelandic = dict.fromkeys(FOOTER_KEYS, "x") | {"unsubscribe": "Afskr\u00e1"}
+    assert "Afskr\u00e1: u" in foot("is", **{"is": icelandic})
+
+
+@pytest.mark.parametrize(
+    ("footer", "said"),
+    [
+        ({"de": {"goodbye": "x"}}, r"footer.de has \['goodbye'\]; it can set \['unsubscribe'"),
+        ({"is": {"unsubscribe": "x"}}, "footer.is also needs .*this language is not built in"),
+    ],
+)
+def test_footer_words_that_nobody_could_use_are_refused(footer, said):
+    with pytest.raises(ValidationError, match=said):
+        BrandConfig(footer=footer)
 
 
 def test_without_a_link_there_is_no_button(app):

@@ -83,6 +83,7 @@ def add_item(
     kind: ActionKind = ActionKind.SOCIAL_POST,
     channel: str = "linkedin",
     audience: str | None = None,
+    language: str = "en",
     status: ItemStatus = ItemStatus.PENDING_APPROVAL,
     when: datetime | None = None,
     content: Content | None = None,
@@ -93,7 +94,7 @@ def add_item(
             kind=kind.value,
             channel=channel,
             audience=audience,
-            language="en",
+            language=language,
             status=status.value,
             autonomy=app.policy.autonomy_for(kind, channel).value,
             brief=Brief(intent="Test intent", source=source).model_dump(mode="json"),  # type: ignore[arg-type]

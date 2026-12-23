@@ -800,7 +800,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
             row = session.scalars(select(ContactRow).where(ContactRow.unsubscribe_token == token)).first()
             language = (row.language if row else None) or cfg.project.languages[0]
         nobody = {"user": None, "can_decide": False, "is_admin": False}
-        ctx = {"token": token, "done": done, "language": language, "t": footer_text(language)}
+        ctx = {"token": token, "done": done, "language": language, "t": footer_text(language, cfg.brand)}
         return render(request, "unsubscribe.html", {**ctx, **nobody})
 
     @web.post("/webhooks/slack")

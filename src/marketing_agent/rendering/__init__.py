@@ -12,6 +12,7 @@ from markdown_it.token import Token
 
 from marketing_agent.config import BrandConfig
 from marketing_agent.knowledge import KnowledgeBase
+from marketing_agent.languages import footer_words, right_to_left
 from marketing_agent.models import Content, MediaRef
 
 _env = Environment(
@@ -23,63 +24,11 @@ _env = Environment(
 _md = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False})
 _md_page = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable("table")
 
-FOOTER_TEXT = {
-    "en": {
-        "unsubscribe": "Unsubscribe",
-        "imprint": "Imprint",
-        "privacy": "Privacy",
-        "why": "Why you get this email",
-        "stop": "No more emails?",
-        "stop_text": "{name} stops sending you emails from this list.",
-        "stopped": "You are unsubscribed",
-        "stopped_text": "{name} sends you no more emails from this list.",
-    },
-    "de": {
-        "unsubscribe": "Abmelden",
-        "imprint": "Impressum",
-        "privacy": "Datenschutz",
-        "why": "Warum Sie diese E-Mail erhalten",
-        "stop": "Keine E-Mails mehr?",
-        "stop_text": "{name} schickt Ihnen dann keine E-Mails aus diesem Verteiler mehr.",
-        "stopped": "Sie sind abgemeldet",
-        "stopped_text": "{name} schickt Ihnen keine E-Mails aus diesem Verteiler mehr.",
-    },
-    "pt": {
-        "unsubscribe": "Cancelar subscrição",
-        "imprint": "Ficha técnica",
-        "privacy": "Privacidade",
-        "why": "Porque recebe este e-mail",
-        "stop": "Não quer mais e-mails?",
-        "stop_text": "{name} deixa de lhe enviar e-mails desta lista.",
-        "stopped": "Subscrição cancelada",
-        "stopped_text": "{name} já não lhe envia e-mails desta lista.",
-    },
-    "fr": {
-        "unsubscribe": "Se désabonner",
-        "imprint": "Mentions légales",
-        "privacy": "Confidentialité",
-        "why": "Pourquoi vous recevez cet e-mail",
-        "stop": "Plus d'e-mails ?",
-        "stop_text": "{name} ne vous enverra plus d'e-mails de cette liste.",
-        "stopped": "Désabonnement confirmé",
-        "stopped_text": "{name} ne vous enverra plus d'e-mails de cette liste.",
-    },
-    "es": {
-        "unsubscribe": "Darse de baja",
-        "imprint": "Aviso legal",
-        "privacy": "Privacidad",
-        "why": "Por qué recibes este correo",
-        "stop": "¿No quieres más correos?",
-        "stop_text": "{name} dejará de enviarte correos de esta lista.",
-        "stopped": "Baja confirmada",
-        "stopped_text": "{name} ya no te enviará correos de esta lista.",
-    },
-}
 
-
-def footer_text(language: str) -> dict[str, str]:
-    """The words around an email that no model writes: its footer, and the page behind 'unsubscribe'."""
-    return FOOTER_TEXT.get(language, FOOTER_TEXT["en"])
+def footer_text(language: str, brand: BrandConfig) -> dict[str, str]:
+    """The words around an email that no model writes: its footer, and the page behind 'unsubscribe'. An
+    email in a language without them does not pass the check, so the English ones only stand in to look at."""
+    return footer_words(language, brand.footer) or footer_words("en", {}) or {}
 
 
 @dataclass
@@ -134,7 +83,6 @@ def markdown_to_text(markdown: str) -> str:
 
 
 _SYSTEM_FONTS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
-_RTL = {"ar", "fa", "he", "ur", "yi"}
 # Keeps mail clients from showing the start of the body after the preheader in the inbox list.
 _PREHEADER_SPACER = "&#847;&zwnj;&nbsp;" * 60
 _WHITE = "#ffffff"
@@ -238,20 +186,21 @@ def render_email(
     audience_note: str = "",
     brand: BrandConfig | None = None,
 ) -> RenderedEmail:
-    """Render with a mandatory footer (unsubscribe, imprint, privacy, sender address).
+    """Render with a mandatory footer: why the person gets it, unsubscribe, and who sends it.
 
     ``unsubscribe`` is the provider's merge tag (e.g. ``[[UNSUB_LINK_EN]]``, ``*|UNSUB|*``), a variable the
     product fills in (``{{ unsubscribe_url }}``) or a real URL. ``content.footer_note`` says why the person
     gets the email; without it the audience's description does.
     """
     org = kb.facts.organization
-    t = footer_text(language)
-    look = EmailLook.of(brand or BrandConfig(), kb.facts.product.name)
+    brand = brand or BrandConfig()
+    t = footer_text(language, brand)
+    look = EmailLook.of(brand, kb.facts.product.name)
     note = content.footer_note or (f"{t['why']}: {audience_note}" if audience_note else "")
     cta_label = (content.cta_label or "").strip() if content.cta_url else ""
     html = _env.get_template("email_base.html.j2").render(
         language=language,
-        direction="rtl" if language.split("-")[0] in _RTL else "ltr",
+        direction="rtl" if right_to_left(language) else "ltr",
         subject=content.subject or "",
         preheader=content.preheader or "",
         spacer=_PREHEADER_SPACER,

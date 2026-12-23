@@ -13,13 +13,14 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel, Field
 
-from marketing_agent.agents.base import context_block, language_name, render_prompt
+from marketing_agent.agents.base import context_block, render_prompt
 from marketing_agent.app import App
 from marketing_agent.channels.base import NETWORKS, channel_max_length, channel_needs_media, channel_network
 from marketing_agent.clock import to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import LLMError
 from marketing_agent.http import USER_AGENT
+from marketing_agent.languages import footer_words, imprint_needed, language_name, month_numbers
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, CheckReport, Content, Issue, Severity
 from marketing_agent.retention import DIRECT_CHANNELS, VARIABLE, TemplateSpec, fill, spec_of, used_variables
@@ -27,37 +28,19 @@ from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm
 
 log = logging.getLogger(__name__)
 
-MONTHS: dict[str, int] = {}
-for _names in (
-    "january february march april may june july august september october november december",
-    "januar februar märz april mai juni juli august september oktober november dezember",
-    "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro",
-    "janvier février mars avril mai juin juillet août septembre octobre novembre décembre",
-    "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre",
+MONTHS = month_numbers() | {"jän": 1, "jänner": 1, "maerz": 3, "marco": 3, "sept": 9}
+for _abbreviations in (
+    "jan feb mar apr may jun jul aug sep oct nov dec",
+    "jan feb mär apr mai jun jul aug sep okt nov dez",
 ):
-    for _i, _n in enumerate(_names.split(), start=1):
-        MONTHS.setdefault(_n, _i)
-MONTHS.update({"jän": 1, "jänner": 1, "maerz": 3, "marco": 3, "sept": 9})
-for _abbr, _i in {
-    "jan": 1,
-    "feb": 2,
-    "mar": 3,
-    "apr": 4,
-    "jun": 6,
-    "jul": 7,
-    "aug": 8,
-    "sep": 9,
-    "oct": 10,
-    "okt": 10,
-    "nov": 11,
-    "dec": 12,
-    "dez": 12,
-}.items():
-    MONTHS.setdefault(_abbr, _i)
+    for _i, _name in enumerate(_abbreviations.split(), 1):
+        MONTHS.setdefault(_name, _i)
 
 _MONTH_ALT = "|".join(sorted((re.escape(m) for m in MONTHS), key=len, reverse=True))
 _ISO = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
 _DOTTED = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?(?![\d])")
+# 24/12/2027 in most of the world, 12/24/2027 in the USA. Without the year it could be 24/7.
+_SLASHED = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(\d{4})(?![\d/])")
 _DAY_MONTH = re.compile(
     rf"(?<!\d)(\d{{1,2}})\.?\s*(?:de\s+)?({_MONTH_ALT})\b\.?(?:\s+(?:de\s+)?(\d{{4}}))?", re.IGNORECASE
 )
@@ -145,21 +128,26 @@ def _make_date(year: str | None, month: int, day: int, ref: date) -> date | None
 
 
 def extract_dates(text: str, ref: date) -> list[tuple[str, date]]:
-    """Find dates written as 2027-12-01, 01.12.2027, 1.12., 1. Dezember, December 1st, 1 de dezembro, ..."""
+    """Find dates written as 2027-12-01, 01.12.2027, 1.12., 1. Dezember, December 1st, 1 de dezembro, ...
+    A date that can be read in two ways, as 5/6/2027, is there twice."""
     found: list[tuple[str, date]] = []
     taken: list[tuple[int, int]] = []
 
-    def add(match: re.Match[str], value: date | None) -> None:
-        if value is None or any(s <= match.start() < e for s, e in taken):
+    def add(match: re.Match[str], *readings: date | None) -> None:
+        values = [value for value in readings if value is not None]
+        if not values or any(s <= match.start() < e for s, e in taken):
             return
         taken.append((match.start(), match.end()))
-        found.append((match.group(0).strip(), value))
+        found.extend((match.group(0).strip(), value) for value in dict.fromkeys(values))
 
     for m in _ISO.finditer(text):
         try:
             add(m, date(int(m.group(1)), int(m.group(2)), int(m.group(3))))
         except ValueError:
             continue
+    for m in _SLASHED.finditer(text):
+        one, other, year = int(m.group(1)), int(m.group(2)), m.group(3)
+        add(m, _make_date(year, other, one, ref), _make_date(year, one, other, ref))
     for m in _DAY_MONTH.finditer(text):
         add(m, _make_date(m.group(3), MONTHS[m.group(2).lower()], int(m.group(1)), ref))
     for m in _MONTH_DAY.finditer(text):
@@ -252,9 +240,18 @@ class Checker:
         template = spec_of(item.brief) if kind == ActionKind.RETENTION_MESSAGE else None
         if kind == ActionKind.EMAIL_CAMPAIGN or (template is not None and template.channel == "email"):
             org = self.app.kb.facts.organization
-            missing = [
-                f"organization.{name}" for name in ("address", "imprint_url") if not getattr(org, name)
-            ]
+            needed = ["address"]
+            if imprint_needed(self.cfg.project.timezone, item.language):
+                needed.append("imprint_url")
+            missing = [f"organization.{name}" for name in needed if not getattr(org, name)]
+            if footer_words(item.language, self.cfg.brand.footer) is None:
+                tongue = language_name(item.language)
+                err(
+                    "footer_language",
+                    f"The foot of an email has no words in {tongue} yet. Add them under "
+                    f"brand.footer.{item.language} in config.yaml (docs/configuration.md).",
+                    fixable=False,
+                )
             if missing:
                 err(
                     "footer_facts",
@@ -303,8 +300,12 @@ class Checker:
         ref = to_local(item.scheduled_for, self.app.tz).date()
         allowed_dates = self.app.kb.known_dates() | {m.date for m in self.app.season.moments} | {ref}
         allowed_dates |= {value for _, value in extract_dates(self.app.kb.prose(), ref)}
+        readings: dict[str, list[date]] = {}
         for phrase, value in extract_dates(full_text, ref):
-            if value not in allowed_dates:
+            readings.setdefault(phrase, []).append(value)
+        for phrase, values in readings.items():
+            if not allowed_dates.intersection(values):
+                value = values[0]
                 meant = "" if str(value.year) in phrase else f" ({value.day} {value:%B %Y})"
                 message = f"It says {phrase!r}{meant}, a date that is neither in your facts nor in your plan."
                 if self.cfg.checks.allow_unknown_dates:

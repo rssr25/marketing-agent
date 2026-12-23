@@ -1,4 +1,4 @@
-"""Helpers shared by the agents: prompt templates, language names, JSON context blocks."""
+"""Helpers shared by the agents: prompt templates and JSON context blocks."""
 
 from __future__ import annotations
 
@@ -15,22 +15,6 @@ _env = Environment(
     trim_blocks=False,
     keep_trailing_newline=True,
 )
-
-LANGUAGE_NAMES = {
-    "de": "German",
-    "en": "English",
-    "pt": "Portuguese",
-    "fr": "French",
-    "es": "Spanish",
-    "it": "Italian",
-    "nl": "Dutch",
-    "pl": "Polish",
-    "tr": "Turkish",
-}
-
-
-def language_name(code: str) -> str:
-    return LANGUAGE_NAMES.get(code, code)
 
 
 def render_prompt(name: str, **values: Any) -> str:

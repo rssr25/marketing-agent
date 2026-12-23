@@ -5,13 +5,14 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from marketing_agent.agents.base import context_block, language_name, render_prompt
+from marketing_agent.agents.base import context_block, render_prompt
 from marketing_agent.agents.checker import MAX_HASHTAGS
 from marketing_agent.app import App
 from marketing_agent.channels.base import channel_max_length, channel_network
 from marketing_agent.clock import to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import ConfigError
+from marketing_agent.languages import language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, Content, Issue, MediaRef
 from marketing_agent.retention import BUTTON_CHANNELS, spec_of
@@ -38,6 +39,7 @@ class EmailDraft(BaseModel):
     headline: str = Field(default="", description="the one idea in a few words, above the text")
     body_markdown: str
     cta_label: str = Field(default="", description="what the button says; empty when there is no cta_url")
+    footer_note: str = Field(default="", description="why the person gets this email, in one sentence")
 
 
 class SocialDraft(BaseModel):
@@ -155,6 +157,7 @@ class Writer:
                 body=e.body_markdown.strip(),
                 cta_label=(e.cta_label.strip() or None) if button else None,
                 cta_url=cta_url if button else None,
+                footer_note=e.footer_note.strip() or None,
             )
         elif kind == ActionKind.RETENTION_MESSAGE:
             assert spec is not None

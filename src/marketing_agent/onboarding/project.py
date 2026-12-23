@@ -23,6 +23,7 @@ from marketing_agent.channels.base import NETWORK_MAX_LENGTH
 from marketing_agent.config import RESERVED_CHANNELS, load_config
 from marketing_agent.errors import ConfigError, OnboardingError
 from marketing_agent.knowledge import NO_CLAIMS, load_knowledge
+from marketing_agent.languages import imprint_needed
 from marketing_agent.measurement import metric_name
 from marketing_agent.onboarding.agent import PLAN_MONTHS, slug, unique
 from marketing_agent.onboarding.look import brand_settings
@@ -394,10 +395,10 @@ def _facts(profile: ProductProfile, today: dt.date) -> str:
         f"  name: {_q(org.name or profile.name or 'fill in')}",
     ]
     for key, why in (
-        ("imprint_url", "the imprint page; emails need it"),
-        ("privacy_url", "the privacy page; emails need it"),
+        ("imprint_url", "the legal notice; emails from Germany, Austria and Switzerland have to link to it"),
+        ("privacy_url", "the privacy page, for the foot of every email"),
         ("contact_email", "where replies go"),
-        ("address", "postal address for the email footer"),
+        ("address", "the postal address; every email has to show it"),
     ):
         value = getattr(org, key)
         lines.append(f"  {key}: {_q(value)}" if value else f"  {key}: null  # fill in: {why}")
@@ -823,15 +824,16 @@ def checklist(
                 )
             )
     org = profile.organization
+    imprint = any(imprint_needed(profile.timezone, language) for language in profile.languages or ["en"])
     missing = [
         label
-        for key, label in (
-            ("imprint_url", "legal notice (imprint) page"),
-            ("privacy_url", "privacy page"),
-            ("contact_email", "contact email"),
-            ("address", "postal address"),
+        for key, label, needed in (
+            ("imprint_url", "legal notice (imprint) page", imprint),
+            ("privacy_url", "privacy page", True),
+            ("contact_email", "contact email", True),
+            ("address", "postal address", True),
         )
-        if not getattr(org, key)
+        if needed and not getattr(org, key)
     ]
     items.append(
         ChecklistItem(
