@@ -23,6 +23,7 @@ from marketing_agent.errors import ConfigError
 from marketing_agent.languages import language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, Content, Issue, ItemStatus, MediaRef
+from marketing_agent.pictures import library_for
 from marketing_agent.repository import content_of
 from marketing_agent.retention import BUTTON_CHANNELS, spec_of
 from marketing_agent.skills import skills_prompt
@@ -169,7 +170,7 @@ class Writer:
         if kind in (ActionKind.SOCIAL_POST, ActionKind.EMAIL_CAMPAIGN):
             context["available_assets"] = [
                 {"id": a.id, "alt": a.alt_for(item.language), "tags": a.tags}
-                for a in kb.assets_for(item.channel, mail=kind == ActionKind.EMAIL_CAMPAIGN)
+                for a in library_for(self.app, item)
             ]
             context["earlier_messages"] = self._earlier(item)
         if previous is not None:

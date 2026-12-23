@@ -28,7 +28,7 @@ from sqlalchemy.orm import Session
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.config import AppConfig
 from marketing_agent.db import ItemRow, SignalRow
-from marketing_agent.models import ActionKind, EmailStats, ItemStatus, SignalPoint
+from marketing_agent.models import SENT_STATUSES, ActionKind, EmailStats, SignalPoint
 from marketing_agent.utm import UTMTags, item_tags, slug
 
 STATS_SOURCE = "email_stats"
@@ -162,7 +162,7 @@ def results(
         session.scalars(
             select(ItemRow)
             .where(
-                ItemRow.status == ItemStatus.PUBLISHED.value,
+                ItemRow.status.in_([s.value for s in SENT_STATUSES]),
                 # Retention templates go to people who joined already; they are measured in the product.
                 ItemRow.kind != ActionKind.RETENTION_MESSAGE.value,
                 ItemRow.published_at >= start_utc - timedelta(days=ATTRIBUTION_DAYS),

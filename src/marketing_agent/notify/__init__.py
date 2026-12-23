@@ -40,6 +40,7 @@ class ItemSummary:
     errors: list[str] = field(default_factory=list)
     approver: str | None = None  # the address of who decides today
     decides: str = ""  # their name
+    needs: str = "help"  # what a message that cannot go out like this waits for
     external_url: str | None = None
 
 
@@ -71,7 +72,7 @@ def headline(event: str, item: ItemSummary) -> str:
     )  # the product sends it whenever someone qualifies
     standing = {
         "pending_approval": "needs an OK",
-        "needs_attention": "needs help",
+        "needs_attention": f"needs {item.needs}",
         "published": "is with your product now" if template else "is out",
         "failed": "did not reach your product" if template else "did not go out",
         "vetoable": "goes out by itself unless someone stops it",

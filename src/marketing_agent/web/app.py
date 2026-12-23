@@ -31,9 +31,10 @@ from marketing_agent import __version__, audit
 from marketing_agent.app import App
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ContactRow, ItemRow, JobRunRow, ReportRow, utcnow
-from marketing_agent.errors import ApprovalError, MarketingAgentError, NotFoundError
+from marketing_agent.errors import ApprovalError, ConfigError, MarketingAgentError, NotFoundError
 from marketing_agent.measurement import metric_name
-from marketing_agent.models import WAITING_FOR_DRAFT, ActionKind, Content, ItemStatus
+from marketing_agent.models import WAITING_FOR_DRAFT, ActionKind, CheckReport, Content, ItemStatus
+from marketing_agent.pictures import library_for, limits_for, problem_with
 from marketing_agent.pipeline import JOBS, Pipeline
 from marketing_agent.rendering import EmailLook, footer_text, page_markdown_to_html
 from marketing_agent.repository import (
@@ -121,8 +122,21 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
     cfg = app.cfg
     pipeline = pipeline or Pipeline(app)
     views = Views(app, on_timer=on_timer)
+
+    def files_as_they_are() -> None:
+        """What someone changed in the project's files shows on the next page, not only after the next job."""
+        try:
+            app.refresh()
+        except ConfigError:  # the next job stops at it and says so on the Team page
+            log.debug("a changed file cannot be used yet", exc_info=True)
+
     web = FastAPI(
-        title="marketing-agent", version=__version__, docs_url=None, redoc_url=None, openapi_url=None
+        title="marketing-agent",
+        version=__version__,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        dependencies=[Depends(files_as_they_are)],
     )
     web.state.app = app
     web.state.pipeline = pipeline
@@ -176,10 +190,10 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
     @web.exception_handler(MarketingAgentError)
     async def domain_error(request: Request, exc: MarketingAgentError) -> Response:
         item_id = request.path_params.get("item_id")
-        if isinstance(exc, ApprovalError) and request.method == "POST" and item_id:
-            return back(request, f"/items/{item_id}", str(exc), error=True)
         if isinstance(exc, NotFoundError):
             return render(request, "message.html", NO_SUCH_PAGE, status=404)
+        if request.method == "POST" and item_id:
+            return back(request, f"/items/{item_id}", words.sentence(str(exc)), error=True)
         return render(
             request, "message.html", {"title": "That did not work", "message": str(exc)}, status=400
         )
@@ -366,7 +380,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
                 **ctx,
                 "editable": editable,
                 "editing": edit and editable,
-                "assets": app.kb.assets_for(item.channel, mail=item.kind == ActionKind.EMAIL_CAMPAIGN.value)
+                "assets": library_for(app, item)
                 if item.kind in (ActionKind.SOCIAL_POST.value, ActionKind.EMAIL_CAMPAIGN.value)
                 else [],
             },
@@ -416,8 +430,10 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
         check_csrf(request, csrf)
         user = require_role(request, *DECIDERS)
         with app.db.session() as session:
+            taken = get_item(session, item_id).status == ItemStatus.HANDED_OFF.value
             app.approvals.withdraw(session, item_id, user.email)
-        return back(request, f"/items/{item_id}", "Stopped. It does not go out until someone says OK to it.")
+        done = "It is back." if taken else "Stopped. It does not go out until someone says OK to it."
+        return back(request, f"/items/{item_id}", done)
 
     @web.post("/items/{item_id}/restore")
     def restore(request: Request, item_id: str, csrf: str = Form("")) -> Response:
@@ -488,11 +504,65 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
 
         with app.db.session() as session:
             report = app.approvals.edit(session, item_id, user.email, content, check)
-        if report.passed:
-            return back(request, f"/items/{item_id}", "Saved and checked. It needs your OK again.")
-        return back(
-            request, f"/items/{item_id}", "Saved, but the checks found something to fix first.", error=True
-        )
+        return checked(request, item_id, report, "Saved.")
+
+    def checked(request: Request, item_id: str, report: CheckReport, done: str) -> Response:
+        """Back to a message that was checked again: what was done, and how it stands now."""
+        if report.blocking:
+            still = f"{done} Something still keeps it from going out."
+            return back(request, f"/items/{item_id}", still, error=True)
+        rest = "The checker objects to something; you decide." if report.doubts else "It needs your OK."
+        return back(request, f"/items/{item_id}", f"{done} {rest}")
+
+    @web.post("/items/{item_id}/picture")
+    def picture(
+        request: Request,
+        item_id: str,
+        asset_id: str = Form(""),
+        url: str = Form(""),
+        alt: str = Form(""),
+        ai_generated: bool = Form(False),
+        csrf: str = Form(""),
+    ) -> Response:
+        """Give a message its picture: one from the library, or one on the web, which joins the library."""
+        check_csrf(request, csrf)
+        user = require_role(request, *DECIDERS)
+        with app.db.session() as session:
+            item = get_item(session, item_id)
+            session.expunge(item)
+        content = content_of(item)
+        if content is None:
+            raise ApprovalError("it has no text yet that a picture could go with")
+        asset = app.kb.asset(asset_id)
+        if asset is None:
+            url, alt = url.strip(), " ".join(alt.split())[:300]
+            if not url or not alt:
+                raise ApprovalError("give the picture's address, and say in a few words what it shows")
+            if problem := problem_with(url, limits_for(app.cfg, item.kind, item.channel)):
+                raise ApprovalError(problem)
+            asset = app.add_picture(url, alt, item.language, ai_generated=ai_generated)
+            with app.db.session() as session:
+                audit.record(session, user.email, "picture.added", item_id, reason=alt)
+        content = content.model_copy(update={"media": [asset.media(item.language)]})
+        with app.db.session() as session:
+            report = app.approvals.edit(
+                session,
+                item_id,
+                user.email,
+                content,
+                pipeline.checker.check_picture,
+                action="item.picture_chosen",
+            )
+        return checked(request, item_id, report, "The picture is in.")
+
+    @web.post("/items/{item_id}/take")
+    def take(request: Request, item_id: str, content_hash: str = Form(...), csrf: str = Form("")) -> Response:
+        """Give a post that lacks only its picture to the person, who posts it with one of their own."""
+        check_csrf(request, csrf)
+        user = require_role(request, *DECIDERS)
+        with app.db.session() as session:
+            app.approvals.take(session, item_id, user.email, content_hash)
+        return back(request, f"/items/{item_id}", "It is yours to post now. The text is ready to copy.")
 
     @web.post("/items/{item_id}/preview", response_class=HTMLResponse)
     def preview(
@@ -557,15 +627,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
             audit.record(session, user.email, "knowledge.added", item_id, reason=fact)
         with app.db.session() as session:
             report = app.approvals.recheck(session, item_id, user.email, pipeline.check)
-        if report.blocking:
-            still = "Remembered. Something else keeps it from going out."
-            return back(request, f"/items/{item_id}", still, error=True)
-        rest = (
-            "The checker still objects to something; you decide."
-            if report.doubts
-            else "The message is fine now and needs your OK."
-        )
-        return back(request, f"/items/{item_id}", f"Remembered. {rest}")
+        return checked(request, item_id, report, "Remembered.")
 
     @web.post("/items/{item_id}/test")
     def send_test(request: Request, item_id: str, csrf: str = Form("")) -> Response:

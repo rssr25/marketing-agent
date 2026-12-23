@@ -1,5 +1,16 @@
 {# One message with the decision beside it. Takes `r` (a Review). #}
 {% macro hidden() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{% macro new_picture(look) %}
+<form method="post" action="{{ at }}/items/{{ r.card.id }}/picture" data-busy="Checking it with its picture">{{ hidden() }}
+  <label for="url-{{ r.card.id }}">The address of a picture for it</label>
+  <input type="url" id="url-{{ r.card.id }}" name="url" placeholder="https://example.org/pictures/spring.jpg" autocomplete="off" required>
+  <label for="alt-{{ r.card.id }}">What it shows, for people who cannot see it</label>
+  <input type="text" id="alt-{{ r.card.id }}" name="alt" maxlength="300" autocomplete="off" required>
+  <label class="tick"><input type="checkbox" name="ai_generated" value="true"> Made with AI</label>
+  <button class="{{ look }}">Use this picture</button>
+  <p class="fine">It has to be on the web already, for example on your website. Your team can use it again later.</p>
+</form>
+{% endmacro %}
 {% set tone = r.card.tone %}
 <article class="review">
   <div class="reader">{% with pic = r.pic, card = r.card %}{% include "_reader.html" %}{% endwith %}</div>
@@ -8,12 +19,13 @@
     {% if front %}<h2>{{ r.card.what }}{% if r.card.language %} in {{ r.card.language }}{% endif %}</h2>
     {% elif r.card.language %}<p class="fact">In {{ r.card.language }}</p>{% endif %}
     {% if r.to %}<p class="fact">To {{ r.to }}</p>{% endif %}
-    <p class="fact">{{ r.timing }}</p>
+    {% if r.timing %}<p class="fact">{{ r.timing }}</p>{% endif %}
 
     {% if r.problems and tone == 'trouble' %}
     <div class="stop">
+      {% if r.pictures is not none %}<b>{{ r.problems[0] }}</b>{% else %}
       <b>{{ 'It did not go out' if r.item.status == 'failed' else 'It cannot go out like this' }}</b>
-      <ul>{% for p in r.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+      <ul>{% for p in r.problems %}<li>{{ p }}</li>{% endfor %}</ul>{% endif %}
     </div>
     {% endif %}
 
@@ -42,6 +54,17 @@
       {% elif r.item.status == 'handed_off' %}
       {% if r.mailto %}<a class="big" href="{{ r.mailto }}">Open it in my mail program</a>{% endif %}
       <button type="button" class="big{{ ' second' if r.mailto }}" data-copy="words-{{ r.card.id }}">Copy the text</button>
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/withdraw">{{ hidden() }}<button class="link">I did not {{ 'post' if r.pic.view == 'post' else 'send' }} it</button></form>
+      {% elif r.item.status == 'needs_attention' and r.pictures is not none %}
+      {% if r.pictures %}
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/picture" class="picks" data-busy="Checking it with its picture">{{ hidden() }}<b>Which picture?</b>
+        {% for a in r.pictures %}<button class="pick" name="asset_id" value="{{ a.id }}"><img src="{{ a.url }}" alt="{{ a.alt_for(r.item.language) or a.id }}"></button>{% endfor %}
+      </form>
+      {% else %}{{ new_picture('big') }}{% endif %}
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/take" class="or">{{ hidden() }}<input type="hidden" name="content_hash" value="{{ r.item.content_hash }}">
+        <button class="big second">I'll post it myself</button>
+        <p class="fine">You get the text to copy, and add a picture from your phone.</p>
+      </form>
       {% elif r.item.status == 'needs_attention' and r.content %}
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/ask" data-busy="The writer is on it">{{ hidden() }}
         <label for="wish-{{ r.card.id }}">Tell the writer what to do about it</label>
@@ -53,6 +76,7 @@
       {% endif %}
 
       <div class="smaller">
+        {% if r.pictures %}<details><summary>Another picture</summary>{{ new_picture('') }}</details>{% endif %}
         {% if r.item.status in ('needs_attention', 'pending_approval') and r.doubted %}
         <details><summary>It is true</summary>
           <form method="post" action="{{ at }}/items/{{ r.card.id }}/remember" data-busy="Checking it again">{{ hidden() }}
@@ -61,7 +85,7 @@
             <button>Remember it and check again</button>
           </form></details>
         {% endif %}
-        {% if r.content and tone in ('waiting', 'going') and r.item.status != 'publishing' %}
+        {% if r.content and (tone in ('waiting', 'going') or r.pictures is not none) and r.item.status != 'publishing' %}
         <details><summary>Ask for a change</summary>
           <form method="post" action="{{ at }}/items/{{ r.card.id }}/ask" data-busy="The writer is on it">{{ hidden() }}
             <label for="wish-{{ r.card.id }}">What should be different?</label>

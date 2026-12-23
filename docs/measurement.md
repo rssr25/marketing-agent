@@ -104,6 +104,7 @@ For each sign-up row in the report's period:
 - If it also has a `utm_content`, it is credited to the published post or email whose own links carry the same
   source and content tags. When the row has a `utm_campaign`, that has to match too. Only posts and emails
   published up to 60 days before the period count.
+- What a person took to send themselves counts from the moment they took it.
 - Posts and emails that share their tags are counted together. This happens when a trigger fires more than
   once, or when the same moment goes out in two languages on one channel.
 - The row counts as **not matched** when no published post or email carries its tags. It also counts as not

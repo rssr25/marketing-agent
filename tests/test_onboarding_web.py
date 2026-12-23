@@ -472,7 +472,10 @@ def test_the_look_starts_from_the_website_and_shows_each_choice(browser):
 def test_what_cannot_be_used_stays_in_the_field(browser):
     b = browser(planned(brand=BrandKit()))
     page = b.send("/look", 400, logo="other", other_logo="x.example/logo.svg", notes="No exclamation marks")
-    assert "Use a PNG, JPG or GIF." in page and 'value="https://x.example/logo.svg"' in page
+    assert (
+        "Many mail programs show no SVG pictures. Save it as PNG, JPG or GIF." in page
+        and 'value="https://x.example/logo.svg"' in page
+    )
     assert "No exclamation marks</textarea>" in page
     assert "starts with https://." in b.send("/look", 400, logo="other", other_logo="http://x.example/a.png")
     assert "not a colour" in b.send("/look", 400, color="blue")

@@ -32,7 +32,6 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from marketing_agent.clock import computer_timezone
 from marketing_agent.config import BrandConfig
 from marketing_agent.errors import MarketingAgentError, OnboardingError
-from marketing_agent.knowledge import shown_in_mails
 from marketing_agent.languages import language_name
 from marketing_agent.llm import LLMProvider
 from marketing_agent.llm.anthropic import DEFAULT_MODEL as CLAUDE
@@ -66,6 +65,7 @@ from marketing_agent.onboarding.project import (
 from marketing_agent.onboarding.sources import DOCUMENT_TYPES, read_document
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.onboarding.work import Worker
+from marketing_agent.pictures import MAILS, PictureFile, kind_of, refusal
 from marketing_agent.rendering import EmailLook, page_markdown_to_html
 from marketing_agent.retention import BUTTON_CHANNELS
 from marketing_agent.season import SeasonPlan
@@ -202,8 +202,8 @@ class LookForm:
             return f"{self.color} is not a colour. Use a code like #1a2b3c"
         if self.logo and not (self.logo.startswith("https://") and _host(self.logo)):
             return "The logo needs an address that starts with https://"
-        if self.logo and not shown_in_mails(self.logo):
-            return "Mail programs do not show that kind of picture. Use a PNG, JPG or GIF"
+        if self.logo and (refused := refusal(PictureFile(kind_of(self.logo)), MAILS)):
+            return words.sentence(refused)
         if self.font and not re.fullmatch(r"[\w .\-]+", self.font):
             return f"{self.font} is not the name of one font, such as Inter or Source Sans 3"
         email = self.sender.get("contact_email")

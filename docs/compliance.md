@@ -59,7 +59,8 @@ such a template again.
 - LinkedIn forbids bots and unauthorised automation for messages and posts. Post through the official API
   (directly or through Postiz); have people send direct messages themselves.
 - Instagram stories can only be published by API from Business accounts. Mark AI-generated images in
-  `assets.yaml` (`ai_generated: true`) so the publish call sets Meta's AI label.
+  `assets.yaml` (`ai_generated: true`), or tick "Made with AI" when you add one on the dashboard, so the publish call
+  sets Meta's AI label.
 - Each network's terms change; review them when you connect a channel.
 
 ## Records

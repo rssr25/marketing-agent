@@ -5,7 +5,7 @@
 <section class="desk">
   <p class="where"><a href="{{ at }}/">Today</a></p>
   <h1 class="say smaller-say">{{ says }}</h1>
-  <p class="under">{{ r.card.title | truncate(140) }}{% if r.item.approved_by and r.card.tone in ('going', 'out') %}<br>{{ words.actor(cfg, r.item.approved_by) }} gave the OK, {{ r.item.approved_at | local("%d %b %H:%M") }}.{% endif %}{% if approver and r.card.tone == 'waiting' %}<br>It is {{ words.actor(cfg, approver) }}'s turn to decide.{% endif %}</p>
+  <p class="under">{{ r.card.title | truncate(140) }}{% if r.item.approved_by and r.card.tone in ('going', 'out') %}<br>{{ words.actor(cfg, r.item.approved_by) }} {{ 'took it' if r.item.status == 'handed_off' else 'gave the OK' }}, {{ r.item.approved_at | local("%d %b %H:%M") }}.{% endif %}{% if approver and r.card.tone == 'waiting' %}<br>It is {{ words.actor(cfg, approver) }}'s turn to decide.{% endif %}</p>
 
   {% if not editing %}
   {% include "_review.html" %}

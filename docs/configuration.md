@@ -4,7 +4,7 @@ A project is a folder with `config.yaml`, a knowledge folder, an optional `seaso
 `retention.yaml`, and `.env` for secrets. `${VAR}` and `${VAR:-default}` in `config.yaml` are read from the environment (and `.env` next to the
 config). Blocks with `enabled: false` are not resolved, so disabled channels need no secrets.
 
-Run `marketing-agent doctor` after every change; `--online` also tests credentials.
+Run `marketing-agent doctor` after every change; `--online` also tests credentials and opens the logo.
 
 ## `project`
 
@@ -133,7 +133,8 @@ policy:
 ```
 
 On a network that no [adapter](adapters.md) posts to, set `channel_autonomy: {reddit: draft_only}`: the team
-writes the post, and after the OK a person copies it and puts it up.
+writes the post, and after the OK a person copies it and puts it up. From then on it counts as sent, in the caps, the
+planner's view of what went out and the results. "I did not post it" gives it back.
 
 Moments from the season plan follow timing rules but are exempt from caps and cooldowns (people planned them).
 Code ceilings: `email_campaign` and `retention_message` at most `one_tap`, `outreach` always `draft_only`.
@@ -145,7 +146,7 @@ product applies each program's `limits`.
 ```yaml
 checks:
   allowed_link_domains: [example.org]   # links elsewhere must be listed in facts.links
-  verify_links: true                    # HEAD/GET every link while checking
+  verify_links: true                    # open every link and picture while checking
   banned_phrases: ["world-class"]
   builtin_style_rules: true             # built-in list of generic phrases per language
   banned_phrase_severity: warning
@@ -177,8 +178,11 @@ Some rules have no switch, because breaking them is always a mistake:
 - a web address in a post on Instagram or TikTok, where nobody can tap it; such posts point to the link in the profile
 - a text longer than the network takes
 - a post without a picture where the network needs one. The writer notes what the picture could show; people see that
-  note beside the post, and it is never published
-- a picture in an email that many mail programs do not show (SVG, WebP, AVIF, ICO)
+  note beside the post, and it is never published. They can give the post a picture there, or take it and post it
+  themselves with one of their own
+- a picture that does not open, or that its readers would not get to see: a kind of file that many mail programs or the
+  network do not show (Instagram takes JPG only), a file that is too large, for Instagram also one that is taller than
+  4:5 or wider than 1.91:1
 
 ## `brand`
 
@@ -198,6 +202,7 @@ so can you when you change an email:
 | the same with a sentence or two after each label | Highlights with small headings |
 | `> Only until Friday.` | A coloured box |
 | `> **40%** less waste than last year` | A box with the number in large |
+| a command or code between two lines of three backticks | A box in a typewriter font that keeps every space |
 
 ```yaml
 brand:
@@ -271,6 +276,9 @@ text. `internal/` is read by the planner alone: it decides what to talk about an
 and check texts never see these files. The planner's reason for a message is shown to the people who approve it,
 not to the writer. Should a number from there turn up in a draft all the same, the draft is held back. So put a
 sentence such as "half of our courses are not full" into `internal/`, never into `docs/` or `facts.yaml`.
+
+Pictures are used from their address on the web, so it has to open for anyone. One that somebody gives a post on the
+dashboard joins `assets.yaml`, and the team can use it again.
 
 Emails need `organization.address` for the mandatory footer, and `organization.imprint_url` where the law asks
 for an imprint ([compliance](compliance.md#who-sends-it)).

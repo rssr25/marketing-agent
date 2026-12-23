@@ -160,6 +160,16 @@ def test_cli_init_and_doctor(tmp_path: Path, monkeypatch):
     assert result.exit_code == 0 and "intact" in result.output
 
 
+def test_the_check_opens_the_logo(make_project, respx_mock):
+    logo = "https://example.org/logo.png"
+    check = ["-c", str(make_project({"brand": {"logo_url": logo}})), "doctor", "--online"]
+    respx_mock.get(logo).respond(200, content=b"\x89PNG")
+    assert "logo        ok" in CliRunner().invoke(cli, check).output
+    respx_mock.get(logo).respond(404)
+    result = CliRunner().invoke(cli, check)
+    assert result.exit_code == 1 and f"logo: This picture does not open (HTTP 404): {logo}" in result.output
+
+
 def test_cli_version_needs_no_command():
     from marketing_agent import __version__
 

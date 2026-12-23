@@ -36,6 +36,8 @@ needs_attention ◀──edit─────┘   draft_only items: approve ─�
 * `needs_attention` after writing means that a fixed rule still finds an error after `checks.max_rewrites`
   rewrites, or one that only a person can put right, such as a missing postal address. An objection of the model
   review alone never leads there.
+* `handed_off` means that a person sends it. That is where `draft_only` items go after the OK, and a post that lacks only
+  its picture when somebody takes it over. It counts as sent from then on, unless they give it back.
 * `auto` items skip `pending_approval` and are scheduled with a system approval, unless the model review objects to
   something or could not run: then they wait for an OK like the others.
 * `auto_with_veto` items are scheduled with a veto deadline; until then anyone can stop them, which sends

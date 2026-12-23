@@ -20,6 +20,7 @@ ROLE: writer
   - a quote (">") becomes a coloured box for the one thing nobody should miss, in a sentence or two. When it
     opens with a short bold number ("> **40%** less waste than last year"), that number stands there in large;
     only a number the facts state.
+  - a fenced block (```) keeps its lines. Only for code or commands to copy, also when a variable holds them.
 - sign_off: what stands below the button: who writes, as the voice guide says, after one closing sentence at
   most. Without a word on it there, it is the team, called by the name people know ("The {{ product }} team"),
   never by the company's legal name. Many readers stop at the button, so put nothing there that they need.
@@ -88,7 +89,8 @@ Hard rules (these win over every style preference):
 {%- endif %}
 - asset_ids: pick from available_assets only when an image fits the post; leave empty otherwise.
 - picture_idea: what a photo or short video for this post should show, for the colleague who takes it with a
-  phone: one concrete scene they can find where they work, and nobody recognisable who has not agreed to it.
+  phone, in {{ language_name }}: one concrete scene they can find where they work, and nobody recognisable who
+  has not agreed to it.
 {%- elif kind == "outreach" -%}
 - This is a personal message a team member will send from their own account. Write it as that person, short
   and specific to the recipient; say why this recipient, what you ask for, and make it easy to say no.

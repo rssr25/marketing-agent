@@ -21,6 +21,7 @@ from marketing_agent.models import ActionKind, Content, ItemStatus
 from marketing_agent.repository import get_item
 from marketing_agent.web.app import create_app
 from marketing_agent.web.auth import hash_password, verify_password
+from marketing_agent.web.views import Views
 from tests.conftest import T0, add_item
 
 PASSWORD = "correct horse battery"
@@ -168,6 +169,16 @@ def test_an_ok_from_the_dashboard_can_be_taken_back(client, web_app):
     assert told == "This message is waiting for an OK, so there is no OK to take back"
 
 
+def test_what_goes_out_next_is_decided_first(web_app):
+    later = add_item(web_app, when=T0 + timedelta(days=3))
+    template = add_item(web_app, kind=ActionKind.RETENTION_MESSAGE, channel="product", when=T0)
+    today = add_item(web_app, when=T0 + timedelta(hours=5))
+    broken = add_item(web_app, when=T0 + timedelta(hours=1), status=ItemStatus.NEEDS_ATTENTION)
+    with web_app.db.session() as session:
+        desk = Views(web_app).desk(session)
+    assert [item.id for item in desk] == [today, template, later, broken]
+
+
 def test_a_post_the_team_cannot_put_up_goes_to_a_person(make_app):
     app = make_app({"policy": {"channel_autonomy": {"linkedin": "draft_only"}}})
     client = TestClient(create_app(app), base_url="http://localhost", follow_redirects=False)
@@ -179,7 +190,7 @@ def test_a_post_the_team_cannot_put_up_goes_to_a_person(make_app):
     press(client, item_id, "approve", content_hash=stored(app, item_id).content_hash)
     assert stored(app, item_id).status == ItemStatus.HANDED_OFF.value
     page = client.get(f"/items/{item_id}").text
-    assert "to post yourself" in page and f'data-copy="words-{item_id}"' in page
+    assert "This LinkedIn post is yours to post" in page and f'data-copy="words-{item_id}"' in page
     assert "your team writes, one of you posts" in client.get("/team").text
 
 

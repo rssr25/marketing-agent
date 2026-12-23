@@ -186,11 +186,14 @@ def onboard(
 @app.command()
 def doctor(
     ctx: typer.Context,
-    online: Annotated[bool, typer.Option(help="Also test credentials against every provider")] = False,
+    online: Annotated[
+        bool, typer.Option(help="Also test credentials against every provider, and the logo")
+    ] = False,
 ) -> None:
     """Validate configuration, knowledge base, season plan and adapters."""
     from marketing_agent.channels.base import build_channel
     from marketing_agent.notify import build_notifiers
+    from marketing_agent.pictures import MAILS, problem_with
     from marketing_agent.search import build_search
     from marketing_agent.signals import build_sources
 
@@ -239,6 +242,10 @@ def doctor(
         found = provider.check() if online else []
         typer.echo(f"llm         {'ok ' if not found else 'ERR'} {name} ({cfg.llm.providers[name].type})")
         problems += [f"llm {name}: {p}" for p in found]
+    if online and cfg.brand.logo_url:  # at the top of every email
+        problem = problem_with(cfg.brand.logo_url, MAILS)
+        typer.echo(f"logo        {'ERR' if problem else 'ok '}")
+        problems += [f"logo: {problem}"] if problem else []
     if cfg.auth.mode == "none":
         typer.secho("warning: auth.mode is 'none'; only run the dashboard on localhost", fg="yellow")
     if problems:
@@ -247,7 +254,8 @@ def doctor(
             typer.secho(f"  - {p}", fg="red")
         raise typer.Exit(1)
     typer.secho(
-        "\nall checks passed" + ("" if online else " (run with --online to test credentials)"), fg="green"
+        "\nall checks passed" + ("" if online else " (run with --online to test credentials and the logo)"),
+        fg="green",
     )
 
 

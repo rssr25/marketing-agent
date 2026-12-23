@@ -31,6 +31,10 @@
 {{ table("4px 0 24px") }}<tr>
 <td bgcolor="{{ b.tint }}" style="padding: 18px 22px; border-radius: 8px; background-color: {{ b.tint }}; {{ words }}">{% if block.kind == "figure" %}{% for row in block.rows %}<span style="font-size: 38px; line-height: 46px; font-weight: 700; color: {{ b.link_color }};">{{ row.label | safe }}</span><br>{{ row.text | safe }}{% endfor %}{% else %}{{ block.html | safe }}{% endif %}</td>
 </tr></table>
+{%- elif block.kind == "code" %}
+{{ table("4px 0 20px") }}<tr>
+<td bgcolor="#f3f4f6" style="padding: 14px 18px; border-radius: 8px; background-color: #f3f4f6; font-family: Menlo, Consolas, monospace; font-size: 14px; line-height: 22px; color: #1f2937; white-space: pre-wrap;">{{ block.html | safe }}</td>
+</tr></table>
 {%- else %}
 {{ block.html | safe }}
 {%- endif %}

@@ -20,11 +20,12 @@ from marketing_agent.clock import Clock, to_local
 from marketing_agent.config import AppConfig, load_config
 from marketing_agent.db import Database, ItemRow
 from marketing_agent.errors import ConfigError
-from marketing_agent.knowledge import KnowledgeBase, add_claim, load_knowledge
+from marketing_agent.knowledge import Asset, KnowledgeBase, add_claim, load_knowledge
 from marketing_agent.languages import language_name
 from marketing_agent.llm import LLMRouter
 from marketing_agent.models import ActionKind, ItemStatus
 from marketing_agent.notify import ItemSummary, NotificationHub, build_notifiers
+from marketing_agent.pictures import add_picture
 from marketing_agent.policy import PolicyEngine
 from marketing_agent.repository import content_of, is_paused, report_of
 from marketing_agent.retention import RetentionPlan, fill_content, load_retention, spec_of
@@ -100,6 +101,15 @@ class App:
             add_claim(self.cfg.knowledge_dir, claim)
             self._read_files()
 
+    def add_picture(self, url: str, alt: str, language: str, *, ai_generated: bool = False) -> Asset:
+        """Put a picture from the web that a person chose into the library."""
+        with self._files_lock:
+            asset_id = add_picture(self.cfg.knowledge_dir, url, alt, language, ai_generated=ai_generated)
+            self._read_files()
+        asset = self.kb.asset(asset_id)
+        assert asset is not None
+        return asset
+
     # ------------------------------------------------------------------ adapters
 
     def channel(self, name: str) -> Channel:
@@ -167,6 +177,7 @@ class App:
             approver=approver,
             decides=words.actor(self.cfg, approver) if approver else "",
             external_url=item.external_url,
+            needs="a picture" if report and report.lacks_a_picture else "help",
         )
 
     def notify_item(self, event: str, item: ItemRow) -> None:

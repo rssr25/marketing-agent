@@ -12,7 +12,7 @@ import re
 from collections import defaultdict
 from collections.abc import Callable
 from html.parser import HTMLParser
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
@@ -20,13 +20,12 @@ from marketing_agent.config import BrandConfig
 from marketing_agent.knowledge import Facts, KnowledgeBase, Organization, Product
 from marketing_agent.models import Content
 from marketing_agent.onboarding.models import BrandKit, FoundLook, ProductProfile
+from marketing_agent.pictures import MAILS, kind_of
 from marketing_agent.rendering import RenderedEmail, render_email
 
 MAX_STYLESHEETS = 6
 _GOOGLE_FONTS = "fonts.googleapis.com"
 MAX_COLORS = 4
-# Mail programs show these; SVG not at all, WebP not in every Outlook.
-MAIL_IMAGES = {".png", ".jpg", ".jpeg", ".gif"}
 _BRAND_WORD = re.compile(
     r"(?:^|-)(?:primary|brand|accent|main|theme|corporate)(?:-(?:color|colour|default|500|600))?$"
 )
@@ -258,19 +257,15 @@ def find_look(markup: str, url: str, fetch: Fetch) -> FoundLook:
     found = FoundLook(colors=chosen[:MAX_COLORS], fonts=[*reversed(families.values())][:2])
 
     logos = [urljoin(url, source) for source in [*page.logos, *page.other_logos]]
-    usable = [a for a in logos if a.startswith("https://") and _suffix(a) in MAIL_IMAGES][:3]
+    usable = [a for a in logos if a.startswith("https://") and kind_of(a) in MAILS.kinds][:3]
     icon = urljoin(url, page.icon[1]) if page.icon[1] else ""
-    found.logos = list(dict.fromkeys([*usable, *([icon] if _suffix(icon) in MAIL_IMAGES else [])]))
-    if logos and _suffix(logos[0]) == ".svg":
+    found.logos = list(dict.fromkeys([*usable, *([icon] if kind_of(icon) in MAILS.kinds else [])]))
+    if logos and kind_of(logos[0]) == "svg":
         found.notes.append(
             "The logo on your website is an SVG, which mail programs do not show. Put a PNG of it on the "
             "website and give its address here."
         )
     return found
-
-
-def _suffix(address: str) -> str:
-    return PurePosixPath(urlsplit(address).path).suffix.lower()
 
 
 # --------------------------------------------------------------------------- the chosen look

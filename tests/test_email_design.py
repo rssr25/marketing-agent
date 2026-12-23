@@ -12,7 +12,7 @@ from marketing_agent.config import BrandConfig
 from marketing_agent.languages import FOOTER_KEYS
 from marketing_agent.models import Content, MediaRef
 from marketing_agent.rendering import EmailLook, contrast, render_email
-from marketing_agent.rendering.body import Block, email_blocks
+from marketing_agent.rendering.body import Block, email_blocks, markdown_to_text
 
 
 def email(**fields: str) -> Content:
@@ -94,6 +94,15 @@ def test_a_quote_becomes_a_box_and_its_number_stands_large():
     assert (figure.rows[0].label, figure.rows[0].text) == ("40%", "less waste than last year")
     assert [b.kind for b in drawn("> **Good to know:** it is free")] == ["box"]
     assert [b.kind for b in drawn("> **40%** less\n>\n> And more.")] == ["box"]
+
+
+def test_code_keeps_its_lines_in_the_email_and_its_plain_text():
+    code = "def job():\n    return __name__ < 2"
+    markdown = f"Copy **this**:\n\n```python\n{code}\n```\n\nDone."
+    text, block, done = drawn(markdown)
+    assert (text.kind, block.kind, done.kind) == ("text", "code", "text")
+    assert block.html == "def job():<br>&nbsp;&nbsp;&nbsp;&nbsp;return __name__ &lt; 2"
+    assert markdown_to_text(markdown) == f"Copy this:\n\n{code}\n\nDone."
 
 
 def test_the_blocks_reach_the_email_and_its_plain_text(app):

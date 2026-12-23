@@ -24,7 +24,7 @@ from marketing_agent.measurement import (
     results,
     tags_for,
 )
-from marketing_agent.models import ItemStatus
+from marketing_agent.models import SENT_STATUSES, ItemStatus
 from marketing_agent.signals import summarize
 
 
@@ -52,7 +52,7 @@ class Analyst:
             published = list(
                 session.scalars(
                     select(ItemRow).where(
-                        ItemRow.status == ItemStatus.PUBLISHED.value,
+                        ItemRow.status.in_([s.value for s in SENT_STATUSES]),
                         ItemRow.published_at >= start_utc,
                         ItemRow.published_at < end_utc,
                     )

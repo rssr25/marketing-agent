@@ -26,6 +26,7 @@ from marketing_agent.app import App
 from marketing_agent.channels.base import channel_network
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import ItemRow
+from marketing_agent.languages import language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.measurement import STATS_SOURCE, metric_name, results
 from marketing_agent.models import ACTIVE_STATUSES, COMMITTED_STATUSES, ActionKind, Brief, ItemStatus
@@ -420,6 +421,7 @@ class Planner:
             product=kb.facts.product.name,
             result=metric_name(self.cfg.signals.conversion_metric),
             org=kb.facts.organization.name,
+            team_language=language_name(str(self.cfg.project.default_language)),
             timezone=self.cfg.project.timezone,
             knowledge=kb.prompt_context(internal=True),
         )

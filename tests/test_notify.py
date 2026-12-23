@@ -49,6 +49,16 @@ def test_the_first_line_says_what_it_is_and_what_it_needs(app, event: str, said:
     assert headline(event, summary(app)) == said
 
 
+def test_a_post_that_only_lacks_its_picture_says_so(app):
+    missing = {
+        "code": "media_required",
+        "severity": "error",
+        "message": "It takes no post without a picture.",
+    }
+    item = summary(app, ItemStatus.NEEDS_ATTENTION, check_report={"issues": [missing]})
+    assert headline("needs_attention", item).startswith("LinkedIn post in English needs a picture (")
+
+
 def test_what_to_know_before_deciding(app):
     why = ("Why", "Nobody posted about it this month.")
     doubt, fault = ("llm", "Is it free?"), ("rules", "It is too long.")

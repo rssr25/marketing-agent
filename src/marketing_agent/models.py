@@ -58,8 +58,10 @@ ACTIVE_STATUSES = {
 }
 # Items the writer still has to draft.
 WAITING_FOR_DRAFT = {ItemStatus.PLANNED, ItemStatus.CHECK_FAILED}
+# Items that went out: sent, or taken by the person who sends them. ``published_at`` says when.
+SENT_STATUSES = {ItemStatus.PUBLISHED, ItemStatus.HANDED_OFF}
 # Items that count against caps and cooldowns: they will go out, or already did.
-COMMITTED_STATUSES = {ItemStatus.SCHEDULED, ItemStatus.PUBLISHING, ItemStatus.PUBLISHED}
+COMMITTED_STATUSES = {ItemStatus.SCHEDULED, ItemStatus.PUBLISHING} | SENT_STATUSES
 
 
 class Autonomy(StrEnum):
@@ -194,6 +196,11 @@ class CheckReport(BaseModel):
     def doubts(self) -> list[Issue]:
         """What the model objects to when it reads the text. It can be mistaken, so a person decides."""
         return [i for i in self.errors if i.source == "llm"]
+
+    @property
+    def lacks_a_picture(self) -> bool:
+        """Whether nothing but a missing picture keeps it from going out."""
+        return {i.code for i in self.blocking} == {"media_required"}
 
     @property
     def warnings(self) -> list[Issue]:

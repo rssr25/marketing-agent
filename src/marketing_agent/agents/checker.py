@@ -9,6 +9,7 @@ import logging
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterator
+from datetime import datetime, timedelta
 from typing import Any, Literal
 
 import httpx
@@ -28,15 +29,27 @@ from marketing_agent.dates import extract_dates, wrong_weekdays
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import LLMError
 from marketing_agent.http import USER_AGENT
-from marketing_agent.knowledge import shown_in_mails
 from marketing_agent.languages import footer_words, imprint_needed, language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, CheckReport, Content, Issue, Severity
+from marketing_agent.pictures import (
+    NoPicture,
+    PictureFile,
+    kind_of,
+    library_for,
+    limits_for,
+    look_at,
+    refusal,
+)
+from marketing_agent.repository import report_of
 from marketing_agent.retention import DIRECT_CHANNELS, VARIABLE, TemplateSpec, fill, spec_of, used_variables
 from marketing_agent.text import shorten
 from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm
 
 log = logging.getLogger(__name__)
+
+# Many messages of one run hold the same link. After this long it is opened again: it may work by now.
+LINK_MEMORY = timedelta(minutes=2)
 
 # "todo" in small letters is everything in Spanish and Portuguese.
 _PLACEHOLDER = re.compile(
@@ -126,6 +139,10 @@ class Finding(BaseModel):
     )
 
 
+def _unopened(url: str, exc: httpx.HTTPError) -> str:
+    return f"Could not open {url} to check it ({exc.__class__.__name__})."
+
+
 class ReviewOutput(BaseModel):
     issues: list[Finding] = Field(default_factory=list)
 
@@ -134,7 +151,7 @@ class Checker:
     def __init__(self, app: App) -> None:
         self.app = app
         self.cfg = app.cfg
-        self._link_cache: dict[str, Issue | None] = {}
+        self._links: dict[str, tuple[datetime, Issue | None]] = {}
 
     # ------------------------------------------------------------------ public
 
@@ -153,6 +170,18 @@ class Checker:
         # Not while the writer has to change it anyway. What only a person can put right does not wait for it.
         if run_llm and not any(i.severity == Severity.ERROR and i.fixable for i in issues):
             issues += self.llm_review(item, content)
+        return CheckReport(
+            issues=issues, checked_at=self.app.clock.now(), content_hash=content.canonical_hash()
+        )
+
+    def check_picture(self, item: ItemRow, content: Content) -> CheckReport:
+        """Check a message of which only the picture changed. The rules run again; what the model said about
+        the text stays, unless it had not read it yet because the writer still had something to put right."""
+        before = report_of(item)
+        if before is None or any(i.fixable for i in before.blocking):
+            return self.check(item, content)
+        issues = self.rules(item, content, verify_links=self.cfg.checks.verify_links)
+        issues += [i for i in before.issues if i.source == "llm"]
         return CheckReport(
             issues=issues, checked_at=self.app.clock.now(), content_hash=content.canonical_hash()
         )
@@ -323,13 +352,23 @@ class Checker:
             warn("exclamations", f"It has {full_text.count('!')} exclamation marks. One is plenty.")
 
         # Media.
+        limits = limits_for(self.cfg, item.kind, item.channel)
         for media in content.media:
             if media.asset_id and self.app.kb.asset(media.asset_id) is None:
                 err("unknown_asset", f"The image {media.asset_id} is not in your library (assets.yaml).")
+            picture = PictureFile(kind_of(media.url))
             if not media.url.startswith("https://"):
                 err("media_url", f"Images have to come over https: {media.url}")
-            if kind == ActionKind.EMAIL_CAMPAIGN and not shown_in_mails(media.url):
-                err("mail_picture", f"Many mail programs do not show {media.url}. Use a PNG, JPG or GIF.")
+            elif verify_links:
+                try:
+                    picture = look_at(media.url)
+                except NoPicture as exc:
+                    err("broken_picture", str(exc))
+                except httpx.HTTPError as exc:
+                    warn("picture_unverified", _unopened(media.url, exc))
+            if refused := refusal(picture, limits):
+                name = media.url.split("?", 1)[0].rsplit("/", 1)[-1] or media.url
+                err("wrong_picture", f"{name}: {refused}.")
             if not media.alt:
                 warn("alt_text", "An image has no description for people who cannot see it.")
         if (
@@ -337,14 +376,10 @@ class Checker:
             and channel_needs_media(self.cfg, item.channel)
             and not content.media
         ):
-            available = self.app.kb.assets_for(item.channel)
             err(
                 "media_required",
-                f"{place} takes no post without an image."
-                + (
-                    "" if available else f" Your library (knowledge/assets.yaml) has none for {item.channel}."
-                ),
-                fixable=bool(available),
+                f"{place} takes no post without a picture.",
+                fixable=bool(library_for(self.app, item)),
             )
         return issues
 
@@ -393,8 +428,11 @@ class Checker:
             warn("markdown", "It uses Markdown signs such as ** or #. This message shows them as they are.")
 
     def _verify(self, url: str) -> Issue | None:
-        if url in self._link_cache:
-            return self._link_cache[url]
+        now = self.app.clock.now()
+        if url in self._links:
+            opened, known = self._links[url]
+            if now - opened < LINK_MEMORY:
+                return known
         result: Issue | None = None
         try:
             with httpx.Client(
@@ -413,9 +451,9 @@ class Checker:
             result = Issue(
                 code="link_unverified",
                 severity=Severity.WARNING,
-                message=f"Could not open {url} to check it ({exc.__class__.__name__}).",
+                message=_unopened(url, exc),
             )
-        self._link_cache[url] = result
+        self._links[url] = (now, result)
         return result
 
     # ------------------------------------------------------------------ model review

@@ -109,3 +109,16 @@ def test_rejected_items_do_not_count(app):
             session, kind=ActionKind.SOCIAL_POST, channel="linkedin", audience=None, when=app.clock.now()
         )
         assert decision.allowed
+
+
+def test_a_post_that_a_person_sends_counts_against_the_cap(app):
+    add_item(app, status=ItemStatus.HANDED_OFF, when=app.clock.now())
+    with app.db.session() as session:
+        decision = app.policy.evaluate(
+            session,
+            kind=ActionKind.SOCIAL_POST,
+            channel="bluesky",
+            audience=None,
+            when=app.clock.now() + timedelta(hours=2),
+        )
+    assert not decision.allowed and "cap reached" in decision.reasons[0]

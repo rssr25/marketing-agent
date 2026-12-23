@@ -6,11 +6,13 @@ What the Markdown says anyway decides the design:
 * a quote becomes a box for the one thing nobody should miss, with a short bold number at its start in large;
 * a list whose points open with bold words and a colon (or a dash) becomes a table of details when what
   follows is short ("**When:** 5 October, 10:00"), and highlights with small headings when it is longer;
+* a fenced block keeps its lines, for code and commands to copy;
 * everything else is text, with inline styles, the only ones that mail clients reliably keep.
 """
 
 from __future__ import annotations
 
+import html
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -29,6 +31,7 @@ _renderer = RendererHTML()
 _SEPARATOR = re.compile(r"^\s*(?::|[\u2013\u2014-]\s)\s*")  # a colon, or a dash with a space after it
 _DETAIL_CHARS = 70  # longer than this, what follows a label is a text and not a detail
 _FIGURE_CHARS = 14
+_FENCE = re.compile(r"^(`{3,}|~{3,})[^\n]*\n(.*?)^\1[ \t]*$", re.DOTALL | re.MULTILINE)
 
 
 @dataclass
@@ -42,7 +45,7 @@ class Row:
 
 @dataclass
 class Block:
-    kind: Literal["text", "steps", "details", "highlights", "box", "figure"]
+    kind: Literal["text", "steps", "details", "highlights", "box", "figure", "code"]
     html: str = ""
     rows: list[Row] = field(default_factory=list)
 
@@ -72,6 +75,8 @@ def _elements(tokens: list[Token]) -> Iterator[list[Token]]:
 
 def _block(element: list[Token], look: EmailLook) -> Block:
     kind = element[0].type
+    if kind in ("fence", "code_block"):
+        return Block("code", html=_code(element[0].content))
     if kind == "blockquote_open":
         return _box(element[1:-1], look)
     if kind == "ordered_list_open":
@@ -86,6 +91,15 @@ def _block(element: list[Token], look: EmailLook) -> Block:
                 return Block("details", rows=[_row(p, look) for p in labelled])
             return Block("highlights", rows=[_row(_headed(p), look) for p in labelled])
     return Block("text", html=_text(element, look))
+
+
+def _code(content: str) -> str:
+    """Every line and indent as it is, in Outlook too, which knows neither ``pre`` nor its styles."""
+    lines = []
+    for line in html.escape(content.rstrip("\n")).split("\n"):
+        text = line.lstrip(" ")
+        lines.append("&nbsp;" * (len(line) - len(text)) + text)
+    return "<br>".join(lines)
 
 
 def _box(tokens: list[Token], look: EmailLook) -> Block:
@@ -201,8 +215,13 @@ def _text(tokens: list[Token], look: EmailLook, *, last_margin: str = "16px") ->
 
 
 def markdown_to_text(markdown: str) -> str:
-    """Readable plain-text alternative: keep link targets, drop Markdown punctuation."""
-    text = markdown or ""
+    """Readable plain-text alternative: keep link targets and code, drop Markdown punctuation."""
+    parts = _FENCE.split(markdown or "")  # text, fence, code, text, fence, code, ..., text
+    text = "".join(part if n % 3 == 2 else _without_marks(part) for n, part in enumerate(parts) if n % 3 != 1)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _without_marks(text: str) -> str:
     text = re.sub(r"!\[([^\]]*)\]\(([^)]+)\)", r"\1 (\2)", text)
     text = re.sub(r"\[([^\]]+)\]\(([^)]+)\)", r"\1 (\2)", text)
     text = re.sub(r"^#{1,6}\s*", "", text, flags=re.MULTILINE)
@@ -210,5 +229,4 @@ def markdown_to_text(markdown: str) -> str:
     text = re.sub(r"(\*\*|__)(.+?)\1", r"\2", text)
     text = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"\1", text)
     text = re.sub(r"`([^`]+)`", r"\1", text)
-    text = re.sub(r"[ \t]+$", "", text, flags=re.MULTILINE)  # Markdown line breaks end in two spaces
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
+    return re.sub(r"[ \t]+$", "", text, flags=re.MULTILINE)  # Markdown line breaks end in two spaces

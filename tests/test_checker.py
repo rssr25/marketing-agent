@@ -188,13 +188,10 @@ def test_an_email_takes_only_pictures_that_mail_programs_show(app):
         Asset(id="photo", url="https://example.org/photo.JPG?w=600", alt="A photo"),
     ]
     app.kb.assets.extend(pictures)
-    assert [a.id for a in app.kb.assets_for("newsletter", mail=True)][-1:] == ["photo"]
-    assert [a.id for a in app.kb.assets_for("linkedin")][-2:] == ["drawing", "photo"]
     for picture, refused in zip(pictures, (True, False), strict=True):
         content = Content(subject="News", body="Look", media=[picture.media("en")])
         email = {"kind": ActionKind.EMAIL_CAMPAIGN, "channel": "newsletter", "audience": "customers"}
-        assert ("mail_picture" in codes(check(app, content, **email))) == refused
-        assert "mail_picture" not in codes(check(app, content))
+        assert ("wrong_picture" in codes(check(app, content, **email))) == refused
 
 
 def review(app, body: str):
@@ -289,6 +286,24 @@ def test_link_verification(app, respx_mock):
     assert len(broken) == 1 and "gone" in broken[0].message
 
 
+def test_a_link_that_was_put_right_is_opened_again(app, clock, respx_mock):
+    page = respx_mock.head("https://example.org/new")
+    checker, content = Checker(app), Content(body="https://example.org/new")
+    with app.db.session() as session:
+        item = get_item(session, add_item(app))
+
+    def broken() -> bool:
+        report = checker.check(item, content, use_llm=False, verify_links=True)
+        return any(i.code == "broken_link" for i in report.issues)
+
+    page.respond(404)
+    assert broken()
+    page.respond(200)
+    assert broken() and page.call_count == 1  # the messages of one run share what it saw
+    clock.advance(minutes=2)
+    assert not broken()
+
+
 INSTAGRAM_CARRIERS = [
     ("instagram", {"access_token": "t", "ig_user_id": "1"}),
     ("postiz", {"api_key": "k", "integration_id": "i", "provider": "instagram"}),
@@ -318,9 +333,7 @@ def test_instagram_needs_an_image_whichever_adapter_carries_it(make_app, type_, 
     assert channel_max_length(app.cfg, "social") == 2200
     report = check(app, Content(body="Door 1 is open"), channel="social")
     (issue,) = [i for i in report.issues if i.code == "media_required"]
-    assert issue.message == (
-        "Instagram takes no post without an image. Your library (knowledge/assets.yaml) has none for social."
-    )
+    assert issue.message == ("Instagram takes no post without a picture.")
     assert not issue.fixable  # no rewrite can add an image the library does not have
 
     image = MediaRef(url="https://example.org/door-1.png", alt="Door 1")
@@ -338,7 +351,7 @@ def test_other_networks_need_no_image(make_app, type_, settings):
 
 def test_a_link_nobody_can_tap_is_an_error(make_app):
     app = social(make_app, "console", {"network": "instagram"})
-    image = MediaRef(url="https://example.org/door-1.png", alt="Door 1")
+    image = MediaRef(url="https://example.org/door-1.jpg", alt="Door 1")
     report = check(app, Content(body="See https://example.org/signup", media=[image]), channel="social")
     (issue,) = report.errors
     assert issue.code == "dead_link"
@@ -351,10 +364,10 @@ def test_a_link_nobody_can_tap_is_an_error(make_app):
 
 def test_a_missing_image_is_rewritten_when_the_library_has_one(make_app):
     app = social(make_app, "console", {"network": "instagram"})
-    app.kb.assets.append(Asset(id="door-1", url="https://example.org/door-1.png", alt="Door 1"))
+    app.kb.assets.append(Asset(id="door-1", url="https://example.org/door-1.jpg", alt="Door 1"))
     report = check(app, Content(body="Door 1 is open"), channel="social")
     (issue,) = [i for i in report.issues if i.code == "media_required"]
-    assert issue.message == "Instagram takes no post without an image."
+    assert issue.message == "Instagram takes no post without a picture."
     assert issue.fixable
 
 

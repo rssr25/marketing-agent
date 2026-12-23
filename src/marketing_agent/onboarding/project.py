@@ -894,8 +894,8 @@ def checklist(
                 items.append(
                     ChecklistItem(
                         "Pictures for Instagram",
-                        "Instagram takes no post without one. Your team uses those listed in "
-                        "knowledge/assets.yaml.",
+                        "Instagram takes no post without one. Give a post its picture on the dashboard; your "
+                        "team can use it again. You can also list pictures in knowledge/assets.yaml.",
                         "high",
                         "content",
                     )

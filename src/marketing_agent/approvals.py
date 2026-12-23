@@ -47,12 +47,21 @@ _NO_APPROVAL: dict[str, Any] = {
     "approved_at": None,
     "approved_hash": None,
     "veto_deadline": None,
+    "published_at": None,
 }
 _CHANGED = "it changed in the meantime; look at it again"
 
 
 def _standing(item: ItemRow) -> str:
     return f"this message is {STATUS_WORDS[ItemStatus(item.status)]}"
+
+
+def _undecided(item: ItemRow) -> ItemStatus:
+    """Where a message stands while nobody has decided on it."""
+    if item.content is None:
+        return ItemStatus.PLANNED
+    report = report_of(item)
+    return ItemStatus.NEEDS_ATTENTION if report and report.blocking else ItemStatus.PENDING_APPROVAL
 
 
 def _b64(data: bytes) -> str:
@@ -190,28 +199,14 @@ class ApprovalService:
         item = get_item(session, item_id)
         if item.status != ItemStatus.PENDING_APPROVAL.value:
             raise ApprovalError(f"{_standing(item)}, so there is nothing to approve")
-        if not content_hash or content_hash != item.content_hash:
-            raise ApprovalError("the text changed after you read it; read it again before you say OK")
+        if Autonomy(item.autonomy) == Autonomy.DRAFT_ONLY:
+            return self._hand_over(session, item, actor, content_hash)
+        self._require_read(item, content_hash)
         now = self.clock.now()
         timeless = ActionKind(item.kind) in TIMELESS_KINDS  # goes out as soon as it is approved
         late = item.scheduled_for < now - timedelta(hours=1)
-        if Autonomy(item.autonomy) != Autonomy.DRAFT_ONLY and late and not timeless:
+        if late and not timeless:
             raise ApprovalError("its planned time has passed; pick a new time first")
-        if Autonomy(item.autonomy) == Autonomy.DRAFT_ONLY:
-            ok = transition(
-                session,
-                item.id,
-                {ItemStatus.PENDING_APPROVAL},
-                ItemStatus.HANDED_OFF,
-                approved_by=actor,
-                approved_at=now,
-                approved_hash=content_hash,
-            )
-            if not ok:
-                raise ApprovalError(_CHANGED)
-            audit.record(session, actor, "item.handed_off", item.id, content_hash=content_hash)
-            return ItemStatus.HANDED_OFF
-
         decision = self.policy.evaluate(
             session,
             kind=ActionKind(item.kind),
@@ -244,6 +239,40 @@ class ApprovalService:
         )
         return ItemStatus.SCHEDULED
 
+    def take(self, session: Session, item_id: str, actor: str, content_hash: str) -> ItemStatus:
+        """Give a post that lacks only its picture to the person who decides. They post it themselves, with a
+        picture of their own."""
+        self._require_decider(actor)
+        item = get_item(session, item_id)
+        report = report_of(item)
+        if item.status != ItemStatus.NEEDS_ATTENTION.value or not (report and report.lacks_a_picture):
+            raise ApprovalError(f"{_standing(item)}, so you cannot take it over")
+        return self._hand_over(session, item, actor, content_hash)
+
+    def _hand_over(self, session: Session, item: ItemRow, actor: str, content_hash: str) -> ItemStatus:
+        """From now on it counts as sent: the person who takes it sends it, or gives it back."""
+        self._require_read(item, content_hash)
+        now = self.clock.now()
+        ok = transition(
+            session,
+            item.id,
+            {ItemStatus(item.status)},
+            ItemStatus.HANDED_OFF,
+            approved_by=actor,
+            approved_at=now,
+            approved_hash=content_hash,
+            published_at=now,
+        )
+        if not ok:
+            raise ApprovalError(_CHANGED)
+        audit.record(session, actor, "item.handed_off", item.id, content_hash=content_hash)
+        return ItemStatus.HANDED_OFF
+
+    @staticmethod
+    def _require_read(item: ItemRow, content_hash: str) -> None:
+        if not content_hash or content_hash != item.content_hash:
+            raise ApprovalError("the text changed after you read it; read it again before you say OK")
+
     def reject(self, session: Session, item_id: str, actor: str, reason: str = "") -> None:
         self._require_decider(actor)
         allowed = {
@@ -260,22 +289,22 @@ class ApprovalService:
 
     def withdraw(self, session: Session, item_id: str, actor: str, reason: str = "") -> None:
         """Take an OK back while the message has not gone out yet; it waits for an OK again. This is also how
-        a person stops a message that the rules would send on their own (auto_with_veto)."""
+        a person stops a message that the rules would send on their own (auto_with_veto), and gives back one
+        that they took to send it themselves and did not send."""
         self._require_decider(actor)
         item = get_item(session, item_id)
-        if item.status != ItemStatus.SCHEDULED.value:
+        observed = ItemStatus(item.status)
+        if observed not in (ItemStatus.SCHEDULED, ItemStatus.HANDED_OFF):
             raise ApprovalError(f"{_standing(item)}, so there is no OK to take back")
-        by_rules = item.approved_by in SYSTEM_APPROVERS
-        ok = transition(
-            session,
-            item_id,
-            {ItemStatus.SCHEDULED},
-            ItemStatus.PENDING_APPROVAL,
-            **_NO_APPROVAL,
+        action = (
+            "item.handed_back"
+            if observed == ItemStatus.HANDED_OFF
+            else "item.vetoed"
+            if item.approved_by in SYSTEM_APPROVERS
+            else "item.approval_withdrawn"
         )
-        if not ok:
+        if not transition(session, item_id, {observed}, _undecided(item), **_NO_APPROVAL):
             raise ApprovalError("too late: it is going out right now")
-        action = "item.vetoed" if by_rules else "item.approval_withdrawn"
         audit.record(session, actor, action, item_id, reason=reason)
 
     def ask_for_change(self, session: Session, item_id: str, actor: str, wish: str) -> None:
@@ -315,13 +344,7 @@ class ApprovalService:
         item = get_item(session, item_id)
         if item.status != ItemStatus.REJECTED.value:
             raise ApprovalError(f"{_standing(item)}, so there is nothing to bring back")
-        report = report_of(item)
-        if item.content is None:
-            target = ItemStatus.PLANNED
-        elif report and report.blocking:
-            target = ItemStatus.NEEDS_ATTENTION
-        else:
-            target = ItemStatus.PENDING_APPROVAL
+        target = _undecided(item)
         if not transition(session, item_id, {ItemStatus.REJECTED}, target, error=None, **_NO_APPROVAL):
             raise ApprovalError(_CHANGED)
         audit.record(session, actor, "item.restored", item_id, status=target.value)

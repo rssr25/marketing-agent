@@ -21,9 +21,11 @@ from marketing_agent.app import App
 from marketing_agent.channels.base import channel_max_length, channel_needs_media
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ItemRow, JobRunRow, ReportRow
+from marketing_agent.knowledge import Asset
 from marketing_agent.languages import language_name
 from marketing_agent.measurement import STATS_SOURCE, Results, metric_name, results
-from marketing_agent.models import ActionKind, Autonomy, Content, ItemStatus
+from marketing_agent.models import SENT_STATUSES, ActionKind, Autonomy, Content, ItemStatus
+from marketing_agent.pictures import library_for
 from marketing_agent.rendering import RenderedEmail, markdown_to_text, render_email
 from marketing_agent.repository import content_of, list_items, report_of, status_counts
 from marketing_agent.retention import TemplateSpec, fill_content, spec_of
@@ -93,6 +95,7 @@ class Review:
     checked: bool = False
     doubted: bool = False  # the checker questions whether something is true, which a person can confirm
     overrule: bool = False  # the model objects to something, and a person may still say OK
+    pictures: list[Asset] | None = None  # when it cannot go out without a picture: those it could have
     at_work: bool = False  # the writer has it in hand right now
     to: str = ""
     timing: str = ""
@@ -188,7 +191,9 @@ class Views:
         if status == ItemStatus.PENDING_APPROVAL:
             return "waiting", "", "needs an OK"
         if status in TROUBLE:
-            return "trouble", "", "did not go out" if status == ItemStatus.FAILED else "needs help"
+            if status == ItemStatus.FAILED:
+                return "trouble", "", "did not go out"
+            return "trouble", "", "needs a picture" if _lacks_a_picture(item) else "needs help"
         if status == ItemStatus.PUBLISHING:
             return "going", "is", "going out right now"
         if status == ItemStatus.SCHEDULED:
@@ -203,7 +208,8 @@ class Views:
             return "out", "was", f"sent {sent}"
         if status == ItemStatus.HANDED_OFF:
             do = "post" if item.kind == ActionKind.SOCIAL_POST.value else "send"
-            return "out", "has been", f"with you since {self.moment(item.approved_at)}, to {do} yourself"
+            who = words.actor(self.cfg, item.approved_by)
+            return "out", "is", f"yours to {do}" if who == "You" else f"with {who} to {do}"
         if status == ItemStatus.REJECTED:
             return "off", "", "will not go out"
         return "off", "was", "called off"
@@ -291,6 +297,8 @@ class Views:
             out.checked = True
             out.problems = [i.message for i in report.blocking]
             out.notes = [i.message for i in report.doubts + report.warnings]
+            if status == ItemStatus.NEEDS_ATTENTION and report.lacks_a_picture:
+                out.pictures = library_for(self.app, item)
             out.doubted = any(
                 i.code in DOUBTS or (i.source == "llm" and i.code not in NO_DOUBTS) for i in report.errors
             )
@@ -306,10 +314,8 @@ class Views:
         out.planned = f"{to_local(item.scheduled_for, self.app.tz):%Y-%m-%dT%H:%M}"
         if spec:
             out.timing = f"Your product sends it: {words.plain(spec.when or spec.trigger, spec)}"
-        elif card.tone in ("waiting", "writing", "trouble"):
+        elif card.tone in ("waiting", "writing", "trouble") or status == ItemStatus.HANDED_OFF:
             out.timing = f"Planned for {card.when}"
-        else:
-            out.timing = words.sentence(card.state)
 
         if status == ItemStatus.PENDING_APPROVAL and not out.problems:
             out.overrule = bool(report and report.doubts)
@@ -370,15 +376,24 @@ class Views:
 
     def desk(self, session: Session) -> list[ItemRow]:
         """What needs a person: messages that failed to go out, then those that only wait for an OK, then
-        those that need more work."""
+        those that need more work. Among the ones that wait, what goes out within a day comes first, then
+        the templates for the product, which have no time of their own."""
+        soon = self.now + timedelta(days=1)
+
+        def turn(item: ItemRow) -> tuple[int, datetime]:
+            if item.kind == ActionKind.RETENTION_MESSAGE.value:
+                return 1, item.scheduled_for
+            return (0 if item.scheduled_for < soon else 2), item.scheduled_for
+
         failed = list_items(session, statuses=[ItemStatus.FAILED])
-        waiting = list_items(session, statuses=[ItemStatus.PENDING_APPROVAL])
+        waiting = sorted(list_items(session, statuses=[ItemStatus.PENDING_APPROVAL]), key=turn)
         return failed + waiting + list_items(session, statuses=[ItemStatus.NEEDS_ATTENTION])
 
     def statement(self, session: Session, desk: list[ItemRow], *, may_decide: bool) -> tuple[list[str], str]:
         """Today's headline, line by line, and the sentence under it."""
         waiting = sum(1 for i in desk if i.status == ItemStatus.PENDING_APPROVAL.value)
         trouble = len(desk) - waiting
+        lacking = sum(1 for i in desk if i.status == ItemStatus.NEEDS_ATTENTION.value and _lacks_a_picture(i))
         whose = "your" if may_decide else "an"
         if desk:
             parts = []
@@ -388,7 +403,8 @@ class Views:
             if trouble:
                 verb = "needs" if trouble == 1 else "need"
                 number = f"{trouble}" if waiting else words.count(trouble, "message")
-                parts.append(f"{number} {verb} {'your' if may_decide else 'some'} help")
+                what = "a picture" if lacking == trouble else f"{'your' if may_decide else 'some'} help"
+                parts.append(f"{number} {verb} {what}")
             return parts, "Nothing goes out before you say so." if may_decide else ""
         writing = len(list_items(session, statuses=WRITING, limit=500))
         coming = self.next_out(session)
@@ -420,7 +436,7 @@ class Views:
         days: dict[date, Day] = {}
         for offset in range(ROAD_DAYS):
             d = self.today + timedelta(days=offset)
-            month = f"{d:%B}" if offset == 0 or d.day == 1 else ""
+            month = f"{d:%B}" if offset == 0 else f"{d:%b}" if d.day == 1 else ""
             days[d] = Day(date=d, name="Today" if offset == 0 else f"{d:%a}", month=month, today=offset == 0)
         for item in items:
             spot = days.get(to_local(item.scheduled_for, self.app.tz).date())
@@ -432,7 +448,7 @@ class Views:
     def road_columns(days: Iterable[Day]) -> str:
         """Days with something going out take the room; quiet days keep only their date. The first column also
         holds the page's margin (--edge)."""
-        room = [(168, 3) if d.cards else (78 if d.today else 44, 1) for d in days]
+        room = [(168, 3) if d.cards else (78 if d.today else 50, 1) for d in days]
         return " ".join(
             f"minmax({f'calc(var(--edge) + {least}px)' if n == 0 else f'{least}px'}, {share}fr)"
             for n, (least, share) in enumerate(room)
@@ -442,7 +458,7 @@ class Views:
         """Messages the product sends on its own whenever someone qualifies: the newest approved version of
         each template whose program is still switched on."""
         rows = list_items(
-            session, statuses=[*GOING, ItemStatus.PUBLISHED], channel=self.app.retention.hand_off, limit=500
+            session, statuses=[*GOING, *SENT_STATUSES], channel=self.app.retention.hand_off, limit=500
         )
         newest: dict[tuple[str, str], ItemRow] = {}
         for item in sorted(rows, key=lambda r: r.approved_at or r.created_at):
@@ -457,7 +473,7 @@ class Views:
         rows = session.scalars(
             select(ItemRow)
             .where(
-                ItemRow.status.in_([ItemStatus.PUBLISHED.value, ItemStatus.HANDED_OFF.value]),
+                ItemRow.status.in_([s.value for s in SENT_STATUSES]),
                 ItemRow.kind != ActionKind.RETENTION_MESSAGE.value,
             )
             .order_by(func.coalesce(ItemRow.published_at, ItemRow.updated_at).desc())
@@ -600,7 +616,7 @@ class Views:
             select(func.count())
             .select_from(ItemRow)
             .where(
-                ItemRow.status == ItemStatus.PUBLISHED.value,
+                ItemRow.status.in_([s.value for s in SENT_STATUSES]),
                 ItemRow.kind != ActionKind.RETENTION_MESSAGE.value,
                 ItemRow.published_at >= start_utc,
             )
@@ -734,6 +750,11 @@ class Views:
             session.scalar(select(func.count()).select_from(CandidateRow).where(CandidateRow.status == "new"))
             or 0
         )
+
+
+def _lacks_a_picture(item: ItemRow) -> bool:
+    report = report_of(item)
+    return report is not None and report.lacks_a_picture
 
 
 def _mailto(content: Content) -> str:

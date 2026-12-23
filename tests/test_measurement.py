@@ -33,6 +33,7 @@ def published(
     when: datetime = SENT,
     external_id: str | None = "campaign-1",
     intent: str = "Spring update",
+    status: ItemStatus = ItemStatus.PUBLISHED,
 ) -> str:
     with app.db.session() as session:
         item = ItemRow(
@@ -40,7 +41,7 @@ def published(
             channel=channel,
             audience=audience,
             language="en",
-            status=ItemStatus.PUBLISHED.value,
+            status=status.value,
             autonomy="one_tap",
             brief=Brief(intent=intent, ref=ref).model_dump(mode="json"),
             scheduled_for=when,
@@ -235,6 +236,23 @@ def test_signups_are_attributed_to_channels_and_items(app):
     assert by_item == {(email,): 5, (post,): 3}
     (sent,) = data.emails
     assert (sent.item_id, sent.conversions, sent.title) == (email, 5, "Spring update")
+
+
+def test_what_a_person_sent_themselves_counts_like_the_rest(app):
+    post = published(
+        app,
+        kind=ActionKind.SOCIAL_POST,
+        channel="linkedin",
+        audience=None,
+        ref="door-1",
+        intent="Door 1",
+        status=ItemStatus.HANDED_OFF,
+    )
+    counted(app, date(2027, 2, 25), 3, utm_source="linkedin", utm_content="door-1")
+    with app.db.session() as session:
+        data = results(session, app.cfg, app.tz, "quickstart", start=date(2027, 2, 22), end=date(2027, 2, 28))
+    assert [(link.items, link.conversions) for link in data.links] == [([post], 3)] and not data.unmatched
+    assert Analyst(app).run(end=date(2027, 2, 28)).data["context"]["published"] == {"linkedin": 1}
 
 
 def test_the_same_tags_on_two_campaigns_are_not_guessed(app):

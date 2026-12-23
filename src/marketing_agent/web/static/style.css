@@ -98,6 +98,7 @@ details > summary { cursor: pointer; }
 .acts form { margin: 0; }
 .acts .ok, .acts .big { margin-top: 0; }
 .acts > form > label:first-of-type { margin-top: 0; }
+.acts .or { margin-top: 26px; }
 .acts > form > :is(input, textarea) + :is(.ok, .big) { margin-top: 10px; }
 .smaller { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 14px; font-size: 15px; }
 .smaller summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
@@ -244,7 +245,7 @@ dd { margin: 0; }
   border-top: 2px solid; }
 .road li { border-left: 1px solid color-mix(in srgb, currentColor 34%, transparent); padding: 12px 8px 26px 10px; min-height: 230px; }
 .road li:first-child { border-left: 0; padding-left: var(--edge); }
-.road time { display: block; line-height: 1; margin-bottom: 14px; }
+.road time { display: block; line-height: 1; margin-bottom: 14px; white-space: nowrap; }
 .road time b { display: block; font-size: 27px; font-weight: 600; }
 .road time span { font: 13px/1.5 var(--text); }
 .road .month { display: block; }
@@ -260,7 +261,7 @@ a.ticket:hover { text-decoration: underline; }
 .key .ticket { padding: 3px 10px; font-size: 13px; margin: 0; }
 .halves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 48px clamp(32px, 6vw, 96px); margin-top: 64px; }
 .gone-out .mast { background: var(--brand); color: var(--on-brand); }
-.gone-out .mast nav a { color: inherit; }
+.gone-out .mast nav a, .gone-out .you { color: inherit; }
 
 /* The year: a skyline as wide as time and as tall as the noise you make */
 .year { margin: 46px 0 14px; }
@@ -345,6 +346,10 @@ fieldset { border: 0; padding: 0; margin: 16px 0 0; }
 legend { font-size: 14px; font-weight: 600; padding: 0; }
 .pick { display: inline-block; margin: 6px 10px 0 0; }
 .pick img { display: block; width: 104px; height: 78px; object-fit: cover; }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.picks > b { flex-basis: 100%; }
+button.pick { margin: 0; padding: 3px; min-height: 0; border: 3px solid transparent; background: none; }
+button.pick:hover, button.pick:focus-visible { border-color: var(--ink); }
 .change .ok { margin-top: 22px; }
 
 @media (max-width: 960px) {
@@ -362,7 +367,7 @@ legend { font-size: 14px; font-weight: 600; padding: 0; }
   .review:not(.change, .draft) .verdict { display: contents; }
   .review:not(.change, .draft) .verdict > h2, .review:not(.change, .draft) .verdict > .fact, .review:not(.change, .draft) .verdict > .stop, .review:not(.change, .draft) .verdict > .look { order: -1; margin: 0; }
   .review:not(.change, .draft) .acts { position: sticky; bottom: 0; background: var(--paper); margin: 0 calc(var(--edge) * -1); padding: 12px var(--edge) 14px; border-top: 2px solid var(--ink); z-index: 2; }
-  .review:not(.change, .draft) .acts:has(details[open], > form > textarea, > form > input[type=datetime-local]) { position: static; }
+  .review:not(.change, .draft) .acts:has(details[open], > form > textarea, > form > input:is([type=datetime-local], [type=url]), > .picks) { position: static; }
   .team > li { grid-template-columns: 1fr; }
   .duty { flex-direction: column; }
   .bars > div { grid-template-columns: 1fr max-content; gap: 2px 12px; }
