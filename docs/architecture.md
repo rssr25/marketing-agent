@@ -43,7 +43,7 @@ needs_attention ◀──edit─────┘   draft_only items: approve ─�
   approval. Up to an hour late counts as on time.
 * An item nobody decided on becomes `cancelled` three days after its time, so that it does not bury what can still
   go out. The dashboard lists these, and a person can bring one back. The planner and the weekly report see how
-  many there were. What was planned but not written before its time is not written any more.
+  many there were and what they lacked: an OK, a picture, a correction. What was planned but not written before its time is not written any more.
 * `auto` items skip `pending_approval` and are scheduled with a system approval, unless the model review objects to
   something or could not run: then they wait for an OK like the others.
 * `auto_with_veto` items are scheduled with a veto deadline; until then anyone can stop them, which sends

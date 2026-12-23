@@ -25,7 +25,7 @@ from sqlalchemy import select
 from marketing_agent import audit
 from marketing_agent.agents.base import context_block, render_prompt
 from marketing_agent.app import App
-from marketing_agent.channels.base import channel_network
+from marketing_agent.channels.base import channel_needs_media, channel_network
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.languages import language_name
@@ -39,7 +39,8 @@ from marketing_agent.models import (
     Brief,
     ItemStatus,
 )
-from marketing_agent.repository import transition
+from marketing_agent.pictures import library_for
+from marketing_agent.repository import report_of, transition
 from marketing_agent.retention import spec_for
 from marketing_agent.season import Phase
 from marketing_agent.signals import metric_value, summarize
@@ -48,7 +49,6 @@ log = logging.getLogger(__name__)
 
 RESULTS_DAYS = 28  # how far back the planner looks at what brought results
 LET_GO_AFTER = timedelta(days=3)  # how long past its time a message still waits for someone to decide
-LET_GO = "nobody said OK in time"
 CALLED_OFF = {ItemStatus.REJECTED.value, ItemStatus.CANCELLED.value}
 
 
@@ -85,6 +85,18 @@ class PlanResult:
     skipped: list[str] = field(default_factory=list)
     cancelled: list[str] = field(default_factory=list)
     let_go: list[str] = field(default_factory=list)
+
+
+def _what_it_lacked(item: ItemRow) -> str:
+    """Why a message was still not ready when its day passed."""
+    report = report_of(item)
+    if item.content is None:
+        return "it was not written in time"
+    if report and report.lacks_a_picture:
+        return "nobody gave it a picture in time"
+    if report and report.blocking:
+        return "nobody put it right in time"
+    return "nobody said OK in time"
 
 
 class Planner:
@@ -197,18 +209,19 @@ class Planner:
         still go out. What failed on its way out stays, for someone to look into."""
         undecided = OPEN_STATUSES - {ItemStatus.SCHEDULED, ItemStatus.PUBLISHING}
         with self.app.db.session() as session:
-            overdue = session.execute(
-                select(ItemRow.id, ItemRow.status).where(
+            overdue = session.scalars(
+                select(ItemRow).where(
                     ItemRow.kind.not_in([kind.value for kind in TIMELESS_KINDS]),
                     ItemRow.status.in_([s.value for s in undecided]),
                     ItemRow.scheduled_for < now - LET_GO_AFTER,
                     ItemRow.publish_attempts == 0,
                 )
             ).all()
-            for item_id, status in overdue:
-                if transition(session, item_id, {ItemStatus(status)}, ItemStatus.CANCELLED, error=LET_GO):
-                    audit.record(session, "agent:planner", "item.let_go", item_id)
-                    result.let_go.append(item_id)
+            for item in overdue:
+                why = _what_it_lacked(item)
+                if transition(session, item.id, {ItemStatus(item.status)}, ItemStatus.CANCELLED, error=why):
+                    audit.record(session, "agent:planner", "item.let_go", item.id, reason=why)
+                    result.let_go.append(item.id)
 
     # ------------------------------------------------------------------ 1. moments
 
@@ -429,6 +442,7 @@ class Planner:
                 "description": conf.description,
                 "audiences": list(conf.audiences),
                 "audience_descriptions": {k: a.description for k, a in conf.audiences.items()},
+                **self._pictures(name),
             }
             for name, conf in enabled.items()
             if any(not week.phase.channels or name in week.phase.channels for week in weeks)
@@ -524,6 +538,14 @@ class Planner:
                 dedupe_key=None,
             ):
                 week.left[action.kind] -= 1
+
+    def _pictures(self, channel: str) -> dict[str, object]:
+        """What the library holds for a channel that takes no post without a picture."""
+        if not channel_needs_media(self.cfg, channel):
+            return {}
+        language = self._languages(channel, None, [])[0]
+        library = library_for(self.app, ActionKind.SOCIAL_POST.value, channel)
+        return {"needs_a_picture": True, "pictures": [a.alt_for(language) or a.id for a in library]}
 
     def _validate(
         self,

@@ -8,7 +8,7 @@ towards, *Results* what it brought, *Team* who does what and when. The names a p
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from urllib.parse import quote
@@ -222,11 +222,7 @@ class Views:
             return "off", "", "will not go out"
         if spec:
             return "off", "was", "called off"
-        return (
-            "off",
-            "was",
-            f"let go: its day passed {'without an OK' if item.content else 'before it was written'}",
-        )
+        return "off", "was", f"let go: {item.error}"
 
     def says(self, item: ItemRow, card: Card, *, may_decide: bool) -> str:
         """How a message stands, as the headline of its page."""
@@ -312,7 +308,7 @@ class Views:
             out.problems = [i.message for i in report.blocking]
             out.notes = [i.message for i in report.doubts + report.warnings]
             if status == ItemStatus.NEEDS_ATTENTION and report.lacks_a_picture:
-                out.pictures = library_for(self.app, item)
+                out.pictures = library_for(self.app, item.kind, item.channel)
             out.doubted = any(
                 i.code in DOUBTS or (i.source == "llm" and i.code not in NO_DOUBTS) for i in report.errors
             )
@@ -499,7 +495,7 @@ class Views:
         return [self.card(item) for item in rows]
 
     def let_go(self, session: Session, limit: int = 6) -> list[Card]:
-        """What was called off lately because nobody decided on it in time."""
+        """What was called off lately because its day had passed. ``state`` says what it lacked."""
         rows = session.scalars(
             select(ItemRow)
             .where(
@@ -510,7 +506,7 @@ class Views:
             .order_by(ItemRow.scheduled_for.desc())
             .limit(limit)
         )
-        return [self.card(item) for item in rows]
+        return [replace(self.card(item), state=item.error or "") for item in rows]
 
     def next_out(self, session: Session) -> Card | None:
         for item in list_items(session, statuses=[ItemStatus.SCHEDULED]):

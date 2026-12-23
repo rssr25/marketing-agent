@@ -291,7 +291,7 @@ def test_only_pictures_that_a_place_takes_are_offered(app):
     ]
 
     def offered(channel: str, kind: ActionKind = ActionKind.SOCIAL_POST) -> list[str]:
-        return [a.id for a in library_for(app, stored(app, add_item(app, channel=channel, kind=kind)))]
+        return [a.id for a in library_for(app, kind, channel)]
 
     assert offered("insta") == ["photo"]
     assert offered("linkedin") == ["screen", "photo"]

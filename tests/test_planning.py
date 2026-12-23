@@ -11,8 +11,9 @@ from sqlalchemy import select
 
 from marketing_agent.clock import to_local
 from marketing_agent.db import ItemRow
+from marketing_agent.knowledge import Asset
 from marketing_agent.llm.fake import FakeProvider
-from marketing_agent.models import ActionKind, ItemStatus
+from marketing_agent.models import ActionKind, CheckReport, Issue, ItemStatus, Severity
 from marketing_agent.pipeline import Pipeline
 from marketing_agent.season import Moment, Phase, SeasonPlan
 from tests.conftest import T0, add_item
@@ -134,7 +135,11 @@ def test_what_nobody_decided_on_is_let_go(app, eager):
     plan_of(app, phase(date(2027, 1, 1), date(2027, 12, 31), social_post=1))
     old = T0 - timedelta(days=5)
     overdue = add_item(app, when=old)
-    without_picture = add_item(app, status=ItemStatus.NEEDS_ATTENTION, when=old)
+    lacking = {
+        add_item(app, status=ItemStatus.NEEDS_ATTENTION, when=old): "media_required",
+        add_item(app, status=ItemStatus.NEEDS_ATTENTION, when=old): "dead_link",
+    }
+    unwritten = add_item(app, status=ItemStatus.PLANNED, when=old)
     kept = [
         add_item(app, when=T0 - timedelta(days=2)),
         add_item(app, status=ItemStatus.SCHEDULED, when=old),  # approved: the publisher asks for a new time
@@ -142,13 +147,31 @@ def test_what_nobody_decided_on_is_let_go(app, eager):
         add_item(app, status=ItemStatus.FAILED, when=old),
     ]
     with app.db.session() as session:
+        for item, code in lacking.items():
+            report = CheckReport(
+                issues=[Issue(code=code, severity=Severity.ERROR, message="It will not do.")]
+            )
+            session.get_one(ItemRow, item).check_report = report.model_dump(mode="json")
+        session.get_one(ItemRow, unwritten).content = None
         session.get_one(ItemRow, kept[-1]).publish_attempts = 3
         before = [session.get_one(ItemRow, item).status for item in kept[:2] + kept[3:]]
     result = Pipeline(app).planner.run()
-    assert set(result.let_go) == {overdue, without_picture}
+    assert set(result.let_go) == {overdue, *lacking, unwritten}
     with app.db.session() as session:
         assert [session.get_one(ItemRow, item).status for item in kept[:2] + kept[3:]] == before
-        told = [item.get("cancelled_because") for item in eager[0]["recent_items"]]
-        assert told.count("nobody said OK in time") == 2
+        told = Counter(item.get("cancelled_because") for item in eager[0]["recent_items"])
+        lacked = ("nobody said OK", "nobody gave it a picture", "nobody put it right", "it was not written")
+        assert [told[f"{what} in time"] for what in lacked] == [1, 1, 1, 1]
         app.approvals.restore(session, overdue, "me")
         assert session.get_one(ItemRow, overdue).status == ItemStatus.PENDING_APPROVAL.value
+
+
+def test_the_planner_knows_which_channel_needs_pictures_and_what_there_is(make_app, eager):
+    insta = {"kind": "social", "type": "console", "language": "en", "settings": {"network": "instagram"}}
+    app = make_app({"channels": {"insta": insta}})
+    plan_of(app, phase(date(2027, 1, 1), date(2027, 12, 31), social_post=1))
+    app.kb.assets[:] = [Asset(id="kiln", url="https://example.org/kiln.jpg", alt={"en": "Our kiln at night"})]
+    Pipeline(app).planner.run()
+    channels = {channel["name"]: channel for channel in eager[0]["channels"]}
+    assert channels["insta"]["needs_a_picture"] and channels["insta"]["pictures"] == ["Our kiln at night"]
+    assert "needs_a_picture" not in channels["linkedin"]

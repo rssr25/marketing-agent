@@ -388,7 +388,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
                 **ctx,
                 "editable": editable,
                 "editing": edit and editable,
-                "assets": library_for(app, item)
+                "assets": library_for(app, item.kind, item.channel)
                 if item.kind in (ActionKind.SOCIAL_POST.value, ActionKind.EMAIL_CAMPAIGN.value)
                 else [],
             },

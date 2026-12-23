@@ -69,14 +69,16 @@ class Analyst:
                     .order_by(ItemRow.scheduled_for)
                 )
             )
-            let_go = session.scalars(
-                select(ItemRow.id).where(
-                    ItemRow.status == ItemStatus.CANCELLED.value,
-                    ItemRow.kind.not_in([kind.value for kind in TIMELESS_KINDS]),
-                    ItemRow.scheduled_for >= start_utc,
-                    ItemRow.scheduled_for < end_utc,
+            let_go = Counter(
+                session.scalars(
+                    select(ItemRow.error).where(
+                        ItemRow.status == ItemStatus.CANCELLED.value,
+                        ItemRow.kind.not_in([kind.value for kind in TIMELESS_KINDS]),
+                        ItemRow.scheduled_for >= start_utc,
+                        ItemRow.scheduled_for < end_utc,
+                    )
                 )
-            ).all()
+            )
             failed = session.scalars(
                 select(ItemRow.id).where(ItemRow.status.in_([s.value for s in TROUBLE_STATUSES]))
             ).all()
@@ -99,7 +101,7 @@ class Analyst:
             "results": measured.for_prompt(),
             "published": dict(by_channel),
             "published_items": published_list,
-            "let_go_without_an_ok": len(let_go),
+            "let_go": let_go,
             "open_problems": len(failed),
             "upcoming": len(upcoming),
             "campaign": self.app.season.campaign,
@@ -114,9 +116,7 @@ class Analyst:
             self.app.llm.for_role("analyst"), system=system, user=context_block(context), schema=AnalystOutput
         )
         title = f"Marketing report {start:%d %b} to {end:%d %b %Y}"
-        body = self._markdown(
-            title, output, signals, measured, published_list, len(let_go), upcoming, len(failed)
-        )
+        body = self._markdown(title, output, signals, measured, published_list, let_go, upcoming, len(failed))
         with self.app.db.session() as session:
             report = ReportRow(
                 period_start=start,
@@ -147,7 +147,7 @@ class Analyst:
         signals: dict[str, dict[str, object]],
         measured: Results,
         published: list[dict[str, object]],
-        let_go: int,
+        let_go: Counter[str | None],
         upcoming: list[ItemRow],
         problems: int,
     ) -> str:
@@ -176,7 +176,8 @@ class Analyst:
             "- nothing published"
         ]
         if let_go:
-            lines += ["", f"Let go because nobody said OK in time: {let_go}."]
+            lines += ["", "Let go, because their day had passed:", ""]
+            lines += [f"- {n}: {why}" for why, n in let_go.most_common()]
         lines.append("")
         if output.recommendations:
             lines += (

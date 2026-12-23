@@ -192,10 +192,10 @@ def test_what_was_let_go_is_listed_and_can_come_back(client, web_app):
     item_id = add_item(web_app, when=T0 - timedelta(days=4))
     add_item(web_app, when=T0 + timedelta(days=1), status=ItemStatus.SCHEDULED)
     Pipeline(web_app).planner.run()
-    _, let_go = client.get("/").text.split("Let go: their day passed without an OK")
-    assert f'href="/items/{item_id}"' in let_go
+    _, let_go = client.get("/").text.split("Let go: their day passed")
+    assert f'href="/items/{item_id}"' in let_go and "nobody said OK in time" in let_go
     page = client.get(f"/items/{item_id}").text
-    assert "This LinkedIn post was let go: its day passed without an OK" in page and "Bring it back" in page
+    assert "This LinkedIn post was let go: nobody said OK in time" in page and "Bring it back" in page
     press(client, item_id, "restore")
     assert "has passed. Send it on" in client.get(f"/items/{item_id}").text
 

@@ -22,7 +22,6 @@ from marketing_agent.text import slug
 if TYPE_CHECKING:
     from marketing_agent.app import App
     from marketing_agent.config import AppConfig
-    from marketing_agent.db import ItemRow
 
 NEW_LIBRARY = """\
 # Pictures your team may use. The address has to open the picture itself, for anyone. alt says what it
@@ -158,10 +157,10 @@ def refusal(picture: PictureFile, limits: Limits) -> str | None:
     return None
 
 
-def library_for(app: App, item: ItemRow) -> list[Asset]:
-    """The pictures of the library that this message could show."""
-    limits = limits_for(app.cfg, item.kind, item.channel)
-    fits = (a for a in app.kb.assets if not a.channels or item.channel in a.channels)
+def library_for(app: App, kind: str, channel: str) -> list[Asset]:
+    """The pictures of the library that a message of this kind could show there."""
+    limits = limits_for(app.cfg, kind, channel)
+    fits = (a for a in app.kb.assets if not a.channels or channel in a.channels)
     return [a for a in fits if refusal(PictureFile(kind_of(a.url)), limits) is None]
 
 

@@ -315,7 +315,7 @@ _EVENTS = {
     "item.approval_withdrawn": "took the OK back",
     "item.restored": "brought it back",
     "item.cancelled": "called it off",
-    "item.let_go": "let it go, because its day had passed without an OK",
+    "item.let_go": "let it go, because its day had passed",
     "item.missed": "gave it back: its day passed before it could go out",
     "item.rescheduled": "moved it",
     "item.edited": "changed the text",

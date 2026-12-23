@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -15,11 +16,12 @@ from marketing_agent.agents.analyst import Analyst
 from marketing_agent.agents.scout import Scout, url_key
 from marketing_agent.cli import app as cli
 from marketing_agent.clock import computer_timezone
-from marketing_agent.db import AuditRow, Base, CandidateRow, Database
-from marketing_agent.models import SignalPoint
+from marketing_agent.db import AuditRow, Base, CandidateRow, Database, ItemRow
+from marketing_agent.models import ItemStatus, SignalPoint
 from marketing_agent.registry import available
 from marketing_agent.signals import upsert_points
 from marketing_agent.skills import load_skill, skills_prompt
+from tests.conftest import T0, add_item
 
 
 @pytest.mark.parametrize(
@@ -121,9 +123,11 @@ def test_scout_keeps_only_urls_from_results(make_app):
 
 
 def test_analyst_writes_report(app):
-    from datetime import date
-
+    lacked = ("nobody said OK in time", "nobody said OK in time", "nobody gave it a picture in time")
+    let_go = [add_item(app, status=ItemStatus.CANCELLED, when=T0 - timedelta(days=4)) for _ in lacked]
     with app.db.session() as session:
+        for item_id, why in zip(let_go, lacked, strict=True):
+            session.get_one(ItemRow, item_id).error = why
         upsert_points(
             session,
             "t",
@@ -134,6 +138,7 @@ def test_analyst_writes_report(app):
         )
     report = Analyst(app).run()
     assert "sign-ups" in report.body_markdown
+    assert "- 2: nobody said OK in time\n- 1: nobody gave it a picture in time" in report.body_markdown
     assert "| sign-ups | 10 | 4 |" in report.body_markdown
     assert (app.cfg.data_dir / "reports" / f"report-{report.period_end.isoformat()}.md").exists()
 

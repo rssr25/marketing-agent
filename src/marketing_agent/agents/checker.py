@@ -379,7 +379,7 @@ class Checker:
             err(
                 "media_required",
                 f"{place} takes no post without a picture.",
-                fixable=bool(library_for(self.app, item)),
+                fixable=bool(library_for(self.app, item.kind, item.channel)),
             )
         return issues
 
