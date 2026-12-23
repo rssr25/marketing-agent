@@ -1,5 +1,6 @@
 """The Checker: deterministic rules first (links, dates, length, placeholders, personal data, banned phrases,
-media), then an optional model review for meaning. Errors block approval; warnings are shown to the approver.
+media), then an optional model review for meaning. What the rules find blocks a message. What the model
+objects to goes to the writer, and what is left of it to the person who decides: a model can be mistaken.
 """
 
 from __future__ import annotations
@@ -7,8 +8,8 @@ from __future__ import annotations
 import logging
 import re
 from collections import defaultdict
-from collections.abc import Callable
-from typing import Literal
+from collections.abc import Callable, Iterator
+from typing import Any, Literal
 
 import httpx
 from pydantic import BaseModel, Field
@@ -32,13 +33,15 @@ from marketing_agent.languages import footer_words, imprint_needed, language_nam
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, CheckReport, Content, Issue, Severity
 from marketing_agent.retention import DIRECT_CHANNELS, VARIABLE, TemplateSpec, fill, spec_of, used_variables
+from marketing_agent.text import shorten
 from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm
 
 log = logging.getLogger(__name__)
 
 # "todo" in small letters is everything in Spanish and Portuguese.
 _PLACEHOLDER = re.compile(
-    r"\b(?:TODO|TBD|TBA|FIXME|XXX)\b|\b(?i:lorem ipsum)\b|\[(?i:insert|your|link|name)[^\]]*\]|\{\{|\}\}"
+    r"\b(?:TODO|TBD|TBA|FIXME|XXX)\b|\b(?i:lorem ipsum)\b|\{\{|\}\}"
+    r"|\[(?:(?i:insert|your|link|name)[^\]]*|X+|N|…|\.{3}|_+|\?+|\s*)\](?!\()"
 )
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _PHONE = re.compile(r"(?<!\w)(?:\+|00)\d[\d\s/().-]{7,}\d")
@@ -76,16 +79,55 @@ BUILTIN_PHRASES: dict[str, list[str]] = {
 }
 MAX_HASHTAGS = 5
 MAX_BUTTON_LABEL = 40
+MAX_REMARK = 320  # characters of what the review says; some models think aloud in it
 
 
-class LLMIssue(BaseModel):
-    code: str
-    severity: Literal["error", "warning"]
-    message: str
+def _remark(text: str) -> str:
+    """What the review says, cut after a sentence when it is too long."""
+    text = " ".join(text.split())
+    if len(text) <= MAX_REMARK:
+        return text
+    end = max(text.rfind(mark, 0, MAX_REMARK) for mark in (". ", "! ", "? "))
+    return text[: end + 1] if end > 0 else shorten(text, MAX_REMARK, " ") + "…"
+
+
+def _letters(text: str) -> str:
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
+def _strings(value: Any) -> Iterator[str]:
+    """Every text in what a model was given."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for entry in value.values():
+            yield from _strings(entry)
+    elif isinstance(value, list):
+        for entry in value:
+            yield from _strings(entry)
+
+
+def _stands_in(quote: str, draft: dict[str, Any]) -> bool:
+    """Whether the draft holds the quoted words, wherever they are and whatever the quote leaves out ("…")."""
+    said = _letters(" ".join(_strings(draft)))
+    parts = [part for piece in re.split(r"…|\.{3}", quote) if (part := _letters(piece))]
+    return bool(parts) and all(part in said for part in parts)
+
+
+class Finding(BaseModel):
+    """In the order a model fills it in: the words, the thinking, and only then the decision."""
+
+    quote: str = Field(description="the words of the draft it is about, copied exactly")
+    why: str = Field(description="what may be wrong with them, and what your facts, the day or the rule say")
+    severity: Literal["error", "warning", "none"] = Field(description="what follows from why")
+    code: str = ""
+    message: str = Field(
+        default="", description="one or two short sentences for the people who read it; empty for none"
+    )
 
 
 class ReviewOutput(BaseModel):
-    issues: list[LLMIssue] = Field(default_factory=list)
+    issues: list[Finding] = Field(default_factory=list)
 
 
 class Checker:
@@ -251,6 +293,9 @@ class Checker:
                 else:
                     err("unknown_date", message)
 
+        for number in self.app.kb.gives_away(full_text):
+            err("internal_number", f"It says {number}. Only your team knows that: your facts do not hold it.")
+
         for phrase, value in wrong_weekdays(full_text, ref):
             err("wrong_weekday", f"It says {phrase!r}, but {value.day} {value:%B %Y} is a {value:%A}.")
 
@@ -376,8 +421,13 @@ class Checker:
     # ------------------------------------------------------------------ model review
 
     def llm_review(self, item: ItemRow, content: Content) -> list[Issue]:
+        network = channel_network(self.cfg, item.channel) if item.channel in self.cfg.channels else None
+        draft = content.model_dump(mode="json", exclude={"picture_idea"})
         system = render_prompt(
             "checker",
+            kind=item.kind,
+            place=NETWORKS.get(network or "", item.channel),
+            links=item.channel not in self.cfg.channels or channel_takes_links(self.cfg, item.channel),
             goes_out=item.kind != ActionKind.RETENTION_MESSAGE.value,
             product=self.app.kb.facts.product.name,
             language_name=language_name(item.language),
@@ -402,7 +452,7 @@ class Checker:
                     **when,
                 },
                 "plan_dates": {m.date.isoformat(): m.title for m in self.app.season.moments},
-                "draft": content.model_dump(mode="json", exclude={"picture_idea"}),
+                "draft": draft,
             }
         )
         try:
@@ -419,7 +469,18 @@ class Checker:
                     message="The check for meaning could not run. Read this draft with extra care.",
                 )
             ]
-        return [
-            Issue(code=i.code, severity=Severity(i.severity), message=i.message, source="llm")
-            for i in review.issues
-        ]
+        issues = []
+        for found in review.issues:
+            if found.severity == "none":
+                continue
+            # An objection to words the draft does not hold is no reason to write it again.
+            certain = found.severity == "error" and _stands_in(found.quote, draft)
+            issues.append(
+                Issue(
+                    code=found.code or "style",
+                    severity=Severity.ERROR if certain else Severity.WARNING,
+                    message=_remark(found.message or found.why),
+                    source="llm",
+                )
+            )
+        return issues

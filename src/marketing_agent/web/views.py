@@ -36,10 +36,12 @@ JOB_LEASE = timedelta(minutes=30)  # a run without an end after this long was in
 TROUBLE = (ItemStatus.FAILED, ItemStatus.NEEDS_ATTENTION)
 WRITING = (ItemStatus.PLANNED, ItemStatus.CHECK_FAILED)
 GOING = (ItemStatus.SCHEDULED, ItemStatus.PUBLISHING)
-# Rules whose objection ends when someone confirms that a date or a link is right.
-DOUBTS = frozenset({"unknown_date", "unknown_link"})
+# Rules whose objection ends when someone puts what the message says among the facts.
+DOUBTS = frozenset({"unknown_date", "unknown_link", "internal_number"})
 # What the model review reports that no fact can settle.
-NO_DOUBTS = frozenset({"wrong_language", "unsuitable", "personal_data", "template", "timing", "style"})
+NO_DOUBTS = frozenset(
+    {"wrong_language", "placeholder", "unsuitable", "personal_data", "template", "timing", "style"}
+)
 NEXT_STEPS_FILE = "NEXT-STEPS.md"
 
 
@@ -90,6 +92,7 @@ class Review:
     notes: list[str] = field(default_factory=list)
     checked: bool = False
     doubted: bool = False  # the checker questions whether something is true, which a person can confirm
+    overrule: bool = False  # the model objects to something, and a person may still say OK
     at_work: bool = False  # the writer has it in hand right now
     to: str = ""
     timing: str = ""
@@ -286,8 +289,8 @@ class Views:
         status = ItemStatus(item.status)
         if report and card.tone != "writing":  # else it speaks of the version that is being replaced
             out.checked = True
-            out.problems = [i.message for i in report.errors]
-            out.notes = [i.message for i in report.warnings]
+            out.problems = [i.message for i in report.blocking]
+            out.notes = [i.message for i in report.doubts + report.warnings]
             out.doubted = any(
                 i.code in DOUBTS or (i.source == "llm" and i.code not in NO_DOUBTS) for i in report.errors
             )
@@ -309,6 +312,7 @@ class Views:
             out.timing = words.sentence(card.state)
 
         if status == ItemStatus.PENDING_APPROVAL and not out.problems:
+            out.overrule = bool(report and report.doubts)
             personal = item.autonomy == Autonomy.DRAFT_ONLY.value
             out.late = not spec and not personal and item.scheduled_for < self.now - timedelta(minutes=59)
             out.ok = (

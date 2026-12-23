@@ -557,13 +557,15 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
             audit.record(session, user.email, "knowledge.added", item_id, reason=fact)
         with app.db.session() as session:
             report = app.approvals.recheck(session, item_id, user.email, pipeline.check)
-        if report.passed:
-            return back(
-                request, f"/items/{item_id}", "Remembered. The message is fine now and needs your OK."
-            )
-        return back(
-            request, f"/items/{item_id}", "Remembered. The checker still objects to something.", error=True
+        if report.blocking:
+            still = "Remembered. Something else keeps it from going out."
+            return back(request, f"/items/{item_id}", still, error=True)
+        rest = (
+            "The checker still objects to something; you decide."
+            if report.doubts
+            else "The message is fine now and needs your OK."
         )
+        return back(request, f"/items/{item_id}", f"Remembered. {rest}")
 
     @web.post("/items/{item_id}/test")
     def send_test(request: Request, item_id: str, csrf: str = Form("")) -> Response:

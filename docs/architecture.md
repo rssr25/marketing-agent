@@ -12,7 +12,7 @@
 | Measurement | `measurement.py` | Matches results (sign-ups, orders, ...) to channels, posts and emails by their UTM tags; email statistics as signals. |
 | Planner | `agents/planner.py` | Moments, triggers and retention templates deterministically, then model proposals within the remaining budget. |
 | Writer | `agents/writer.py` | Drafts per channel and language, knowing the day the text goes out and what went out before it; tags own links with UTM parameters. Retention templates use the variables the product fills in. |
-| Checker | `agents/checker.py` | Rule checks, then a model review. Errors block; warnings inform. |
+| Checker | `agents/checker.py` | Fixed rules, then a model review. What a rule finds blocks a message. What the model objects to goes to the Writer, and what is left of it to the person who decides. |
 | Approval service | `approvals.py` | Autonomy levels, content-hash-bound approvals, signed links, veto, reschedule, edit. |
 | Policy engine | `policy.py` | Autonomy ceilings, quiet hours, weekdays, blackout dates, caps, audience cooldowns. |
 | Publisher | `agents/publisher.py` | The only component that uses credentials. Pre-flight checks, sending, retries, email statistics; hands retention templates to the product. |
@@ -28,12 +28,16 @@
 ```
 planned ──write+check──▶ pending_approval ──approve──▶ scheduled ──due──▶ publishing ──▶ published
    │                        │      │                     │   ▲                 │
-   │ checks keep failing    │      └─reject─▶ rejected   │   └─retry (transient)┤
+   │ a rule still fails     │      └─reject─▶ rejected   │   └─retry (transient)┤
    ▼                        │                            │                     ▼
 needs_attention ◀──edit─────┘   draft_only items: approve ─▶ handed_off        failed
 ```
 
-* `auto` items skip `pending_approval` and are scheduled with a system approval.
+* `needs_attention` after writing means that a fixed rule still finds an error after `checks.max_rewrites`
+  rewrites, or one that only a person can put right, such as a missing postal address. An objection of the model
+  review alone never leads there.
+* `auto` items skip `pending_approval` and are scheduled with a system approval, unless the model review objects to
+  something or could not run: then they wait for an OK like the others.
 * `auto_with_veto` items are scheduled with a veto deadline; until then anyone can stop them, which sends
   them back to `pending_approval`.
 * An item stuck in `publishing` for 30 minutes becomes `needs_attention`: the provider may or may not have

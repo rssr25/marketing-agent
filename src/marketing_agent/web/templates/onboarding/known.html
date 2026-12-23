@@ -15,6 +15,8 @@
       <h2>What you want to reach</h2>
       {% if p.goals %}<ul>{% for g in p.goals %}<li>{{ g }}</li>{% endfor %}</ul>{% else %}<p>I do not know yet{{ ', so I ask' if state.to_ask() }}.</p>{% endif %}
       {% if p.result %}<p>Whether it works I see by the number of <b>{{ p.result | plain }}</b>.</p>{% endif %}
+      <h2>Language and time</h2>
+      <p>What goes out is in {{ languages }}.{% if town %} All times are those of {{ town }}{{ ', as on this computer' if not p.timezone }}.{% endif %}</p>
       {% if told %}
       <h2>What you told me</h2>
       <ul class="lines">{% for a in told %}<li><b>{{ a.question }}</b> <span>{{ a.answer }}</span></li>{% endfor %}</ul>

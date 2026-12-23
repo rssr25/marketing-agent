@@ -1,9 +1,10 @@
 """The team's share of the interview, done in the background while the person goes on.
 
 What there is to do follows from the stored state (:meth:`OnboardingState.todo`): read the sources, work the
-answers in, draft the plan, draft the retention strategy. One thing at a time, each with one long call to the
-model. Nothing starts on its own, only after the person sent something (:meth:`Worker.go_on`), and nothing is
-lost when the program stops: what was not finished is still to do.
+answers in, draft the plan, draft the retention strategy. One thing at a time, each with a long call to the
+model, and a second one that checks the two drafts. Nothing starts on its own, only after the person sent
+something (:meth:`Worker.go_on`), and nothing is lost when the program stops: what was not finished is still
+to do.
 """
 
 from __future__ import annotations
@@ -22,7 +23,15 @@ import httpx
 from marketing_agent.errors import LLMError, MarketingAgentError, OnboardingError, ReplyCutOff
 from marketing_agent.llm import plain_error
 from marketing_agent.onboarding.agent import MAX_FOLLOW_UPS, Onboarder
-from marketing_agent.onboarding.models import ROUNDS, FoundLook, Job, OnboardingState, SourceRecord
+from marketing_agent.onboarding.models import (
+    ROUNDS,
+    FoundLook,
+    Job,
+    MarketingPlan,
+    OnboardingState,
+    RetentionStrategy,
+    SourceRecord,
+)
 from marketing_agent.onboarding.sources import (
     ReadResult,
     SourceText,
@@ -43,6 +52,8 @@ _BASIS: dict[Job, tuple[str, ...]] = {
     "plan": ("profile", "answers", "plan", "plan_wish"),
     "retention": ("profile", "answers", "retention", "retention_wish"),
 }
+
+CHECKING = "Checking that it promises nothing you did not tell me"
 
 Apply = Callable[[OnboardingState], None]
 
@@ -208,11 +219,16 @@ class Worker:
 
     def _plan(self, state: OnboardingState, tell: Tell) -> Apply:
         profile, wish = state.known(), state.plan_wish
-        plan, took = self._timed(
-            lambda: self._onboarder(state).draft_plan(
+
+        def draft() -> MarketingPlan:
+            team = self._onboarder(state)
+            plan = team.draft_plan(
                 profile, answers=state.answers, feedback=wish, previous=state.plan if wish else None
             )
-        )
+            tell(CHECKING)
+            return team.put_right(plan, profile, state.answers)
+
+        plan, took = self._timed(draft)
 
         def apply(latest: OnboardingState) -> None:
             latest.plan, latest.plan_wish = plan, ""
@@ -224,11 +240,17 @@ class Worker:
 
     def _retention(self, state: OnboardingState, tell: Tell) -> Apply:
         profile, wish = state.known(), state.retention_wish
-        strategy, took = self._timed(
-            lambda: self._onboarder(state).draft_retention(
+
+        def draft() -> RetentionStrategy:
+            team = self._onboarder(state)
+            strategy = team.draft_retention(
                 profile, answers=state.answers, feedback=wish, previous=state.retention if wish else None
             )
-        )
+            if strategy.programs:
+                tell(CHECKING)
+            return team.put_right(strategy, profile, state.answers)
+
+        strategy, took = self._timed(draft)
 
         def apply(latest: OnboardingState) -> None:
             latest.retention, latest.retention_wish = strategy, ""

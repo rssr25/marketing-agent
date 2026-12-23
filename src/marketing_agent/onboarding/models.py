@@ -146,7 +146,9 @@ class ProductProfile(BaseModel):
     one_liner: str = ""
     description: str = ""
     organization: Organization = Field(default_factory=Organization)
-    languages: list[str] = Field(default_factory=list, description="ISO 639-1 codes the audiences use")
+    languages: list[str] = Field(
+        default_factory=list, description="ISO 639-1 codes of what the audiences read, the main one first"
+    )
     timezone: str = Field(default="", description="IANA timezone of the audiences, e.g. Europe/Berlin")
     links: dict[str, str] = Field(
         default_factory=dict,
@@ -429,6 +431,20 @@ class RetentionStrategy(BaseModel):
     )
 
 
+# --------------------------------------------------------------------------- a second look at both
+
+
+class CheckedLine(BaseModel):
+    id: str
+    says: str = Field(default="", description="what it states or promises, in a few words; empty if nothing")
+    backed_by: str = Field(default="", description="the words in known that say the same; empty if none do")
+    instead: str = Field(default="", description="only if something is not backed: the whole line put right")
+
+
+class FactCheck(BaseModel):
+    lines: list[CheckedLine] = Field(default_factory=list, description="every line, in order")
+
+
 # --------------------------------------------------------------------------- interview state
 
 ModelProvider = Literal["openrouter", "anthropic", "openai_compatible", "offline"]
@@ -513,6 +529,7 @@ class OnboardingState(BaseModel):
         description="who sends the emails, by field of Organization, as the person put it",
     )
     links: dict[str, str] = Field(default_factory=dict, description="pages the person added")
+    timezone: str = Field(default="", description="the computer's, for a product whose own nobody named")
     plan: MarketingPlan | None = None
     plan_wish: str = Field(default="", description="what the plan is still to be changed for")
     plan_feedback: list[str] = Field(default_factory=list)
@@ -548,9 +565,13 @@ class OnboardingState(BaseModel):
     def known(self) -> ProductProfile:
         """The profile, with what the person filled in themselves in place of what was read."""
         assert self.profile is not None
-        organization = self.profile.organization.model_copy(update=self.sender)
-        links = {**self.profile.links, **self.links}
-        return self.profile.model_copy(update={"organization": organization, "links": links})
+        return self.profile.model_copy(
+            update={
+                "organization": self.profile.organization.model_copy(update=self.sender),
+                "links": {**self.profile.links, **self.links},
+                "timezone": self.profile.timezone or self.timezone,
+            }
+        )
 
     def to_ask(self) -> list[Question]:
         """The questions that were neither answered nor skipped."""

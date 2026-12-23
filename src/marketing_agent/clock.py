@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+import tzlocal
 
 
 class Clock:
@@ -25,6 +27,15 @@ class FixedClock(Clock):
 
     def set(self, at: datetime) -> None:
         self._at = ensure_utc(at)
+
+
+def computer_timezone() -> str:
+    """The IANA name of the time zone this computer is set to, or UTC when it does not say."""
+    try:
+        name = tzlocal.get_localzone_name()
+        return ZoneInfo(name).key if name else "UTC"
+    except (ZoneInfoNotFoundError, ValueError):
+        return "UTC"
 
 
 def ensure_utc(value: datetime) -> datetime:

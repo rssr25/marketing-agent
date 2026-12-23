@@ -155,8 +155,8 @@ class App:
             title=title,
             preview=preview[:3000],
             intent=(item.brief or {}).get("intent", ""),
-            warnings=[i.message for i in report.warnings] if report else [],
-            errors=[i.message for i in report.errors] if report else [],
+            warnings=[i.message for i in report.doubts + report.warnings] if report else [],
+            errors=[i.message for i in report.blocking] if report else [],
             approver=approver,
             external_url=item.external_url,
         )

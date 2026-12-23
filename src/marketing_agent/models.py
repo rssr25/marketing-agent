@@ -185,12 +185,29 @@ class CheckReport(BaseModel):
         return [i for i in self.issues if i.severity == Severity.ERROR]
 
     @property
+    def blocking(self) -> list[Issue]:
+        """What the rules found: a dead link, a wrong weekday. It holds for certain, so nobody can wave it
+        through."""
+        return [i for i in self.errors if i.source == "rules"]
+
+    @property
+    def doubts(self) -> list[Issue]:
+        """What the model objects to when it reads the text. It can be mistaken, so a person decides."""
+        return [i for i in self.errors if i.source == "llm"]
+
+    @property
     def warnings(self) -> list[Issue]:
         return [i for i in self.issues if i.severity == Severity.WARNING]
 
     @property
     def passed(self) -> bool:
         return not self.errors
+
+    @property
+    def needs_a_reader(self) -> bool:
+        """Whether it must not go out without a person's OK, whatever its autonomy: the model objects to
+        something, or could not read it."""
+        return bool(self.doubts) or any(i.code == "review_unavailable" for i in self.issues)
 
 
 @dataclass

@@ -13,9 +13,17 @@ from marketing_agent.repository import get_item
 from marketing_agent.season import Moment
 from tests.conftest import add_item
 
-ISSUE = json.dumps(
-    {"issues": [{"code": "unsupported_claim", "severity": "error", "message": "prize not in facts"}]}
-)
+
+def objection(quote: str, severity: str = "error", **fields: str) -> dict[str, str]:
+    """What the model review says about some words of a draft."""
+    said = {"code": "unsupported_claim", "why": "No fact says so.", "message": "Your facts hold no prize."}
+    return {"quote": quote, "severity": severity, **said, **fields}
+
+
+def reviewer(*replies: list[dict[str, str]]) -> dict:
+    """Settings in which the model review answers with these objections, one list per draft."""
+    responses = {"checker": [json.dumps({"issues": found}) for found in replies]}
+    return {"llm": {"providers": {"offline": {"type": "fake", "options": {"responses": responses}}}}}
 
 
 def codes(report) -> set[str]:
@@ -189,25 +197,80 @@ def test_an_email_takes_only_pictures_that_mail_programs_show(app):
         assert "mail_picture" not in codes(check(app, content))
 
 
-def test_llm_review_issues_are_added(make_app):
-    app = make_app(
-        {
-            "llm": {
-                "providers": {
-                    "offline": {
-                        "type": "fake",
-                        "options": {"responses": {"checker": [ISSUE]}},
-                    }
-                }
-            }
-        }
-    )
+def review(app, body: str):
     item_id = add_item(app)
     with app.db.session() as session:
         item = get_item(session, item_id)
-    report = Checker(app).check(item, Content(body="Win a laptop! https://example.org/"), verify_links=False)
-    assert "unsupported_claim" in codes(report)
-    assert not report.passed
+    return Checker(app).check(item, Content(body=body), verify_links=False)
+
+
+def test_what_the_model_objects_to_is_a_doubt_and_blocks_nothing(make_app):
+    report = review(make_app(reviewer([objection("Win a laptop")])), "Win a laptop! https://example.org/")
+    assert [i.message for i in report.doubts] == ["Your facts hold no prize."]
+    assert not report.passed and not report.blocking and report.needs_a_reader
+
+
+def test_what_a_rule_finds_blocks(app):
+    report = review(app, "See https://evil.example.com/page")
+    assert [i.code for i in report.blocking] == ["unknown_link"] and not report.doubts
+
+
+@pytest.mark.parametrize(
+    ("quote", "severity"),
+    [
+        ("“Win a laptop”", Severity.ERROR),  # quotation marks and capitals do not matter
+        ("win a laptop … example", Severity.ERROR),  # nor does what the quote leaves out
+        ("Win a car", Severity.WARNING),  # the draft says no such thing
+        ("", Severity.WARNING),
+    ],
+)
+def test_an_objection_has_to_quote_the_draft(make_app, quote: str, severity: Severity):
+    report = review(make_app(reviewer([objection(quote)])), "Win a laptop! https://example.org/")
+    assert [i.severity for i in report.issues if i.source == "llm"] == [severity]
+
+
+def test_the_review_may_change_its_mind_and_does_not_think_aloud(make_app):
+    talk = "The facts name no laptop. " * 40
+    found = [objection("Win", "none", message=""), objection("a laptop", message=talk)]
+    report = review(make_app(reviewer(found)), "Win a laptop! https://example.org/")
+    (doubt,) = report.doubts
+    assert doubt.message.startswith("The facts name no laptop. ") and doubt.message.endswith("laptop.")
+    assert len(doubt.message) <= 320
+
+
+def test_an_objection_without_a_message_says_why(make_app):
+    report = review(make_app(reviewer([objection("Win", message="")])), "Win a laptop! https://example.org/")
+    assert [i.message for i in report.doubts] == ["No fact says so."]
+
+
+@pytest.mark.parametrize("gap", ["[X]", "[N]", "[…]", "[...]", "[ ]", "[__]", "[insert date]"])
+def test_a_gap_is_unfinished_text(app, gap: str):
+    assert "placeholder" in codes(check(app, Content(body=f"Already {gap} people write invoices.")))
+
+
+def test_a_label_in_brackets_is_no_gap(app):
+    assert "placeholder" not in codes(check(app, Content(body="[Werbung] Write your first invoice.")))
+
+
+@pytest.mark.parametrize(
+    ("text", "given_away"),
+    [
+        ("2,300 people read our news.", ["2,300"]),
+        ("2.300 Menschen lesen uns.", ["2.300"]),  # the same number as another language writes it
+        ("2000 people read our news.", []),  # it could be a year
+        ("60 % never write an invoice.", ["60 %"]),
+        ("We want 500 invoices a month.", []),  # the facts say 500 too
+        ("Meet us on 15.10. at 18.30 in 2027.", []),
+        ("Three of ten people come back.", []),
+    ],
+)
+def test_a_number_only_the_team_knows_stays_with_the_team(app, text: str, given_away: list[str]):
+    app.kb.facts.facts.append("One account holds up to 500 invoices.")
+    app.kb.internal["business"] = (
+        "2300 readers, 60% never write an invoice, 500 a month is the goal, since 2000, from 18.30 on 15.10."
+    )
+    issues = [i for i in check(app, Content(body=text)).issues if i.code == "internal_number"]
+    assert [i.message.split(". ")[0] for i in issues] == [f"It says {number}" for number in given_away]
 
 
 def test_link_verification(app, respx_mock):

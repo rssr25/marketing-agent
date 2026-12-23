@@ -7,12 +7,14 @@ import json
 import re
 import time
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from marketing_agent.app import App
 from marketing_agent.db import ContactRow, JobRunRow
 from marketing_agent.knowledge import Asset
 from marketing_agent.models import ActionKind, Content, ItemStatus
@@ -243,6 +245,35 @@ def test_what_a_person_confirms_joins_the_facts(client, web_app):
         '- "An invoice in about two minutes."\n- Data Privacy Day is on 28 January 2028.\n'
     )
     assert "added to your facts: Data Privacy Day is on 28 January 2028." in client.get("/log").text
+
+
+def with_doubts(app: App, *doubts: str, **kw: Any) -> str:
+    """A message to which the model review objects."""
+    item_id = add_item(app, when=T0 + timedelta(hours=1), **kw)
+    issues = [
+        {"code": "unsupported_claim", "severity": "error", "message": text, "source": "llm"}
+        for text in doubts
+    ]
+    with app.db.session() as session:
+        get_item(session, item_id).check_report = {"issues": issues, "content_hash": ""}
+    return item_id
+
+
+def test_what_the_model_objects_to_stands_beside_the_ok(client, web_app):
+    login(client)
+    item_id = with_doubts(web_app, "Your facts do not say that it is free.")
+    page = html.unescape(client.get(f"/items/{item_id}").text)
+    assert "This LinkedIn post needs your OK" in page
+    assert page.index("Your facts do not say that it is free.") < page.index("OK, send it")
+    assert "The checker can be mistaken." in page and "It is true" in page
+    press(client, item_id, "approve", content_hash=stored(web_app, item_id).content_hash)
+    assert stored(web_app, item_id).status == ItemStatus.SCHEDULED.value
+
+
+def test_a_viewer_reads_the_doubts_and_is_told_nothing_to_do(client, web_app):
+    login(client, "vic@example.org")
+    page = html.unescape(client.get(f"/items/{with_doubts(web_app, 'Is it free?')}").text)
+    assert "Is it free?" in page and "say OK" not in page and "It is true" not in page
 
 
 def test_the_preview_of_an_edit_saves_nothing(client, web_app):

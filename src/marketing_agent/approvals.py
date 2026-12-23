@@ -149,9 +149,13 @@ class ApprovalService:
     # ------------------------------------------------------------------ transitions
 
     def submit(self, session: Session, item: ItemRow) -> ItemStatus:
-        """A checked item enters the approval stage according to its autonomy level."""
+        """A checked item enters the approval stage according to its autonomy level. One that somebody has to
+        read first waits for an OK even if its kind goes out without one."""
         now = self.clock.now()
         level = Autonomy(item.autonomy)
+        report = report_of(item)
+        if level in (Autonomy.AUTO, Autonomy.AUTO_WITH_VETO) and report and report.needs_a_reader:
+            level = Autonomy.ONE_TAP
         if level == Autonomy.AUTO:
             target, values = (
                 ItemStatus.SCHEDULED,
@@ -314,7 +318,7 @@ class ApprovalService:
         report = report_of(item)
         if item.content is None:
             target = ItemStatus.PLANNED
-        elif report and report.errors:
+        elif report and report.blocking:
             target = ItemStatus.NEEDS_ATTENTION
         else:
             target = ItemStatus.PENDING_APPROVAL
@@ -387,7 +391,7 @@ class ApprovalService:
             session,
             item_id,
             {observed},
-            ItemStatus.PENDING_APPROVAL if report.passed else ItemStatus.NEEDS_ATTENTION,
+            ItemStatus.NEEDS_ATTENTION if report.blocking else ItemStatus.PENDING_APPROVAL,
             **content_values(content),
             check_report=report.model_dump(mode="json"),
             **_NO_APPROVAL,
@@ -401,7 +405,8 @@ class ApprovalService:
             item_id,
             before=before,
             after=item.content_hash,
-            errors=len(report.errors),
+            errors=len(report.blocking),
+            doubts=len(report.doubts),
         )
         return report
 

@@ -17,6 +17,11 @@
     </div>
     {% endif %}
 
+    {% if r.notes and tone in ('waiting', 'trouble') %}
+    <div class="look"><b>Look at this first</b><ul>{% for n in r.notes %}<li>{{ n }}</li>{% endfor %}</ul>
+      {% if r.overrule and can_decide %}<p class="fine">The checker can be mistaken. If it is fine like this, say OK.</p>{% endif %}</div>
+    {% endif %}
+
     {% if can_decide %}
     <div class="acts">
       {% if r.ok %}
@@ -48,7 +53,7 @@
       {% endif %}
 
       <div class="smaller">
-        {% if r.item.status == 'needs_attention' and r.doubted %}
+        {% if r.item.status in ('needs_attention', 'pending_approval') and r.doubted %}
         <details><summary>It is true</summary>
           <form method="post" action="{{ at }}/items/{{ r.card.id }}/remember" data-busy="Checking it again">{{ hidden() }}
             <label for="fact-{{ r.card.id }}">Say it in one sentence. It joins your facts, for this and every later message.</label>
@@ -97,9 +102,7 @@
     {% endif %}
     {% if r.trial_note %}<p class="trial">{{ r.trial_note }}</p>{% endif %}
 
-    {% if r.notes and tone in ('waiting', 'trouble') %}
-    <div class="look"><b>Look at this first</b><ul>{% for n in r.notes %}<li>{{ n }}</li>{% endfor %}</ul></div>
-    {% elif r.checked and tone == 'waiting' %}
+    {% if r.checked and not r.notes and tone == 'waiting' %}
     <p class="fine">Checked against your facts, links and dates: nothing found.</p>
     {% endif %}
 

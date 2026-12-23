@@ -21,7 +21,8 @@ ROLE: writer
     opens with a short bold number ("> **40%** less waste than last year"), that number stands there in large;
     only a number the facts state.
 - sign_off: what stands below the button: who writes, as the voice guide says, after one closing sentence at
-  most. Many readers stop at the button, so put nothing there that they need.
+  most. Without a word on it there, it is the team, called by the name people know ("The {{ product }} team"),
+  never by the company's legal name. Many readers stop at the button, so put nothing there that they need.
 - Add no footer, unsubscribe text, imprint, address or hashtags: {{ footer_by }}.
 - footer_note: one sentence on why the person gets this email, from {{ footer_from }}.
 {%- endmacro %}
@@ -91,6 +92,8 @@ Hard rules (these win over every style preference):
 {%- elif kind == "outreach" -%}
 - This is a personal message a team member will send from their own account. Write it as that person, short
   and specific to the recipient; say why this recipient, what you ask for, and make it easy to say no.
+- Where the brief gives a kind of recipient and no name, greet without one and write what is true of each of
+  them. Refer to nothing they said or did unless the knowledge base has it.
 {%- elif kind == "retention_message" -%}
 - This is a template for {{ template_channel_label }}. The product sends it on its own to each person who
   qualifies (template.trigger, template.when), now and for months. Write for what the person needs at that

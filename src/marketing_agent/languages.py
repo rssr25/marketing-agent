@@ -34,6 +34,12 @@ def language_name(code: str) -> str:
     return known["name"] + (f" ({region})" if region else "")
 
 
+def language_code(name: str) -> str:
+    """The code of a language by its English name, "fr" for "French"; empty when it is not listed."""
+    plain = name.partition("(")[0].strip().lower()
+    return next((code for code, known in LANGUAGES.items() if known["name"].lower() == plain), "")
+
+
 def right_to_left(language: str) -> bool:
     return bool(LANGUAGES.get(base(language), {}).get("rtl"))
 

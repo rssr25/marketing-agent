@@ -81,7 +81,7 @@ def test_it_works_answers_in_and_drafts_both_plans_while_the_person_goes_on(team
     t = team(interviewed(answers=[Answer(question_id="q", question="How many?", answer="500")]))
     t.worker.go_on(patience=LONG)
     state = t.state
-    assert t.asked == ["answers", "plan", "retention"]
+    assert t.asked == ["answers", "plan", "facts", "retention", "facts"]
     assert state.answers[0].worked_in and state.rounds == 1
     assert state.plan and state.retention and state.todo() is None
 
@@ -99,7 +99,7 @@ def test_answers_may_raise_questions_once(team):
         state.interview_done = True
     t.worker.go_on(patience=LONG)
     assert t.state.interview_done and t.state.to_ask() == []
-    assert t.asked == ["answers", "answers", "plan", "retention"]
+    assert t.asked == ["answers", "answers", "plan", "facts", "retention", "facts"]
 
 
 def test_enough_means_no_more_questions(team):
@@ -129,7 +129,7 @@ def test_a_wish_changes_the_plan_it_was_made_for(team):
     state.model, state.plan_wish = ModelChoice(provider="offline"), "Nothing in summer"
     t = team(state)
     t.worker.go_on(patience=LONG)
-    assert t.asked == ["plan"]
+    assert t.asked == ["plan", "facts"]
     sent = t.provider.calls[0]["context"]
     assert sent["feedback_on_previous_plan"] == "Nothing in summer"
     assert sent["previous_plan"]["strategy"] == state.plan.strategy  # type: ignore[union-attr]
@@ -156,7 +156,15 @@ def test_what_changed_meanwhile_is_not_overwritten(team):
         state.answers.append(Answer(question_id="note_1", question="More", answer="We moved."))
     go.set()
     t.worker.go_on(patience=LONG)
-    assert t.asked == ["plan", "answers", "plan", "retention"]  # the first plan was dropped
+    assert t.asked == [
+        "plan",
+        "facts",
+        "answers",
+        "plan",
+        "facts",
+        "retention",
+        "facts",
+    ]  # the first is dropped
     assert t.state.brand.colors == ["#123456"] and t.state.answers[0].worked_in
 
 

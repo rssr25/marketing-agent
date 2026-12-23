@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import select
@@ -9,7 +10,7 @@ from sqlalchemy import select
 from marketing_agent import audit
 from marketing_agent.db import AuditRow, ItemRow
 from marketing_agent.errors import TransientAdapterError
-from marketing_agent.models import ActionKind, Content, ItemStatus, SignalPoint
+from marketing_agent.models import ActionKind, CheckReport, Content, ItemStatus, SignalPoint
 from marketing_agent.pipeline import Pipeline, acquire_lock, release_lock
 from marketing_agent.repository import PAUSE_KEY, get_item, set_content, set_setting
 from marketing_agent.season import Moment
@@ -190,33 +191,32 @@ def test_failed_checks_end_in_needs_attention(make_app):
         assert {"placeholder", "unknown_link"} <= {i["code"] for i in row.check_report["issues"]}
 
 
+def objection(quote: str, severity: str = "error") -> dict[str, str]:
+    return {"quote": quote, "why": "no such prize", "severity": severity, "code": "unsupported_claim"}
+
+
+def replies(texts: list[str], reviews: list[list[dict[str, str]]]) -> dict[str, Any]:
+    """Settings in which the writer sends these texts and the model review answers with these objections."""
+    responses = {
+        "writer": [json.dumps({"text": text}) for text in texts],
+        "checker": [json.dumps({"issues": found}) for found in reviews],
+    }
+    return {"llm": {"providers": {"offline": {"type": "fake", "options": {"responses": responses}}}}}
+
+
+def prepared(app, **kw: Any) -> ItemRow:
+    """A planned post for LinkedIn after the writer and the checker have been at it."""
+    item_id = add_item(app, status=ItemStatus.PLANNED, when=T0 + timedelta(days=1), **kw)
+    Pipeline(app).prepare_one(item_id)
+    with app.db.session() as session:
+        return get_item(session, item_id)
+
+
 def test_the_text_is_put_right_before_a_person_has_to_help(make_app):
     """The missing picture is for a person, the claim is not: they should find only the first."""
-    claim = {"code": "unsupported_claim", "severity": "error", "message": "no such prize"}
+    insta = {"kind": "social", "type": "console", "language": "en", "settings": {"network": "instagram"}}
     app = make_app(
-        {
-            "channels": {
-                "insta": {
-                    "kind": "social",
-                    "type": "console",
-                    "language": "en",
-                    "settings": {"network": "instagram"},
-                }
-            },
-            "llm": {
-                "providers": {
-                    "offline": {
-                        "type": "fake",
-                        "options": {
-                            "responses": {
-                                "writer": [json.dumps({"text": t}) for t in ("Win a car", "Write invoices")],
-                                "checker": [json.dumps({"issues": i}) for i in ([claim], [])],
-                            }
-                        },
-                    }
-                }
-            },
-        }
+        {"channels": {"insta": insta}, **replies(["Win a car", "Write invoices"], [[objection("Win")], []])}
     )
     item_id = add_item(app, channel="insta", status=ItemStatus.PLANNED, when=T0 + timedelta(days=1))
     assert Pipeline(app).prepare_one(item_id) == ItemStatus.NEEDS_ATTENTION
@@ -225,6 +225,38 @@ def test_the_text_is_put_right_before_a_person_has_to_help(make_app):
         assert row.rewrite_count == 1
         assert row.content["body"] == "Write invoices"
         assert [i["code"] for i in row.check_report["issues"]] == ["media_required"]
+
+
+def test_what_the_model_still_doubts_is_for_the_person_to_decide(make_app):
+    app = make_app(replies(["Win a car"] * 3, [[objection("Win a car")]] * 3))
+    row = prepared(app)
+    assert row.status == ItemStatus.PENDING_APPROVAL.value and row.rewrite_count == 2
+    report = CheckReport.model_validate(row.check_report)
+    assert [i.message for i in report.doubts] == ["no such prize"] and not report.blocking
+    with app.db.session() as session:
+        said = session.scalars(select(AuditRow).where(AuditRow.action == "item.drafted")).one()
+        assert (said.details["errors"], said.details["doubts"]) == (0, 1)
+
+
+@pytest.mark.parametrize("level", ["auto", "auto_with_veto"])
+def test_nothing_the_model_doubts_goes_out_by_itself(make_app, level: str):
+    settings = {"policy": {"autonomy": {"social_post": level}}}
+    doubted = prepared(make_app(settings | replies(["Win a car"] * 3, [[objection("Win a car")]] * 3)))
+    assert doubted.status == ItemStatus.PENDING_APPROVAL.value
+    clean = prepared(make_app(settings | replies(["Write invoices"], [[]])))
+    assert clean.status == ItemStatus.SCHEDULED.value
+    unread = prepared(make_app(settings | replies(["Write invoices"], [["no review"]] * 3)))  # type: ignore[list-item]
+    assert [i["code"] for i in unread.check_report["issues"]] == ["review_unavailable"]
+    assert unread.status == ItemStatus.PENDING_APPROVAL.value
+
+
+def test_a_rewrite_that_is_worse_is_not_kept(make_app):
+    found = [[objection("Win"), objection("car")], [objection("Win")], [objection("Win"), objection("car")]]
+    row = prepared(make_app(replies(["Win a red car", "Win a car", "Win a blue car"], found)))
+    assert row.content["body"] == "Win a car" and row.rewrite_count == 2
+    broken = ["Win a car", "Win one: https://evil.example.com", "Win one: https://evil.example.com"]
+    row = prepared(make_app(replies(broken, [[objection("Win a car")]])))
+    assert row.content["body"] == "Win a car" and row.status == ItemStatus.PENDING_APPROVAL.value
 
 
 def test_a_problem_only_a_person_can_fix_is_not_rewritten(app):

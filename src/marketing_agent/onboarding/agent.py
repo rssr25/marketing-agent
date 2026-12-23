@@ -8,19 +8,24 @@ project.
 
 from __future__ import annotations
 
+import logging
 import re
+from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel
 
 from marketing_agent.agents.base import context_block, render_prompt
 from marketing_agent.config import LLMProviderConfig
 from marketing_agent.dates import first_weekday, moving_days
 from marketing_agent.errors import OnboardingError
-from marketing_agent.languages import language_name
+from marketing_agent.languages import language_code, language_name
 from marketing_agent.llm import LLMProvider, build_provider, complete_json
 from marketing_agent.onboarding.models import (
     Answer,
+    FactCheck,
     MarketingPlan,
     ModelChoice,
     ProductProfile,
@@ -30,11 +35,56 @@ from marketing_agent.onboarding.models import (
 from marketing_agent.onboarding.sources import SourceText
 from marketing_agent.text import slug as text_slug
 
+log = logging.getLogger(__name__)
+
 SOURCE_BUDGET = 120_000
 MAX_OPEN_QUESTIONS = 8  # one page each, so more would tire people before the plan
 MAX_FOLLOW_UPS = 3
-# The last question of the first round, which brings up what nobody thought to ask. The model puts it in the
-# team's language; this is for when it does not.
+# What every plan needs. The model asks for what the sources leave open, in the team's language and in the
+# words of the product.
+ESSENTIAL = (
+    Question(
+        id="goal",
+        question="What should marketing bring you in the next twelve months?",
+        why="It decides whom I win first. Put a number on it if you can, such as 300 orders a month.",
+        priority=1,
+    ),
+    Question(
+        id="channels",
+        question="Where do you reach people today, and how many of them?",
+        why="I start with what works already: a newsletter with 500 people, Instagram with 2,000, a stand at "
+        "the market.",
+        priority=1,
+    ),
+    Question(
+        id="dates",
+        question="Which days matter to you in the coming year?",
+        why="I build the plan around them: a launch, an event, the weeks when most people come.",
+        priority=1,
+    ),
+    Question(
+        id="returning",
+        question="How often do people come back, and why do some of them stop?",
+        why="Keeping people often costs less than finding new ones. A guess is fine.",
+        priority=2,
+    ),
+    Question(
+        id="sent",
+        question="Which messages do people get from you already, without anyone writing them?",
+        why="So that nobody hears the same thing twice: confirmations, receipts, reminders.",
+        priority=2,
+    ),
+    Question(
+        id="records",
+        question="What can you see about each person who uses it?",
+        why="A reminder reaches the right people only if something shows who they are: the day they joined, "
+        "the last visit, what they bought. I need the kind of thing, never names.",
+        priority=2,
+    ),
+)
+GOAL = ESSENTIAL[0]  # asked even when the model forgets it
+# The last question of the first round, which brings up what nobody thought to ask. The model translates it
+# too; this is for when it does not.
 CLOSING = Question(
     id="anything_else",
     question="What did I not ask that I should know?",
@@ -156,7 +206,7 @@ def tidy_profile(profile: ProductProfile, answers: list[Answer] | None = None) -
         code = code.strip().lower()[:2]
         if len(code) == 2 and code.isalpha() and code not in languages:
             languages.append(code)
-    profile.languages = languages or ["en"]
+    profile.languages = languages or [language_code(profile.language) or "en"]
     try:
         if profile.timezone:
             ZoneInfo(profile.timezone)
@@ -183,10 +233,46 @@ def tidy_profile(profile: ProductProfile, answers: list[Answer] | None = None) -
             continue
         question.id = unique(slug(question.id or question.question, fallback="q"), taken | asked_ids)
         questions.append(question)
-    questions.sort(key=lambda q: q.priority)
+    rank = {q.id: n for n, q in enumerate(ESSENTIAL)}
+    questions.sort(key=lambda q: (rank.get(q.id, len(rank)), q.priority))
     profile.open_questions = questions[:MAX_OPEN_QUESTIONS]
     profile.hashtags = [h.strip().lstrip("#") for h in profile.hashtags if h.strip().lstrip("#")]
     return profile
+
+
+# --------------------------------------------------------------------------- what people will read
+
+Draft = TypeVar("Draft", MarketingPlan, RetentionStrategy)
+
+
+@dataclass(frozen=True)
+class Line:
+    """Words of a draft that people will read, or that texts for them are written from."""
+
+    holder: BaseModel
+    field: str
+    use: str
+    when: str = "any day"
+
+    @property
+    def text(self) -> str:
+        return str(getattr(self.holder, self.field))
+
+
+def lines_of(draft: MarketingPlan | RetentionStrategy) -> list[Line]:
+    if isinstance(draft, RetentionStrategy):
+        found = [
+            Line(message, "says", f"a message of the program “{program.name}”", message.when)
+            for program in draft.programs
+            for message in program.messages
+        ]
+    else:
+        found = [Line(t, "first_line", f"the first line of a post on “{t.name}”") for t in draft.themes]
+        for moment in draft.moments:
+            when = f"{moment.date.isoformat()} {moment.date:%A}, {moment.time}"
+            found.append(Line(moment, "title", "the title of a message", when))
+            found.append(Line(moment, "brief", "what that message is about", when))
+    return [line for line in found if line.text.strip()]
 
 
 # --------------------------------------------------------------------------- the agent
@@ -239,10 +325,13 @@ class Onboarder:
             context,
             ProductProfile,
             max_questions=MAX_OPEN_QUESTIONS - 1,
+            essential=ESSENTIAL,
             closing=CLOSING,
         )
         last = next((q for q in profile.open_questions if q.id == CLOSING.id), CLOSING)
         profile.open_questions = [q for q in profile.open_questions if q is not last]
+        if not profile.goals and all(q.id != GOAL.id for q in profile.open_questions):
+            profile.open_questions.append(GOAL)
         profile = tidy_profile(profile)
         profile.open_questions = [*profile.open_questions[: MAX_OPEN_QUESTIONS - 1], last]
         return profile
@@ -324,3 +413,28 @@ class Onboarder:
         strategy = RetentionStrategy.model_validate(tidy_texts(drafted.model_dump()))
         strategy.programs.sort(key=lambda p: p.priority)
         return strategy
+
+    def put_right(self, draft: Draft, profile: ProductProfile, answers: list[Answer]) -> Draft:
+        """The draft without what nobody said. Drafting takes ideas, and with them come offers, people and
+        numbers that do not exist; a second look at each line against what is known finds them."""
+        draft = draft.model_copy(deep=True)
+        lines = {f"line_{n}": line for n, line in enumerate(lines_of(draft), 1)}
+        if not lines:
+            return draft
+        context = {
+            "today": self._day(self.today),
+            "known": self._known(profile, answers),
+            "lines": [
+                {"id": key, "use": line.use, "when": line.when, "text": line.text}
+                for key, line in lines.items()
+            ],
+        }
+        check: FactCheck = self._ask(
+            "onboarding_facts", context, FactCheck, product=profile.name or "the product"
+        )
+        for checked in check.lines:
+            line, instead = lines.get(checked.id), tidy_text(checked.instead)
+            if line is not None and instead and instead != line.text:
+                log.info("nobody said %r: %r becomes %r", checked.says, line.text, instead)
+                setattr(line.holder, line.field, instead)
+        return draft

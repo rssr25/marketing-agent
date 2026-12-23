@@ -41,7 +41,7 @@ from marketing_agent.onboarding.store import OnboardingStore, env_values, set_en
 from marketing_agent.retention import BUTTON_CHANNELS, DIRECT_CHANNELS, load_retention
 from marketing_agent.season import load_season
 from marketing_agent.utm import add_utm
-from marketing_agent.web.words import PRODUCT_MESSAGES, full, join, places, sentence
+from marketing_agent.web.words import KIND_COUNTS, PRODUCT_MESSAGES, count, full, join, places, sentence
 
 # The agents' replies are shorter than the interview's, but a reasoning model still needs minutes for some.
 PROJECT_TIMEOUT_SECONDS = 600
@@ -50,7 +50,6 @@ BUDGET_KINDS = ("social_post", "email_campaign", "outreach")
 ONE_LIST = "subscribers"  # an email channel's list when its audiences do not have one each
 _IMPACT = {"high": 0, "medium": 1, "low": 2}
 _CATEGORY = {"access": 0, "legal": 1, "people": 2, "data": 3, "content": 4}
-_BUDGET_WORDS = {"social_post": "social posts", "email_campaign": "emails", "outreach": "outreach drafts"}
 _LEVERS = {"message": "a message", "product": "the product itself", "nothing": "nothing needed"}
 _DIRECT_WORDS = {"email": "email", "push": "push notification", "sms": "SMS"}
 
@@ -219,13 +218,13 @@ def _season(
             if found and found not in names:
                 names.append(found)
         budget: dict[str, int] = {}
-        for kind, count in phase.weekly_budget.items():
+        for kind, number in phase.weekly_budget.items():
             if kind not in BUDGET_KINDS:
                 notes.append(
                     f"{_named(phase.name)} plans {_named(kind)}, which your team cannot make. I left it out."
                 )
-            elif count > 0:
-                budget[kind] = int(count)
+            elif number > 0:
+                budget[kind] = int(number)
         if phases and phase.start <= phases[-1]["end"]:
             notes.append(
                 f"{_named(phases[-1]['name'])} and {_named(phase.name)} overlap. Until the first one ends, "
@@ -590,7 +589,7 @@ def _strategy_doc(plan: MarketingPlan, season: dict[str, Any], channels: _Channe
         parts.append("")
     parts += ["## Phases", ""]
     for phase in season["phases"]:
-        budget = ", ".join(f"{n} {_BUDGET_WORDS[k]}" for k, n in phase["weekly_budget"].items()) or "nothing"
+        budget = ", ".join(count(n, *KIND_COUNTS[k]) for k, n in phase["weekly_budget"].items()) or "nothing"
         parts += [
             f"### {phase['name']}: {phase['start']} to {phase['end']}",
             "",

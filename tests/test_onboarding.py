@@ -25,6 +25,8 @@ from marketing_agent.onboarding.models import (
     Answer,
     Audience,
     BrandKit,
+    CheckedLine,
+    FactCheck,
     FAQEntry,
     ModelChoice,
     OnboardingState,
@@ -33,6 +35,7 @@ from marketing_agent.onboarding.models import (
     ProductProfile,
     ProductUsage,
     Question,
+    RetentionStrategy,
     Sourced,
     Theme,
 )
@@ -116,14 +119,89 @@ def test_the_last_question_is_the_open_one_in_the_words_of_the_model():
         id="anything_else", question="Was habe ich nicht gefragt?", why="Schließzeiten.", priority=1
     )
     questions = [own, *(Question(id=f"q{n}", question=f"{n}?") for n in range(9))]
-    provider = build_onboarding_provider(ModelChoice(provider="offline"), None)
-    provider._queue["onboarding_profile"] = [  # type: ignore[attr-defined]
-        ProductProfile(name="X", language="de", open_questions=questions).model_dump_json()
-    ]
-    profile = Onboarder(provider, today=TODAY).draft_profile([SourceText("description", "yours", "X.", "")])
+    profile = read_as(ProductProfile(name="X", language="de", goals=["Grow"], open_questions=questions))
     assert [q.id for q in profile.open_questions] == [*(f"q{n}" for n in range(7)), "anything_else"]
     assert profile.open_questions[-1].question == "Was habe ich nicht gefragt?"
     assert profile.language == "German"
+
+
+def read_as(profile: ProductProfile) -> ProductProfile:
+    """What the team makes of a profile that the model returns for some source."""
+    provider = build_onboarding_provider(ModelChoice(provider="offline"), None)
+    provider._queue["onboarding_profile"] = [profile.model_dump_json()]  # type: ignore[attr-defined]
+    return Onboarder(provider, today=TODAY).draft_profile([SourceText("description", "yours", "X.", "")])
+
+
+def test_what_every_plan_needs_is_asked_first():
+    own = [Question(id=i, question=f"{i}?", priority=1) for i in ("colour", "dates", "goal", "size")]
+    profile = read_as(ProductProfile(name="X", open_questions=own))
+    assert [q.id for q in profile.open_questions] == ["goal", "dates", "colour", "size", "anything_else"]
+
+
+def test_the_goal_is_asked_for_unless_it_is_known():
+    """Without it nobody can say whether the plan works, so it does not depend on the model."""
+    asked = [q.id for q in read_as(ProductProfile(name="X")).open_questions]
+    assert asked == ["goal", "anything_else"]
+    asked = [q.id for q in read_as(ProductProfile(name="X", goals=["300 orders a month"])).open_questions]
+    assert asked == ["anything_else"]
+
+
+def test_texts_are_in_the_language_of_the_team_when_nobody_named_one():
+    assert read_as(ProductProfile(name="X", language="French")).languages == ["fr"]
+    assert read_as(ProductProfile(name="X", language="French", languages=["en"])).languages == ["en"]
+    assert read_as(ProductProfile(name="X", language="Klingon")).languages == ["en"]
+
+
+def second_look(*lines: CheckedLine) -> Onboarder:
+    provider = build_onboarding_provider(ModelChoice(provider="offline"), None)
+    provider._queue["onboarding_facts"] = [FactCheck(lines=list(lines)).model_dump_json()]  # type: ignore[attr-defined]
+    return Onboarder(provider, today=TODAY)
+
+
+def test_the_second_look_takes_out_what_nobody_said():
+    state = make_state()
+    assert state.plan is not None and state.retention is not None and state.profile is not None
+    plan = state.plan.model_copy(deep=True)
+    plan.themes = [
+        Theme(name="Voices", first_line="Marie solved 24 doors in one day."),
+        Theme(name="Questions"),  # nothing to read yet
+    ]
+    agent = second_look(
+        CheckedLine(
+            id="line_1", says="Marie solved 24 doors", instead="How long does one door take? (website)"
+        ),
+        CheckedLine(id="line_2", says="nothing new"),
+        CheckedLine(id="line_99", says="a line nobody sent", instead="Buy now"),
+    )
+    checked = agent.put_right(plan, state.profile, state.answers)
+    assert checked.themes[0].first_line == "How long does one door take?"
+    assert checked.moments == plan.moments and checked.strategy == plan.strategy
+    assert plan.themes[0].first_line == "Marie solved 24 doors in one day."  # the draft stays as it was
+
+    call = agent.provider.calls[0]["context"]  # type: ignore[attr-defined]
+    assert call["known"]["profile"]["name"] == "KI Calendar"
+    first, second = call["lines"][:2]
+    assert (first["text"], first["use"]) == (
+        "Marie solved 24 doors in one day.",
+        "the first line of a post on “Voices”",
+    )
+    assert second["when"] == f"{plan.moments[0].date} {plan.moments[0].date:%A}, {plan.moments[0].time}"
+
+
+def test_the_second_look_reads_what_the_product_will_say_for_months():
+    state = make_state()
+    assert state.retention is not None and state.profile is not None
+    agent = second_look(CheckedLine(id="line_1", says="20% off", instead="Your next door is open."))
+    checked = agent.put_right(state.retention, state.profile, state.answers)
+    says = [message.says for program in checked.programs for message in program.messages]
+    assert says == ["Your next door is open.", "How far the class got this week"]
+    (first, second) = agent.provider.calls[0]["context"]["lines"]  # type: ignore[attr-defined]
+    assert (first["when"], second["when"]) == ("one day before a door closes", "Friday")
+    assert first["use"] == "a message of the program “Door still open”"
+
+    nothing = second_look()
+    assert nothing.put_right(RetentionStrategy(), state.profile, []) == RetentionStrategy()
+    assert not nothing.provider.calls  # type: ignore[attr-defined]
 
 
 def test_onboarder_needs_something_to_read():

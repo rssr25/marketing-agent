@@ -159,11 +159,26 @@ style:
   skills: [./skills/antialgorithm]      # SKILL.md folders or files; only the text is used
 ```
 
-Some rules have no switch, because breaking them is always a mistake: a weekday that does not belong to its date
-("Sunday, 2 January 2027"), a web address in a post on Instagram or TikTok (nobody can tap it there; such posts point
-to the link in the profile), a placeholder left in the text, a text longer than the network takes, a post without a
-picture where the network needs one. For the last case the writer notes what the picture could show; people see that
-note beside the post, and it is never published.
+Two kinds of check read every draft:
+
+- **Fixed rules** find what is wrong for certain. An error keeps the message from going out until it is put right.
+- **The model review** (`llm_review`) finds what no rule can see, such as a claim your facts do not hold. A model can
+  be mistaken, so its objections block nothing.
+
+Both go to the writer first, who gets `max_rewrites` attempts. What the model still doubts then stands beside the OK
+button, and a person decides. A message with such a doubt, or one the model could not read, waits for an OK even where
+its autonomy level would send it by itself.
+
+Some rules have no switch, because breaking them is always a mistake:
+
+- a weekday that does not belong to its date ("Sunday, 2 January 2027")
+- a placeholder left in the text
+- a number that stands only in `knowledge/internal/`
+- a web address in a post on Instagram or TikTok, where nobody can tap it; such posts point to the link in the profile
+- a text longer than the network takes
+- a post without a picture where the network needs one. The writer notes what the picture could show; people see that
+  note beside the post, and it is never published
+- a picture in an email that many mail programs do not show (SVG, WebP, AVIF, ICO)
 
 ## `brand`
 
@@ -254,8 +269,8 @@ knowledge/
 What may be said in public and what may not are kept in two places. Everything outside `internal/` can turn up in a
 text. `internal/` is read by the planner alone: it decides what to talk about and when, and the agents that write
 and check texts never see these files. The planner's reason for a message is shown to the people who approve it,
-not to the writer. So put a sentence such as "half of our courses are not full" into `internal/`, never into
-`docs/` or `facts.yaml`.
+not to the writer. Should a number from there turn up in a draft all the same, the draft is held back. So put a
+sentence such as "half of our courses are not full" into `internal/`, never into `docs/` or `facts.yaml`.
 
 Emails need `organization.address` for the mandatory footer, and `organization.imprint_url` where the law asks
 for an imprint ([compliance](compliance.md#who-sends-it)).

@@ -4,7 +4,7 @@
 
 | Risk | Control |
 | --- | --- |
-| A model writes something false, off-brand or harmful | Facts-only prompts, rule checks (links, dates, placeholders, personal data), model review, human approval |
+| A model writes something false, off-brand or harmful | Facts-only prompts, fixed rules (links, dates, placeholders, personal data, numbers only the team may know), a model review whose doubts stand beside the OK button, human approval |
 | Content changes after approval (bug, agent, person) | Approval bound to the content SHA-256; the Publisher re-checks it |
 | Mass email sent without a person | Email autonomy is capped at one-tap in code; config cannot raise it |
 | A retention message reaching people without a person's approval | Retention message templates are capped at one-tap in code; the product receives only approved versions, each with its content hash |

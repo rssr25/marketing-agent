@@ -29,9 +29,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from marketing_agent.clock import computer_timezone
 from marketing_agent.config import BrandConfig
 from marketing_agent.errors import MarketingAgentError, OnboardingError
 from marketing_agent.knowledge import shown_in_mails
+from marketing_agent.languages import language_name
 from marketing_agent.llm import LLMProvider
 from marketing_agent.llm.anthropic import DEFAULT_MODEL as CLAUDE
 from marketing_agent.onboarding.agent import (
@@ -442,6 +444,7 @@ def create_onboarding_app(
             state.website = _address(website)
             state.repository = repository.strip()
             state.documents = [d for d in state.documents if d not in remove]
+            state.timezone = state.timezone or computer_timezone()
             problem = _each(documents, lambda upload: _keep_document(store, state, upload))
             if not problem and state.website and not _host(state.website):
                 problem = _not_an_address(state.website)
@@ -517,20 +520,33 @@ def create_onboarding_app(
 
     # ------------------------------------------------------------------ 2. the questions
 
+    def known_form(request: Request, state: OnboardingState, **ctx: Any) -> HTMLResponse:
+        """What the team understood so far; ``told`` is there once the questions are answered."""
+        profile = state.known()
+        return render(
+            request,
+            "known.html",
+            state,
+            page="questions",
+            languages=words.join([language_name(code) for code in profile.languages]),
+            town=profile.timezone.rpartition("/")[2].replace("_", " "),
+            **ctx,
+        )
+
     @web.get("/questions", response_class=HTMLResponse)
     def questions_page(request: Request, at: str = "") -> Response:
         state = store.load()
         if state.profile is None:
             return at_work(request, state, "questions") if worker.now else go(state.step())
         if not state.understood:
-            return render(request, "known.html", state, page="questions")
+            return known_form(request, state)
         # Answers can be changed until the team has worked them in.
         given = {a.question_id: a for a in state.answers if not a.worked_in}
         known = {q.id: q for q in state.profile.open_questions}
         open_questions = state.to_ask()
         question = known.get(at) if at in given else next(iter(open_questions), None)
         if question is None:
-            return render(request, "known.html", state, page="questions", told=_told(state))
+            return known_form(request, state, told=_told(state))
         round_ = [q for q in state.profile.open_questions if q.id in given or q in open_questions]
         return render(
             request,

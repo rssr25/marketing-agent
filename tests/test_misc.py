@@ -4,6 +4,7 @@ import json
 import threading
 from pathlib import Path
 
+import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import func, select
@@ -13,11 +14,20 @@ from marketing_agent import audit
 from marketing_agent.agents.analyst import Analyst
 from marketing_agent.agents.scout import Scout, url_key
 from marketing_agent.cli import app as cli
+from marketing_agent.clock import computer_timezone
 from marketing_agent.db import AuditRow, Base, CandidateRow, Database
 from marketing_agent.models import SignalPoint
 from marketing_agent.registry import available
 from marketing_agent.signals import upsert_points
 from marketing_agent.skills import load_skill, skills_prompt
+
+
+@pytest.mark.parametrize(
+    ("set_to", "read"), [("America/Lima", "America/Lima"), ("Mars/Base", "UTC"), (None, "UTC")]
+)
+def test_the_time_zone_of_this_computer(monkeypatch, set_to: str | None, read: str):
+    monkeypatch.setattr("tzlocal.get_localzone_name", lambda: set_to)
+    assert computer_timezone() == read
 
 
 def test_migrations_match_models(tmp_path: Path):

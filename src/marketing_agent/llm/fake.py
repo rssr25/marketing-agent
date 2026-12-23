@@ -229,13 +229,13 @@ class FakeProvider(LLMProvider):
             "voice": "Friendly and plain.",
             "open_questions": [
                 {
-                    "id": "goals",
+                    "id": "goal",
                     "question": "What do you want to achieve in the next year, in numbers if you have them?",
                     "why": "Goals decide which audiences and channels come first.",
                     "priority": 1,
                 },
                 {
-                    "id": "season_dates",
+                    "id": "dates",
                     "question": "Which dates matter: launch, deadlines, the busiest weeks?",
                     "why": "Fixed dates become the moments of the plan.",
                     "priority": 1,
@@ -248,6 +248,9 @@ class FakeProvider(LLMProvider):
                 },
             ],
         }
+
+    def _onboarding_facts(self, ctx: dict[str, Any]) -> dict[str, Any]:
+        return {"lines": [{"id": line["id"]} for line in ctx.get("lines", [])]}
 
     def _onboarding_answers(self, ctx: dict[str, Any]) -> dict[str, Any]:
         profile = dict(ctx.get("profile", {}))

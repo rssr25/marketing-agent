@@ -46,12 +46,15 @@ wait says what for, and moves on by itself.
    tried first, then saved in `my-product/.env`, readable only by you. "Change" at the top of each page leads back
    here.
 2. **Questions.** First it says what it understood: what people get from the product, who it is for, what you want
-   to reach, by which number it sees whether marketing works (sign-ups, orders, bookings), which facts it may use
-   in texts, and what it keeps between you and itself, such as numbers of the business. Correct what is wrong. Then
-   come at most eight questions, one at a time, the most important first, each with the reason it matters. The last
-   one is always what it did not ask that it should know: weeks when you are closed, why people stop coming, what you
-   tried before. "I do not know" is an answer, and "That is enough questions" ends them. Your answers can raise new
-   questions, once. You can add or correct something at any time later; a plan that exists then changes with it.
+   to reach, by which number it sees whether marketing works (sign-ups, orders, bookings), in which language texts
+   go out and by which clock (this computer's, if nothing says where you are), which facts it may use in texts, and
+   what it keeps between you and itself, such as numbers of the business. Correct what is wrong. Then come at most
+   eight questions, one at a time, each with the reason it matters. First what every plan needs and your sources
+   leave open: what marketing should bring you, where you reach people today, which days matter, how often people
+   come back, what they already get from you. The last one is always what it did not ask that it should know: weeks
+   when you are closed, why people stop coming, what you tried before. "I do not know" is an answer, and "That is
+   enough questions" ends them. Your answers can raise new questions, once. You can add or correct something at any
+   time later; a plan that exists then changes with it.
 3. **Look.** An email with your own words, in the colours, font and logo found on your website. Change them and
    the email changes with them. A brand guide can be added as a document; what it says goes into the knowledge base
    for the texts. See [`brand`](configuration.md#brand). Below it are the details the law wants at the foot of every
@@ -59,8 +62,9 @@ wait says what for, and moves on by itself.
    notice. What the sources say is filled in already.
 4. **Plan.** The year as a picture, why it is planned this way, the days that matter, what each part of the year is
    for, and the subjects the posts take turns with, each with an example of a first line. The plan promises nothing
-   you did not mention: an idea for a discount or an event becomes a question to you. Agree, or say in your own words
-   what should be different, as often as you like.
+   you did not mention: an idea for a discount or an event becomes a question to you. To make sure of that, the team
+   goes through every line that people will read a second time and takes out what nobody told it. Agree, or say in
+   your own words what should be different, as often as you like.
 5. **Keeping people.** How the product keeps the people who already use it: what keeping someone means for this
    product, at most three programs of messages that your product sends, what not to send, and what the product
    itself should do better. "No messages" is a possible result. If it does not know the page a message should lead

@@ -45,6 +45,11 @@ log = logging.getLogger(__name__)
 JOBS = ("signals", "plan", "prepare", "publish", "analyst", "scout")
 
 
+def _faults(report: CheckReport) -> tuple[int, int]:
+    """How far a draft is from an OK: what blocks it counts before what the model objects to."""
+    return len(report.blocking), len(report.doubts)
+
+
 # --------------------------------------------------------------------------- locks
 
 
@@ -142,13 +147,17 @@ class Pipeline:
         if (item.brief or {}).get("asked"):  # a person wants this draft changed, not a new one
             previous, report = content_of(item), report_of(item)
             issues = report.errors + report.warnings if report else None
+        best: tuple[Content, CheckReport] | None = None
         while True:
             content = self.writer.draft(item, previous=previous, issues=issues)
             report = self.checker.check(item, content)
+            if best is None or _faults(report) <= _faults(best[1]):
+                best = content, report
             if rewrites >= max_rewrites or not any(i.fixable for i in report.errors):
-                break  # passed, out of rewrites, or only a person can put right what is left
+                break  # nothing found, out of rewrites, or only a person can put right what is left
             previous, issues = content, report.errors + report.warnings
             rewrites += 1
+        content, report = best  # a rewrite can be worse than what it replaces
 
         with self.app.db.session() as session:
             row = get_item(session, item_id)
@@ -175,15 +184,16 @@ class Pipeline:
                 item_id,
                 content_hash=row.content_hash,
                 rewrites=rewrites,
-                errors=len(report.errors),
+                errors=len(report.blocking),
+                doubts=len(report.doubts),
                 warnings=len(report.warnings),
             )
-            if report.passed:
+            if not report.blocking:
                 status = self.app.approvals.submit(session, row)
                 session.refresh(row)
                 run.submitted.append(item_id)
             else:
-                blocking = [i.message for i in report.errors if not i.fixable]
+                blocking = [i.message for i in report.blocking if not i.fixable]
                 transition(
                     session,
                     item_id,
@@ -202,7 +212,7 @@ class Pipeline:
                     "agent:checker",
                     "item.check_failed",
                     item_id,
-                    reasons=[i.message for i in report.errors],
+                    reasons=[i.message for i in report.blocking],
                 )
         with self.app.db.session() as session:
             row = get_item(session, item_id)

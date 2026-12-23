@@ -17,6 +17,7 @@ Agents never write to them. When a person confirms on the dashboard that a state
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path, PurePosixPath
@@ -99,6 +100,26 @@ class Asset(BaseModel):
         return MediaRef(url=self.url, alt=alt, asset_id=self.id, ai_generated=self.ai_generated)
 
 
+# 2,300 and 2.300 and 2 300, 135.50, 60% and 60 %; no part of a word or an address.
+_FIGURE = re.compile(
+    r"(?<![\w.,=/-])(\d{1,3}(?:[ .,'\u2019\u00a0\u202f]\d{3})+(?!\d)|(\d+)(?:[.,]\d+)?)(\s?%)?(?!\w)"
+)
+_YEAR = re.compile(r"(?:19|20)\d\d")
+
+
+def _figures(text: str) -> dict[str, str]:
+    """The numbers in a text that say something: percentages, and what is 100 or more (so no day, 15.10., and
+    no time, 18.30). By their digits, however a language writes them; the value is how the text does."""
+    found = {}
+    for match in _FIGURE.finditer(text):
+        digits = re.sub(r"\D", "", match[1])
+        if match[3]:
+            found[digits + "%"] = match[0]
+        elif int(match[2] or digits) >= 100:
+            found[digits] = match[0]
+    return found
+
+
 @dataclass
 class KnowledgeBase:
     root: Path
@@ -133,6 +154,14 @@ class KnowledgeBase:
     def prose(self) -> str:
         """Everything the files say in sentences: dates that are not listed under ``dates`` stand here."""
         return "\n".join([*self.facts.facts, self.claims, self.faq, *self.docs.values()])
+
+    def gives_away(self, text: str) -> list[str]:
+        """The numbers in ``text`` that stand in the internal files and nowhere else: only the team knows
+        them."""
+        public = _figures(f"{self.facts.model_dump_json()}\n{self.prose()}")
+        secret = _figures("\n".join(self.internal.values())).keys() - public.keys()
+        said = _figures(text).items()
+        return [written for digits, written in said if digits in secret and not _YEAR.fullmatch(written)]
 
     def voice_for(self, language: str) -> str:
         return self.voice.get(language) or self.voice.get("", "")

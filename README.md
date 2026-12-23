@@ -34,10 +34,11 @@ which is included as an example.
   from what went out before it. Emails come out ready to send: subject, preheader, headline, text and one button in
   a responsive HTML layout in your brand's logo, colour and font, with a plain-text part and the legal footer. What
   only the team may know, such as goals and numbers of the business, stays with the planner and reaches no text.
-- **Checks** every draft before a person sees it: links must be in the knowledge base or allowed domains and
-  must resolve, dates must match the facts and their weekdays, no placeholders, no personal data in public posts,
-  channel length limits, banned phrases, required images, plus a model review for unsupported claims, invented
-  offers and tone. Failing drafts are rewritten automatically, then flagged.
+- **Checks** every draft before a person sees it. Fixed rules hold back what is wrong for certain: a link that is
+  not in the knowledge base or does not open, a date that is not in the facts or falls on another weekday, a
+  placeholder, personal data in a public post, a number only the team may know, a text longer than the network
+  takes, a missing picture. Then a second model reads it for claims, offers and tone that the facts do not cover.
+  The writer puts right what they find. What the model still doubts stands beside the OK button: a person decides.
 - **Asks for approval** according to per-action autonomy levels. Approvals are bound to the exact content:
   edit one character and the approval is void.
 - **Publishes** at the right time within quiet hours, blocked weekdays, blackout dates, per-channel caps and
@@ -72,6 +73,7 @@ Four pages, each with one question:
 | No email, push or SMS from a retention program to an audience with children under 16 | Refused when `retention.yaml` loads, again by the Checker and the Publisher |
 | Outreach to partners, media or creators is draft-only; a person sends it | Code ceiling |
 | An approval only covers the exact content that was reviewed | SHA-256 of the content, re-checked before sending |
+| Nothing the reviewing model doubts goes out without a person | Such a message waits for an OK, whatever its autonomy level |
 | Nothing is sent twice | Atomic state transitions; interrupted sends are flagged, not retried |
 | Approval links cannot be triggered by link scanners | Links open a confirmation page; deciding needs a POST |
 | Only the Publisher holds provider credentials | Planner, Writer, Checker and Scout never get adapter instances |

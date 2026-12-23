@@ -111,8 +111,8 @@ def test_the_way_from_the_first_page_to_a_team_that_plans(browser, clock):
 
     page = b.see("/questions")
     assert "Question 1 of 4" in page and "What do you want to achieve" in page
-    b.send("/questions", action="answer", question_id="goals", answer="500 orders a month")
-    b.send("/questions", action="skip", question_id="season_dates")
+    b.send("/questions", action="answer", question_id="goal", answer="500 orders a month")
+    b.send("/questions", action="skip", question_id="dates")
     assert "Question 3 of 4" in b.see("/questions")
     b.send("/questions", action="answer", question_id="data", answer="Orders per day")
     assert "What did I not ask that I should know?" in b.see("/questions")
@@ -145,8 +145,8 @@ def test_the_way_from_the_first_page_to_a_team_that_plans(browser, clock):
     state = b.state
     assert [(a.question_id, a.answer, a.skipped) for a in state.answers] == [
         ("note_1", "We also sell to shops.", False),
-        ("goals", "500 orders a month", False),
-        ("season_dates", "", True),
+        ("goal", "500 orders a month", False),
+        ("dates", "", True),
         ("data", "Orders per day", False),
         ("anything_else", "We are closed in August", False),
     ]
@@ -171,6 +171,20 @@ def test_the_way_from_the_first_page_to_a_team_that_plans(browser, clock):
 # --------------------------------------------------------------------------- while the team works
 
 
+def test_language_and_time_show_before_anything_is_planned(browser, monkeypatch):
+    monkeypatch.setattr("marketing_agent.onboarding.web.computer_timezone", lambda: "America/Lima")
+    b = browser()
+    b.send("/product", description="Lantern is a light for bikes.")
+    b.send("/model", provider="offline")
+    page = b.see("/questions")
+    assert "What goes out is in English. All times are those of Berlin." in page  # the sources name it
+    with b.web.state.worker.change() as state:
+        state.profile.timezone, state.profile.languages = "", ["es", "en"]
+    assert b.state.known().timezone == "America/Lima"  # nobody said where the team is
+    page = b.see("/questions")
+    assert "in Spanish and English. All times are those of Lima, as on this computer." in page
+
+
 def test_a_page_waits_only_for_what_it_shows(browser):
     b = browser(planned(plan=None, retention=None), patience=0.0)
     reached, go = threading.Event(), {"plan": threading.Event(), "retention": threading.Event()}
@@ -179,7 +193,7 @@ def test_a_page_waits_only_for_what_it_shows(browser):
     def hold(**request: Any) -> Any:
         role = request["system"].split("\n", 1)[0].removeprefix("ROLE: onboarding_")
         reached.set()
-        assert go[role].wait(10)
+        assert role not in go or go[role].wait(10)
         return ask(**request)
 
     b.provider.complete = hold
