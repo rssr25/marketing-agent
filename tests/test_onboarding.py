@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 import stat
 from datetime import date
 from pathlib import Path
@@ -12,6 +13,7 @@ from marketing_agent.config import load_config
 from marketing_agent.errors import OnboardingError
 from marketing_agent.knowledge import load_knowledge
 from marketing_agent.onboarding.agent import (
+    CLOSING,
     Onboarder,
     build_onboarding_provider,
     models_to_choose,
@@ -26,11 +28,13 @@ from marketing_agent.onboarding.models import (
     FAQEntry,
     ModelChoice,
     OnboardingState,
+    Organization,
     PlannedChannel,
     ProductProfile,
     ProductUsage,
     Question,
     Sourced,
+    Theme,
 )
 from marketing_agent.onboarding.project import create_project, render_project
 from marketing_agent.onboarding.sources import SourceText
@@ -54,6 +58,7 @@ def test_onboarder_drafts_a_profile_works_the_answers_in_and_plans():
     assert profile.links == {"home": "https://example.org/"}
     sent = provider.calls[0]["context"]["sources"]  # type: ignore[attr-defined]
     assert [s["kind"] for s in sent] == ["description", "website"]
+    assert profile.open_questions[-1] == CLOSING  # asked last, whatever the model asks
 
     goals, dates = profile.open_questions[:2]
     answers = [
@@ -66,12 +71,19 @@ def test_onboarder_drafts_a_profile_works_the_answers_in_and_plans():
     assert [a["answer"] for a in sent["earlier_answers"]] == ["It is for schools."]
     assert [(a["answer"], a["skipped"]) for a in sent["new_answers"]] == [("500 classes", False), ("", True)]
     assert updated.open_questions == []
-    assert any(f.text == "500 classes" and f.source == "interview" for f in updated.facts)
+    assert updated.internal == ["500 classes"]
 
     plan = agent.draft_plan(updated, answers=answers)
     assert plan.headline and plan.phases and plan.channels and plan.moments
     sent = provider.calls[-1]["context"]  # type: ignore[attr-defined]
     assert dates.question in sent["unanswered_questions"]
+    assert sent["today"] == "2027-03-02 Tuesday"
+    calendar = sent["calendar"]
+    assert calendar["first_weekday_of_each_month"]["April 2027"].startswith(
+        "Thursday 1, Friday 2, Saturday 3"
+    )
+    assert "2027-03-07 Sunday: Mother's Day in the United Kingdom and Ireland" in calendar["days_that_move"]
+    assert "Write in English." in provider.calls[-1]["system"]  # type: ignore[attr-defined]
 
     strategy = agent.draft_retention(updated, answers=answers)
     assert strategy.programs and strategy.not_sending
@@ -97,6 +109,21 @@ def test_new_questions_come_back_only_as_far_as_they_are_wanted():
         provider._queue["onboarding_answers"] = [reply.model_dump_json()]  # type: ignore[attr-defined]
         updated = Onboarder(provider, today=TODAY).apply_answers(ProductProfile(), asked, follow_ups=wanted)
         assert [q.id for q in updated.open_questions] == back
+
+
+def test_the_last_question_is_the_open_one_in_the_words_of_the_model():
+    own = Question(
+        id="anything_else", question="Was habe ich nicht gefragt?", why="Schließzeiten.", priority=1
+    )
+    questions = [own, *(Question(id=f"q{n}", question=f"{n}?") for n in range(9))]
+    provider = build_onboarding_provider(ModelChoice(provider="offline"), None)
+    provider._queue["onboarding_profile"] = [  # type: ignore[attr-defined]
+        ProductProfile(name="X", language="de", open_questions=questions).model_dump_json()
+    ]
+    profile = Onboarder(provider, today=TODAY).draft_profile([SourceText("description", "yours", "X.", "")])
+    assert [q.id for q in profile.open_questions] == [*(f"q{n}" for n in range(7)), "anything_else"]
+    assert profile.open_questions[-1].question == "Was habe ich nicht gefragt?"
+    assert profile.language == "German"
 
 
 def test_onboarder_needs_something_to_read():
@@ -133,12 +160,24 @@ def test_tidy_profile_makes_keys_usable_and_drops_questions_already_asked():
 
 
 @pytest.mark.parametrize(
+    ("read", "kept"),
+    [("Kassel", ""), ("22 Pottery Lane, Bristol BS1 4XX", "22 Pottery Lane, Bristol BS1 4XX")],
+)
+def test_a_town_is_no_postal_address(read: str, kept: str):
+    profile = ProductProfile(organization=Organization(address=read))
+    assert tidy_profile(profile).organization.address == kept
+
+
+@pytest.mark.parametrize(
     ("written", "read"),
     [
         ("Free for schools (website https://x.example/about).", "Free for schools."),
         ("No cookies (source: document facts.md); no banner", "No cookies; no banner"),
         ("Runs in the EU (repository docs/hosting.md (section 2))", "Runs in the EU"),
         ("It retries payments (usage.sends_already).", "It retries payments."),
+        ("Eight places in every course (interview).", "Eight places in every course."),
+        ("Made by hand (Description, website)", "Made by hand"),
+        ("In the browser (website or app)", "In the browser (website or app)"),
         ("Works offline (with a paid plan)", "Works offline (with a paid plan)"),
         ("Our website (example.org) has it", "Our website (example.org) has it"),
         ("Built by the lab (interview partners welcome)", "Built by the lab (interview partners welcome)"),
@@ -264,7 +303,7 @@ def test_what_was_left_out_of_the_plan_is_said_in_plain_words(tmp_path: Path):
     draft = render_project(make_state(), OnboardingStore(tmp_path), today=TODAY)
     assert draft.notes == [
         "Newsletter does not write to Students: some of them are under 16. The adults around them pass it "
-        "on.",
+        "on. If only adults can sign up for it, say so under Questions.",
         "Newsletter was also meant for \u201cghosts\u201d, an audience I do not know. I left it out.",
         "\u201cbuild\u201d names \u201ctiktok\u201d, which is none of the plan's channels. I left that out.",
         "\u201cbuild\u201d plans \u201cpodcast\u201d, which your team cannot make. I left it out.",
@@ -273,8 +312,6 @@ def test_what_was_left_out_of_the_plan_is_said_in_plain_words(tmp_path: Path):
         "\u201cLate\u201d (1 October): \u201c7.30\u201d is not a time of day. I set 09:00.",
         "\u201cLate\u201d (1 October) points to \u201cnowhere\u201d, which is none of your pages. It goes "
         "without a link.",
-        "\u201cReminder\u201d (1 November) does not go out by Newsletter: it names no audience there.",
-        "\u201cReminder\u201d (1 November) has no place to go out. I left it out.",
         "\u201cStudents | streak\u201d would reach Students by push notification, and some of them are under "
         "16. I left it out.",
         "\u201cLost\u201d is for \u201cghosts\u201d, an audience I do not know. I left it out.",
@@ -297,7 +334,9 @@ def test_checklist_puts_high_impact_first_and_done_last(tmp_path: Path):
         "Access to your accounts on Instagram and LinkedIn",
         "Pictures for Instagram",
         "An email service for \u201cNewsletter\u201d",
-        "The addresses of Teachers who agreed to get \u201cNewsletter\u201d",
+        "The addresses of everyone who agreed to get \u201cNewsletter\u201d",
+        "The link in your Instagram profile: https://calendar.example/?utm_source=instagram&utm_medium=social"
+        "&utm_campaign=ki-calendar",
         "Legal details for the foot of every email: legal notice (imprint) page, contact email, postal "
         "address",
         "Who says OK, and on which days",
@@ -317,7 +356,7 @@ def test_checklist_puts_high_impact_first_and_done_last(tmp_path: Path):
     door = items["Your product sends \u201cDoor still open\u201d (message inside your product)"]
     assert door.impact == "medium" and "Without people left out to compare against" in door.why
     assert "It fills in door_number for each person." in door.why
-    assert "name that link as cta_link in retention.yaml." in door.why  # its link was unknown: no button yet
+    assert "The message has no button yet" in door.why and door.page == "keep"  # its link was unknown
     assert not any("streak" in what or "Lost" in what for what in items)
     assert "- [x] **A language model**" in draft.files["NEXT-STEPS.md"]
 
@@ -348,7 +387,10 @@ def test_created_project_loads_and_keeps_the_reasons(tmp_path: Path):
     assert cfg.policy.autonomy["retention_message"] == "one_tap"
     assert cfg.channels["instagram"].type == "console"
     assert cfg.channels["instagram"].settings == {"network": "instagram", "max_length": 2200}
-    assert list(cfg.channels["newsletter"].audiences) == ["teachers"]
+    lists = cfg.channels["newsletter"].audiences
+    assert {key: a.description for key, a in lists.items()} == {
+        "subscribers": "Everyone who signed up for Newsletter: Teachers"
+    }
     assert cfg.checks.allowed_link_domains == ["calendar.example"]
 
     retention = load_retention(
@@ -374,22 +416,24 @@ def test_created_project_loads_and_keeps_the_reasons(tmp_path: Path):
     assert season.phases[0].why == "Teachers plan early"
     door = next(m for m in season.moments if m.id == "door-1")
     assert (door.audience, door.time, door.why) == (
-        "teachers",
+        "subscribers",
         dt.time(7, 30),
         "The start everyone waits for",
     )
-    assert [m.id for m in season.moments] == ["late", "door-1"]
+    assert [m.id for m in season.moments] == ["late", "mail-only", "door-1"]
 
     kb = load_knowledge(cfg.knowledge_dir)
     assert kb.facts.facts == ["Taking part is free."]
     assert kb.facts.organization.imprint_url is None
     assert kb.facts.dates == {"door_1": date(2027, 12, 1)}
-    assert set(kb.docs) == {"product", "audiences", "strategy", "retention"}
+    assert set(kb.docs) == {"product", "audiences"}
     assert "never by marketing email" in kb.docs["audiences"]
-    assert "- How often they come back: daily in December" in kb.docs["product"]
-    assert "- door completed: which door, when" in kb.docs["product"]
-    assert "- password reset (email)" in kb.docs["product"]
-    retention = kb.docs["retention"]
+    assert set(kb.internal) == {"business", "strategy", "retention"}
+    business = kb.internal["business"]
+    assert "- How often they come back: daily in December" in business
+    assert "- door completed: which door, when" in business
+    assert "- password reset (email)" in business
+    retention = kb.internal["retention"]
     assert "A class is kept when it opens doors until the 24th." in retention
     assert retention.index("### 1. Class progress") < retention.index("### 2. Door still open")
     assert "- Events: Door completed, class finished (not recorded yet: class finished)" in retention
@@ -400,6 +444,92 @@ def test_created_project_loads_and_keeps_the_reasons(tmp_path: Path):
     facts_text = (store.root / "knowledge/facts.yaml").read_text()
     assert '"Taking part is free."  # website https://calendar.example/' in facts_text
     assert "imprint_url: null  # fill in" in facts_text
+
+
+def test_what_only_the_team_may_know_stays_out_of_every_public_text(tmp_path: Path):
+    state = make_state()
+    assert state.profile is not None and state.plan is not None
+    state.profile.goals = ["Fill the empty places"]
+    state.profile.internal = ["Three of ten places stay empty"]
+    state.profile.usage.drop_off = "Most give up in week two"
+    state.profile.approvals = "Kim, on Mondays"
+    state.profile.audiences[0].notes = "They complain about the price"
+    state.plan.themes = [Theme(name="Behind the doors", why="People like to look", first_line="Guess who:")]
+    draft = render_project(state, OnboardingStore(tmp_path), today=TODAY)
+    said = "Fill the empty places|Three of ten places|Most give up|Kim, on Mondays|complain about the price"
+    holds = {name for name, text in draft.files.items() if re.search(said, text)}
+    assert holds == {"knowledge/internal/business.md", "NEXT-STEPS.md"}  # the checklist names who says OK
+    assert "You said: Kim, on Mondays." in draft.files["NEXT-STEPS.md"]
+    strategy = draft.files["knowledge/internal/strategy.md"]
+    assert "- Behind the doors. People like to look. It could begin: \u201cGuess who:\u201d" in strategy
+
+
+def test_a_team_with_several_lists_keeps_them_apart(tmp_path: Path):
+    state = make_state()
+    assert state.profile is not None and state.plan is not None
+    state.profile.audiences.append(Audience(key="parents", name="Parents"))
+    newsletter = state.plan.channels[1]
+    newsletter.audiences, newsletter.separate_lists = ["teachers", "parents", "students"], True
+    state.plan.moments = state.plan.moments[:2]
+    state.plan.moments[1].audience = "parents"
+    draft = render_project(state, OnboardingStore(tmp_path), today=TODAY)
+    lists = yaml.safe_load(draft.files["config.yaml"])["channels"]["newsletter"]["audiences"]
+    assert list(lists) == ["teachers", "parents"]
+    needed = {i.what for i in draft.checklist}
+    assert "The addresses of Parents who agreed to get \u201cNewsletter\u201d" in needed
+    moments = {m["id"]: m for m in yaml.safe_load(draft.files["season.yaml"])["moments"]}
+    assert moments["mail-only"]["audience"] == "parents"
+    assert moments["door-1"]["channels"] == ["instagram"]  # nobody said whose list
+    assert any("does not go out by Newsletter: it names no audience there" in note for note in draft.notes)
+
+
+def test_a_list_of_children_is_no_list(tmp_path: Path):
+    state = make_state()
+    assert state.plan is not None
+    state.plan.channels[1].audiences = ["students"]
+    draft = render_project(state, OnboardingStore(tmp_path), today=TODAY)
+    assert yaml.safe_load(draft.files["config.yaml"])["channels"]["newsletter"]["audiences"] == {}
+    assert "Newsletter has nobody it may write to yet." in draft.notes
+
+
+def test_where_the_team_cannot_post_a_person_does(tmp_path: Path):
+    state = make_state()
+    assert state.plan is not None
+    state.plan.channels.append(PlannedChannel(name="github", kind="social", network="GitHub"))
+    store = OnboardingStore(tmp_path / "proj")
+    create_project(state, store, today=TODAY)
+    env = {"MA_SECRET_KEY": "x" * 32, "OPENROUTER_API_KEY": "k"}
+    cfg = load_config(store.root / "config.yaml", env=env)
+    assert cfg.policy.channel_autonomy == {"github": "draft_only"}
+    draft = render_project(state, store, today=TODAY)
+    needed = {i.what for i in draft.checklist}
+    assert "Someone who posts on GitHub" in needed and "Access to your account on Instagram" in needed
+    assert "a person puts it up by hand" in draft.files["knowledge/internal/strategy.md"]
+
+
+def test_what_the_person_filled_in_wins_over_what_was_read(tmp_path: Path):
+    state = make_state()
+    assert state.profile is not None
+    state.sender = {
+        "name": "Lab Ltd",
+        "address": "1 High Street\nExampletown 12345",
+        "contact_email": "",
+        "privacy_url": "",
+        "imprint_url": "https://calendar.example/imprint",
+    }
+    state.links = {"door": "https://calendar.example/doors"}
+    facts = yaml.safe_load(
+        render_project(state, OnboardingStore(tmp_path), today=TODAY).files["knowledge/facts.yaml"]
+    )
+    assert facts["organization"] == {
+        "name": "Lab Ltd",
+        "imprint_url": "https://calendar.example/imprint",
+        "privacy_url": None,  # it was read somewhere, and taken out
+        "contact_email": None,
+        "address": "1 High Street\nExampletown 12345",
+    }
+    assert facts["links"]["door"] == "https://calendar.example/doors"
+    assert state.profile.organization.name == "Lab"
 
 
 def test_create_project_replaces_files_only_when_asked(tmp_path: Path):

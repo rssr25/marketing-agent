@@ -1,7 +1,7 @@
 {% extends "onboarding/base.html" %}
 {% block title %}The start{% endblock %}
 {% macro list(items) %}<ul class="lines">{% for n in items %}<li><b>{{ n.what | plain }}</b>
-  {% if n.why | length > 200 %}<details class="plain"><summary>What it has to do</summary><p>{{ n.why | plain }}</p></details>{% else %}<span>{{ n.why | plain | full }}</span>{% endif %}</li>{% endfor %}</ul>{% endmacro %}
+  {% if n.why | length > 200 %}<details class="plain"><summary>What it has to do</summary><p>{{ n.why | plain }}</p></details>{% else %}<span>{{ n.why | plain | full }}</span>{% endif %}{% if n.page %}<a href="/{{ n.page }}">Fill it in now</a>{% endif %}</li>{% endfor %}</ul>{% endmacro %}
 {% block content %}
 <section class="desk">
   <h1 class="say">{{ 'Your team is set up' if state.created else 'Your team can start' }}</h1>

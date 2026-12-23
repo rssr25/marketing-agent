@@ -13,7 +13,7 @@ as `{{ first_name }}`, and the product fills it in.
 ## From a program to messages
 
 1. `retention.yaml` lists the programs. The onboarding interview drafts it from the retention strategy
-   (`knowledge/docs/retention.md`); you can also write or change it by hand.
+   (`knowledge/internal/retention.md`); you can also write or change it by hand.
 2. The `plan` job turns each message of each active program into one item per language, of kind
    `retention_message`, on the product channel named in `hand_off`.
 3. The `prepare` job lets the Writer draft the template and the Checker check it, with up to

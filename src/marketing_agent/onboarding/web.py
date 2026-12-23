@@ -16,7 +16,7 @@ import re
 import secrets
 from collections.abc import Callable
 from datetime import date, timedelta
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import urlsplit
 
@@ -31,6 +31,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from marketing_agent.config import BrandConfig
 from marketing_agent.errors import MarketingAgentError, OnboardingError
+from marketing_agent.knowledge import shown_in_mails
 from marketing_agent.llm import LLMProvider
 from marketing_agent.llm.anthropic import DEFAULT_MODEL as CLAUDE
 from marketing_agent.onboarding.agent import (
@@ -38,6 +39,8 @@ from marketing_agent.onboarding.agent import (
     Onboarder,
     build_onboarding_provider,
     models_to_choose,
+    slug,
+    unique,
 )
 from marketing_agent.onboarding.look import brand_settings, sample_email
 from marketing_agent.onboarding.models import (
@@ -53,6 +56,7 @@ from marketing_agent.onboarding.project import (
     DEFAULT_BASE_URL,
     create_project,
     existing,
+    needs_imprint,
     render_project,
     settle_plan,
     settle_programs,
@@ -61,6 +65,7 @@ from marketing_agent.onboarding.sources import DOCUMENT_TYPES, read_document
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.onboarding.work import Worker
 from marketing_agent.rendering import EmailLook, page_markdown_to_html
+from marketing_agent.retention import BUTTON_CHANNELS
 from marketing_agent.season import SeasonPlan
 from marketing_agent.web import words
 from marketing_agent.web.app import HERE, STATIC, assets_stamp, post_html
@@ -80,12 +85,12 @@ TEAM = "Your marketing team"
 INK = "#15171c"  # the interview has no colour of its own; it takes on the product's
 BRAND_TYPES = (".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif", ".pdf", ".ttf", ".otf", ".woff", ".woff2")
 BRAND_TEXT_TYPES = (".pdf", ".docx", ".md", ".txt")
-NOT_IN_MAILS = (".svg", ".webp", ".avif", ".ico")  # pictures that many mail programs do not show
 MAX_UPLOAD_BYTES = 25_000_000
 MAX_BRAND_NOTES = 8_000
 PATIENCE = 1.2  # seconds a page waits for quick work, so that it does not show a progress page for a moment
 ADDITION = "A correction or addition from the team"
 _COLOR = re.compile(r"^#(?:[0-9a-fA-F]{3}){1,2}$")
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 # What a page waits for, and its headline: when that is made for the first time, and when it changes.
 _WAITS_FOR: dict[str, Job] = {"plan": "plan", "keep": "retention"}  # the others: for the sources to be read
@@ -153,7 +158,7 @@ class ModelForm:
 
 class LookForm:
     """The look page. ``color`` and ``logo`` hold one of the offered values, or "other" for the field next to
-    them."""
+    them. ``foot`` says that the form had the fields for the foot of the emails, which may be left empty."""
 
     def __init__(
         self,
@@ -164,12 +169,30 @@ class LookForm:
         font: str = Form(""),
         notes: str = Form(""),
         remove: list[str] = Form(default=[]),
+        foot: bool = Form(False),
+        sender_name: str = Form(""),
+        sender_address: str = Form(""),
+        sender_email: str = Form(""),
+        sender_privacy: str = Form(""),
+        sender_imprint: str = Form(""),
     ) -> None:
         self.color = (other_color if color == "other" else color).strip().lower()
         self.logo = _address(other_logo) if logo == "other" else logo.strip()
         self.font = " ".join(font.split())
         self.notes = notes.strip()
         self.remove = set(remove)
+        lines = (" ".join(line.split()) for line in sender_address.splitlines())
+        self.sender = (
+            {
+                "name": " ".join(sender_name.split()),
+                "address": "\n".join(line for line in lines if line),
+                "contact_email": sender_email.strip(),
+                "privacy_url": _address(sender_privacy),
+                "imprint_url": _address(sender_imprint),
+            }
+            if foot
+            else {}
+        )
 
     def problem(self) -> str:
         """Why these choices cannot be used, or nothing."""
@@ -177,10 +200,16 @@ class LookForm:
             return f"{self.color} is not a colour. Use a code like #1a2b3c"
         if self.logo and not (self.logo.startswith("https://") and _host(self.logo)):
             return "The logo needs an address that starts with https://"
-        if self.logo and PurePosixPath(urlsplit(self.logo).path).suffix.lower() in NOT_IN_MAILS:
+        if self.logo and not shown_in_mails(self.logo):
             return "Mail programs do not show that kind of picture. Use a PNG, JPG or GIF"
         if self.font and not re.fullmatch(r"[\w .\-]+", self.font):
             return f"{self.font} is not the name of one font, such as Inter or Source Sans 3"
+        email = self.sender.get("contact_email")
+        if email and not _EMAIL.match(email):
+            return f"{email} is not an email address"
+        for page in (self.sender.get("privacy_url"), self.sender.get("imprint_url")):
+            if page and not _host(page):
+                return _not_an_address(page)
         return ""
 
     def kit(self, before: BrandKit) -> BrandKit:
@@ -550,10 +579,16 @@ def create_onboarding_app(
     # ------------------------------------------------------------------ 3. the look
 
     def look_form(
-        request: Request, state: OnboardingState, *, typed: BrandKit | None = None, problem: str = ""
+        request: Request,
+        state: OnboardingState,
+        *,
+        typed: BrandKit | None = None,
+        sender: dict[str, str] | None = None,
+        problem: str = "",
     ) -> HTMLResponse:
-        """``typed``: what cannot be used as it is. It stays in the fields; the email keeps the last look."""
-        kit = _known_look(state)
+        """``typed`` and ``sender``: what cannot be used as it is. It stays in the fields; the email keeps the
+        last look."""
+        kit, profile = _known_look(state), state.known()
         return render(
             request,
             "look.html",
@@ -566,6 +601,8 @@ def create_onboarding_app(
             colors=list(dict.fromkeys(c.lower() for c in kit.colors)),
             logos=list(dict.fromkeys(logo for logo in [kit.logo_url, *state.found.logos] if logo)),
             brand_types=dict.fromkeys(BRAND_TYPES + BRAND_TEXT_TYPES),
+            foot=profile.organization.model_copy(update=sender or {}),
+            imprint=needs_imprint(profile) or profile.organization.imprint_url,
             sample=_sample(state, kit),
         )
 
@@ -584,6 +621,7 @@ def create_onboarding_app(
         if problem := form.problem():
             raise OnboardingError(problem)
         state = store.load()
+        state.sender |= form.sender
         kit = form.kit(_known_look(state))
         return render(request, "_sample.html", state, kit=kit, sample=_sample(state, kit))
 
@@ -603,10 +641,11 @@ def create_onboarding_app(
         if problem := " ".join(p for p in (words.full(form.problem()), refused) if p):
             with worker.change() as latest:  # a browser does not send files a second time
                 latest.brand.files = kit.files
-            return look_form(request, state, typed=kit, problem=problem)
+            return look_form(request, state, typed=kit, sender=form.sender, problem=problem)
         kit.provided = bool(kit.colors or kit.fonts or kit.logo_url or kit.files or kit.notes)
         with worker.change() as latest:
             latest.brand = kit
+            latest.sender |= form.sender
         worker.go_on(patience=patience)
         return go()
 
@@ -619,13 +658,14 @@ def create_onboarding_app(
             return go(state.step())
         if state.plan is None or (state.plan_wish and worker.now):
             return at_work(request, state, "plan")
-        settled = settle_plan(state.plan, state.profile)
+        settled = settle_plan(state.plan, state.known())
         season = SeasonPlan.model_validate(settled.season)
+        by_hand = settled.channels.by_hand()
         audiences = {a.key: a.name for a in state.profile.audiences}
         channels = [
             {
                 "name": settled.channels.called(settled.channels.names.get(c.name, c.name)),
-                "by_hand": c.kind not in ("social", "email"),
+                "by_hand": c.kind not in ("social", "email") or settled.channels.names.get(c.name) in by_hand,
                 "to": words.join([audiences.get(key, key) for key in c.audiences]),
                 "why": c.why,
                 "cadence": c.cadence,
@@ -668,13 +708,19 @@ def create_onboarding_app(
             return go(state.step())
         if state.retention is None or (state.retention_wish and worker.now):
             return at_work(request, state, "keep")
-        programs, notes = settle_programs(state.retention, state.profile)
+        return keep_form(request, state)
+
+    def keep_form(request: Request, state: OnboardingState, *, problem: str = "") -> HTMLResponse:
+        assert state.profile is not None and state.retention is not None
+        programs, notes = settle_programs(state.retention, state.known())
         audiences = {a.key: a.name for a in state.profile.audiences}
         return render(
             request,
             "keep.html",
             state,
+            400 if problem else 200,
             page="keep",
+            refused=words.full(problem),
             strategy=state.retention,
             programs=[
                 {
@@ -683,6 +729,7 @@ def create_onboarding_app(
                     "to": audiences[p.audience],
                     "events": words.join([words.plain(e) for e in p.events]),
                     "fills_in": words.join([words.plain(v.name) for v in p.variables]),
+                    "no_button": not p.link and p.channel in BUTTON_CHANNELS,
                 }
                 for p in programs
             ],
@@ -693,13 +740,24 @@ def create_onboarding_app(
 
     @web.post("/keep")
     def keep_decide(
-        request: Request, action: str = Form(...), wish: str = Form(""), csrf: str = Form("")
+        request: Request,
+        action: str = Form(...),
+        wish: str = Form(""),
+        program: list[str] = Form(default=[]),
+        leads_to: list[str] = Form(default=[]),
+        csrf: str = Form(""),
     ) -> Response:
+        """``leads_to``: for each ``program`` without a button, the page its button is to open."""
         check_csrf(request, csrf)
+        pages = {name: _address(page) for name, page in zip(program, leads_to, strict=False) if page.strip()}
+        if wrong := next((page for page in pages.values() if not _host(page)), ""):
+            state = store.load()
+            return keep_form(request, state, problem=_not_an_address(wrong)) if state.retention else go()
         with worker.change() as state:
             if state.retention is None:
                 return go()
             if action == "agree":
+                _lead(state, pages)
                 state.retention_wish, state.retention_agreed = "", True
             elif wish.strip():
                 state.retention_wish, state.retention_agreed = wish.strip(), False
@@ -823,9 +881,9 @@ def _known_look(state: OnboardingState) -> BrandKit:
 
 def _sample(state: OnboardingState, kit: BrandKit) -> Picture:
     """The product's own words as an email in this look."""
-    assert state.profile is not None
-    organization = state.profile.organization.name or state.profile.name or "You"
-    return Picture("email", organization, email=sample_email(state.profile, kit))
+    profile = state.known()
+    sender = profile.organization.name or profile.name or "You"
+    return Picture("email", sender, email=sample_email(profile, kit))
 
 
 def _told(state: OnboardingState) -> list[Answer]:
@@ -869,6 +927,15 @@ def _settle(state: OnboardingState, question_id: str, answer: str) -> None:
                 state.answers[index] = entry
             return
     state.answers.append(entry)
+
+
+def _lead(state: OnboardingState, pages: dict[str, str]) -> None:
+    """Give these programs' buttons the pages they are to open."""
+    taken = set(state.known().links)
+    for program in state.retention.programs if state.retention else []:
+        if page := pages.get(program.name):
+            program.link = unique(slug(program.name, fallback="page"), taken)
+            state.links[program.link] = page
 
 
 def _add(state: OnboardingState, text: str) -> None:

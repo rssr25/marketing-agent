@@ -366,7 +366,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
                 **ctx,
                 "editable": editable,
                 "editing": edit and editable,
-                "assets": app.kb.assets_for(item.channel)
+                "assets": app.kb.assets_for(item.channel, mail=item.kind == ActionKind.EMAIL_CAMPAIGN.value)
                 if item.kind in (ActionKind.SOCIAL_POST.value, ActionKind.EMAIL_CAMPAIGN.value)
                 else [],
             },

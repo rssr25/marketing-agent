@@ -206,6 +206,10 @@ dd { margin: 0; }
 .logos img { display: block; height: 58px; max-width: 190px; object-fit: contain; background: var(--glass); padding: 9px 12px; }
 .swatches :checked + i, .logos :checked + img { outline: 4px solid var(--ink); outline-offset: 3px; }
 .swatches :focus-visible + i, .logos :focus-visible + img { outline: 4px solid var(--ink); outline-offset: 3px; box-shadow: 0 0 0 11px var(--line); }
+.foot { margin-top: 30px; padding-top: 16px; border-top: 2px solid var(--ink); }
+.foot legend { float: left; width: 100%; margin-bottom: 4px; font: 700 25px/1.2 var(--display); font-stretch: condensed; }
+.foot legend + * { clear: left; }
+.asks { margin: 14px 0 4px; max-width: 560px; }
 .own { flex: 1 0 100%; display: flex; gap: 9px; align-items: center; font-weight: 400; font-size: 15px; }
 .own input[type=color] { width: 58px; height: 34px; padding: 2px; border: 2px solid var(--ink); background: none; }
 
@@ -224,6 +228,7 @@ dd { margin: 0; }
 .lines li { padding: 11px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 32%, transparent); }
 .lines li > a { font-weight: 600; }
 .lines li > span { display: block; font-size: 14px; }
+.lines li > q { display: block; margin-top: 6px; }
 
 /* Out there: everything on the brand's colour has your OK, or shows where it still lacks it */
 .out { background: var(--brand); color: var(--on-brand); padding: clamp(34px, 5vw, 64px) var(--edge) 80px; }

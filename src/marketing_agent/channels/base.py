@@ -94,6 +94,10 @@ NETWORKS = {
     "youtube": "YouTube",
     "tiktok": "TikTok",
     "pinterest": "Pinterest",
+    "github": "GitHub",
+    "reddit": "Reddit",
+    "hacker-news": "Hacker News",
+    "whatsapp": "WhatsApp",
 }
 # Length limits per network, for adapters that can post to several (Postiz, the console, a webhook bridge).
 NETWORK_MAX_LENGTH: dict[str, int] = {

@@ -110,6 +110,20 @@ def test_enough_means_no_more_questions(team):
     assert t.state.to_ask() == [] and t.state.plan is not None
 
 
+def test_the_newest_word_on_who_sends_the_emails_counts(team):
+    state = interviewed(answers=[Answer(question_id="note_1", question="?", answer="We moved")])
+    state.sender = {"name": "Lab Ltd", "address": "", "contact_email": "old@example.org", "privacy_url": ""}
+    t = team(state)
+    updated = state.profile.model_copy(deep=True)
+    updated.organization.address = "2 New Street, Exampletown 12345"  # told in the answer
+    t.provider._queue["onboarding_answers"] = [updated.model_dump_json()]
+    t.worker.go_on(patience=LONG)
+    assert t.state.sender == {**state.sender, "address": "2 New Street, Exampletown 12345"}
+    known = t.state.known().organization
+    assert (known.name, known.address) == ("Lab Ltd", "2 New Street, Exampletown 12345")
+    assert known.privacy_url == ""  # taken out in the form, and nobody named another
+
+
 def test_a_wish_changes_the_plan_it_was_made_for(team):
     state = make_state()
     state.model, state.plan_wish = ModelChoice(provider="offline"), "Nothing in summer"

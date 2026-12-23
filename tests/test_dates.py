@@ -6,7 +6,7 @@ from datetime import date
 
 import pytest
 
-from marketing_agent.dates import day_name, distance, easter, extract_dates, wrong_weekdays
+from marketing_agent.dates import day_name, distance, easter, extract_dates, moving_days, wrong_weekdays
 from marketing_agent.languages import LANGUAGES
 
 REF = date(2027, 3, 2)
@@ -94,6 +94,22 @@ def test_how_far_away_a_day_is():
     assert distance(date(2027, 1, 30), date(2026, 12, 28)) == "in 33 days"
     assert [distance(date(2027, 3, d), REF) for d in (1, 2, 3)] == ["yesterday", "today", "tomorrow"]
     assert distance(date(2027, 2, 27), REF) == "3 days ago"
+
+
+def test_days_that_move_from_year_to_year():
+    days = {name: value.isoformat() for name, value in moving_days(2027).items()}
+    assert days["Mother's Day in the United Kingdom and Ireland"] == "2027-03-07"
+    assert days["Mother's Day in Spain and Portugal"] == "2027-05-02"
+    assert days["Mother's Day in France"] == "2027-05-30"
+    assert days["Father's Day in Germany (Ascension Day)"] == "2027-05-06"
+    assert (days["Thanksgiving in the USA"], days["Black Friday"]) == ("2027-11-25", "2027-11-26")
+    assert [moving_days(y)["First Sunday of Advent"].isoformat() for y in (2022, 2026, 2027, 2028)] == [
+        "2022-11-27",
+        "2026-11-29",
+        "2027-11-28",
+        "2028-12-03",
+    ]
+    assert moving_days(2023)["Mother's Day in France"] == date(2023, 6, 4)  # not on Pentecost, 28 May
 
 
 def test_easter():

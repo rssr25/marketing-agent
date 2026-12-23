@@ -132,6 +132,9 @@ policy:
   max_publish_attempts: 3
 ```
 
+On a network that no [adapter](adapters.md) posts to, set `channel_autonomy: {reddit: draft_only}`: the team
+writes the post, and after the OK a person copies it and puts it up.
+
 Moments from the season plan follow timing rules but are exempt from caps and cooldowns (people planned them).
 Code ceilings: `email_campaign` and `retention_message` at most `one_tap`, `outreach` always `draft_only`.
 Retention message templates have no send time, so timing rules, caps and cooldowns do not apply to them; the
@@ -155,6 +158,12 @@ utm:
 style:
   skills: [./skills/antialgorithm]      # SKILL.md folders or files; only the text is used
 ```
+
+Some rules have no switch, because breaking them is always a mistake: a weekday that does not belong to its date
+("Sunday, 2 January 2027"), a web address in a post on Instagram or TikTok (nobody can tap it there; such posts point
+to the link in the profile), a placeholder left in the text, a text longer than the network takes, a post without a
+picture where the network needs one. For the last case the writer notes what the picture could show; people see that
+note beside the post, and it is never published.
 
 ## `brand`
 
@@ -239,7 +248,14 @@ knowledge/
   voice.md         tone guide; voice.de.md etc. override per language
   faq.md, claims.md, docs/*.md
   assets.yaml      [{id, url, alt (text or per language), tags, channels, ai_generated}]
+  internal/*.md    for planning only: goals, numbers of the business, the marketing plan
 ```
+
+What may be said in public and what may not are kept in two places. Everything outside `internal/` can turn up in a
+text. `internal/` is read by the planner alone: it decides what to talk about and when, and the agents that write
+and check texts never see these files. The planner's reason for a message is shown to the people who approve it,
+not to the writer. So put a sentence such as "half of our courses are not full" into `internal/`, never into
+`docs/` or `facts.yaml`.
 
 Emails need `organization.address` for the mandatory footer, and `organization.imprint_url` where the law asks
 for an imprint ([compliance](compliance.md#who-sends-it)).

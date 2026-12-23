@@ -174,6 +174,21 @@ def test_media_rules(app):
     assert {"unknown_asset", "media_url", "alt_text"} <= codes(report)
 
 
+def test_an_email_takes_only_pictures_that_mail_programs_show(app):
+    pictures = [
+        Asset(id="drawing", url="https://example.org/drawing.svg", alt="A drawing"),
+        Asset(id="photo", url="https://example.org/photo.JPG?w=600", alt="A photo"),
+    ]
+    app.kb.assets.extend(pictures)
+    assert [a.id for a in app.kb.assets_for("newsletter", mail=True)][-1:] == ["photo"]
+    assert [a.id for a in app.kb.assets_for("linkedin")][-2:] == ["drawing", "photo"]
+    for picture, refused in zip(pictures, (True, False), strict=True):
+        content = Content(subject="News", body="Look", media=[picture.media("en")])
+        email = {"kind": ActionKind.EMAIL_CAMPAIGN, "channel": "newsletter", "audience": "customers"}
+        assert ("mail_picture" in codes(check(app, content, **email))) == refused
+        assert "mail_picture" not in codes(check(app, content))
+
+
 def test_llm_review_issues_are_added(make_app):
     app = make_app(
         {

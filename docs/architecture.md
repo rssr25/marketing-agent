@@ -5,13 +5,13 @@
 | Component | Module | Role |
 | --- | --- | --- |
 | Onboarding | `onboarding/` | The interview (`marketing-agent onboard`): reads the product's sources and look, asks, drafts the plan and the retention strategy in the background, writes the project files. Model only, no adapters. |
-| Knowledge base | `knowledge.py` | Facts, voice, FAQ, claims, assets. Read-only for agents; people edit it, ideally in git. |
+| Knowledge base | `knowledge.py` | Facts, voice, FAQ, claims, assets, and `internal/` for the planner alone. Read-only for agents; people edit it, ideally in git. |
 | Season plan | `season.py` | Phases with goals and weekly budgets, dated moments, metric triggers. |
 | Retention programs | `retention.py` | Messages the product sends to people who already use it (`retention.yaml`); each becomes a template item. |
 | Signals | `signals/` | Imports metrics (sign-ups, orders, activity, ...) from CSV, HTTP or SQL into `signals`. |
 | Measurement | `measurement.py` | Matches results (sign-ups, orders, ...) to channels, posts and emails by their UTM tags; email statistics as signals. |
 | Planner | `agents/planner.py` | Moments, triggers and retention templates deterministically, then model proposals within the remaining budget. |
-| Writer | `agents/writer.py` | Drafts per channel and language; tags own links with UTM parameters. Retention templates use the variables the product fills in. |
+| Writer | `agents/writer.py` | Drafts per channel and language, knowing the day the text goes out and what went out before it; tags own links with UTM parameters. Retention templates use the variables the product fills in. |
 | Checker | `agents/checker.py` | Rule checks, then a model review. Errors block; warnings inform. |
 | Approval service | `approvals.py` | Autonomy levels, content-hash-bound approvals, signed links, veto, reschedule, edit. |
 | Policy engine | `policy.py` | Autonomy ceilings, quiet hours, weekdays, blackout dates, caps, audience cooldowns. |

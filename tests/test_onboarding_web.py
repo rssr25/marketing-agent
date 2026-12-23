@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 import respx
+import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -27,6 +28,7 @@ from marketing_agent.onboarding.models import (
     OnboardingState,
     Question,
 )
+from marketing_agent.onboarding.project import render_project
 from marketing_agent.onboarding.store import OnboardingStore, env_values
 from marketing_agent.onboarding.web import _address, create_onboarding_app
 from marketing_agent.pipeline import Pipeline
@@ -104,18 +106,22 @@ def test_the_way_from_the_first_page_to_a_team_that_plans(browser, clock):
     )
     assert b.send("/model", provider="offline") == "/questions"
     page = b.see("/questions")
-    assert "So this is Lantern" in page and "Go on to 3 questions" in page
+    assert "So this is Lantern" in page and "Go on to 4 questions" in page
     assert b.send("/questions", action="understood", answer="We also sell to shops.") == "/questions"
 
     page = b.see("/questions")
-    assert "Question 1 of 3" in page and "What do you want to achieve" in page
+    assert "Question 1 of 4" in page and "What do you want to achieve" in page
     b.send("/questions", action="answer", question_id="goals", answer="500 orders a month")
     b.send("/questions", action="skip", question_id="season_dates")
-    assert "Question 3 of 3" in b.see("/questions")
-    assert b.send("/questions", action="answer", question_id="data", answer="Orders per day") == "/look"
+    assert "Question 3 of 4" in b.see("/questions")
+    b.send("/questions", action="answer", question_id="data", answer="Orders per day")
+    assert "What did I not ask that I should know?" in b.see("/questions")
+    closed = {"question_id": "anything_else", "answer": "We are closed in August"}
+    assert b.send("/questions", action="answer", **closed) == "/look"
     assert "How do you look?" in b.see("/look")
     look = {"color": "other", "other_color": "#C2410C", "font": "Inter"}
-    assert b.send("/look", **look) == "/plan"
+    foot = {"foot": "yes", "sender_name": "Lantern Ltd", "sender_address": "1 High Street\r\n Bath BA1 "}
+    assert b.send("/look", **look, **foot) == "/plan"
 
     page = b.see("/plan")
     assert "First the people who need it" in page and "Introducing Lantern" in page
@@ -126,9 +132,13 @@ def test_the_way_from_the_first_page_to_a_team_that_plans(browser, clock):
     page = b.see("/keep")
     assert "One email that helps with the first task" in page and "A weekly digest" in page
     assert "10% of these people get nothing" in page
-    assert b.send("/keep", action="agree") == "/start"
+    assert "Which page should its button open?" in page
+    page_of_task = {"program": "First task", "leads_to": "lantern.example/tasks"}
+    assert b.send("/keep", action="agree", **page_of_task) == "/start"
     page = b.see("/start")
     assert "Your team can start" in page and "Access to your account on LinkedIn" in page
+    assert "legal notice (imprint) page, privacy page, contact email" in page
+    assert '<a href="/look">Fill it in now</a>' in page
     assert b.send("/start", action="write") == "/start"
     assert f"marketing-agent -c {b.store.root / 'config.yaml'} serve" in b.see("/start")
 
@@ -138,6 +148,7 @@ def test_the_way_from_the_first_page_to_a_team_that_plans(browser, clock):
         ("goals", "500 orders a month", False),
         ("season_dates", "", True),
         ("data", "Orders per day", False),
+        ("anything_else", "We are closed in August", False),
     ]
     assert {s.ref for s in state.sources} == {"your description", "brief.md"}
     assert state.plan_feedback == ["Nothing in summer"]
@@ -146,6 +157,9 @@ def test_the_way_from_the_first_page_to_a_team_that_plans(browser, clock):
     instance.db.create_all()
     try:
         assert instance.cfg.brand.color == "#c2410c"
+        assert instance.kb.facts.organization.address == "1 High Street\nBath BA1"
+        assert instance.kb.facts.links["first_task"] == "https://lantern.example/tasks"
+        assert instance.retention.programs[0].cta_link == "first_task"
         Pipeline(instance).planner.run()
         with instance.db.session() as session:
             rows = list(session.scalars(select(ItemRow).where(ItemRow.dedupe_key.like("moment:%"))))
@@ -453,6 +467,33 @@ def test_what_cannot_be_used_stays_in_the_field(browser):
     assert b.state.brand.provided is None
 
 
+def test_the_foot_of_every_email_is_filled_in_beside_it(browser):
+    b = browser(planned(brand=BrandKit()))
+    page = b.see("/look")
+    assert 'name="sender_name" value="Lab"' in page  # what was read is there to be corrected
+    assert 'value="https://calendar.example/privacy"' in page and 'name="sender_imprint"' in page
+    foot = {"foot": "yes", "sender_name": "Lab Ltd", "sender_address": "1 High Street\nExampletown 12345"}
+    preview = b.send("/look/preview", 200, **foot)
+    assert "Lab Ltd" in preview and "Exampletown 12345" in preview
+    assert "calendar.example/privacy" not in preview  # the field was emptied
+    assert b.state.sender == {}  # a preview decides nothing
+
+    page = b.send("/look", 400, **foot, sender_email="lab at example.org")
+    assert "Lab at example.org is not an email address." in page
+    assert 'value="lab at example.org"' in page and "Exampletown 12345</textarea>" in page
+    assert "is not a web address" in b.send("/look", 400, **foot, sender_privacy="our page")
+    b.send("/look", **foot, sender_email="lab@example.org", sender_privacy="calendar.example/privacy")
+    assert b.state.sender == {
+        "name": "Lab Ltd",
+        "address": "1 High Street\nExampletown 12345",
+        "contact_email": "lab@example.org",
+        "privacy_url": "https://calendar.example/privacy",
+        "imprint_url": "",
+    }
+    b.send("/look", color="#17324d")  # a form without these fields changes none of them
+    assert b.state.sender["name"] == "Lab Ltd"
+
+
 def test_a_brand_guide_is_read_and_its_files_kept(browser):
     b = browser(planned(brand=BrandKit()))
     files = [
@@ -491,6 +532,20 @@ def test_the_plan_is_shown_as_people_talk_about_it(browser):
     assert "Class progress" in page and "Email from your product, to Teachers" in page
     assert "Everyone gets it, so its effect cannot be shown" in page
     assert "The product has to change." in page and "streak" in page  # in what was left out
+
+
+def test_a_button_that_leads_nowhere_yet_is_asked_about(browser):
+    b = browser(planned(plan_agreed=True))
+    page = b.see("/keep")
+    assert page.count("Which page should its button open?") == 1  # the other program's page is known
+    page = b.send("/keep", 400, action="agree", program="Door still open", leads_to="the doors")
+    assert "the doors is not a web address" in page.lower() and not b.state.retention_agreed
+    b.send("/keep", action="agree", program="Door still open", leads_to="calendar.example/doors")
+    state = b.state
+    assert state.links == {"door_still_open": "https://calendar.example/doors"}
+    assert "Which page should its button open?" not in b.see("/keep")
+    programs = yaml.safe_load(render_project(state, b.store, today=TODAY).files["retention.yaml"])["programs"]
+    assert {p["name"]: p["cta_link"] for p in programs}["Door still open"] == "door_still_open"
 
 
 def test_a_product_that_should_send_nothing_is_told_so(browser):

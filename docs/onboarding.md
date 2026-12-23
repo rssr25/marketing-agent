@@ -46,19 +46,25 @@ wait says what for, and moves on by itself.
    tried first, then saved in `my-product/.env`, readable only by you. "Change" at the top of each page leads back
    here.
 2. **Questions.** First it says what it understood: what people get from the product, who it is for, what you want
-   to reach, by which number it sees whether marketing works (sign-ups, orders, bookings), and which facts it may
-   use in texts. Correct what is wrong. Then come at most eight questions, one
-   at a time, the most important first, each with the reason it matters. "I do not know" is an answer, and "That
-   is enough questions" ends them. Your answers can raise new questions, once. You can add or correct something at
-   any time later; a plan that exists then changes with it.
+   to reach, by which number it sees whether marketing works (sign-ups, orders, bookings), which facts it may use
+   in texts, and what it keeps between you and itself, such as numbers of the business. Correct what is wrong. Then
+   come at most eight questions, one at a time, the most important first, each with the reason it matters. The last
+   one is always what it did not ask that it should know: weeks when you are closed, why people stop coming, what you
+   tried before. "I do not know" is an answer, and "That is enough questions" ends them. Your answers can raise new
+   questions, once. You can add or correct something at any time later; a plan that exists then changes with it.
 3. **Look.** An email with your own words, in the colours, font and logo found on your website. Change them and
    the email changes with them. A brand guide can be added as a document; what it says goes into the knowledge base
-   for the texts. See [`brand`](configuration.md#brand).
-4. **Plan.** The year as a picture, why it is planned this way, the days that matter, and what each part of the
-   year is for. Agree, or say in your own words what should be different, as often as you like.
+   for the texts. See [`brand`](configuration.md#brand). Below it are the details the law wants at the foot of every
+   email: who sends it, the postal address, where replies go, the privacy page and, where it is needed, the legal
+   notice. What the sources say is filled in already.
+4. **Plan.** The year as a picture, why it is planned this way, the days that matter, what each part of the year is
+   for, and the subjects the posts take turns with, each with an example of a first line. The plan promises nothing
+   you did not mention: an idea for a discount or an event becomes a question to you. Agree, or say in your own words
+   what should be different, as often as you like.
 5. **Keeping people.** How the product keeps the people who already use it: what keeping someone means for this
    product, at most three programs of messages that your product sends, what not to send, and what the product
-   itself should do better. "No messages" is a possible result. Agree or have it changed, as with the plan.
+   itself should do better. "No messages" is a possible result. If it does not know the page a message should lead
+   to, it asks for it here. Agree or have it changed, as with the plan.
 6. **Start.** What the team still needs from you, the most urgent first, and the files that will hold everything.
    "Start the team" writes them and opens the dashboard. The team plans the next two weeks and writes the first
    messages. None of them goes out: that takes your OK, and access to your accounts.
@@ -71,25 +77,28 @@ thinking against it.
 
 | File | Contents |
 | --- | --- |
-| `config.yaml` | Project, model (its key by reference to `.env`), one `console` channel per planned social network or email list, a `console` product channel when there are programs, caps, quiet hours, allowed link domains, the look |
+| `config.yaml` | Project, model (its key by reference to `.env`), one `console` channel per planned social network or newsletter, a `console` product channel when there are programs, caps, quiet hours, allowed link domains, the look |
 | `season.yaml` | Phases with goal, reason, channels and weekly budget; dated moments with their reason |
 | `retention.yaml` | The programs with their messages and variables, and whether each audience includes children under 16 ([retention](retention.md)) |
 | `knowledge/facts.yaml` | Organisation, product, links, dates and facts, each fact with a comment naming its source; legal details left as `null  # fill in` |
 | `knowledge/voice.md`, `claims.md`, `faq.md` | Voice guide, approved claims, questions people ask |
-| `knowledge/docs/product.md`, `audiences.md`, `strategy.md` | What it understood and the plan in prose, with the reason for every channel, phase and moment |
-| `knowledge/docs/retention.md` | How the product keeps people: stages, programs, messages decided against, what the product should fix, what is not known |
+| `knowledge/docs/product.md`, `audiences.md` | What it understood of the product and the people it is for, as far as texts may use it |
 | `knowledge/docs/brand.md`, `knowledge/brand/` | The brand guide and files, if there are any |
+| `knowledge/internal/business.md` | What only the team may know: goals, numbers of the business, how people use the product and why they stop, what the product records and sends already, who says OK. The planner reads this folder; [no text for the public is written from it](configuration.md#knowledge-base) |
+| `knowledge/internal/strategy.md` | The plan in prose, with its themes and the reason for every channel, phase and moment |
+| `knowledge/internal/retention.md` | How the product keeps people: stages, programs, messages decided against, what the product should fix, what is not known |
 | `NEXT-STEPS.md` | What the team needs from you: accounts, lists with consent, legal details, who says OK, numbers, pictures, a way for the product to receive approved templates, and for each program what the product has to record, fill in, send and report |
 | `.env` | `MA_SECRET_KEY` and the model's key |
 
 Nothing is published at first: every channel uses the `console` adapter, which writes posts and emails to
-`./data/outbox`. Press, print and outreach become personal emails that a person sends. Files that exist already
-are only replaced if you allow it on the last page.
+`./data/outbox`. Press, print and outreach become personal emails that a person sends. On a network no adapter posts
+to, such as Reddit, the team writes the post and a person puts it up. A newsletter is one mailing list, unless you
+say that you keep several. Files that exist already are only replaced if you allow it on the last page.
 
 The plan becomes configuration by code, not by the model, and the result is loaded the way `serve` loads it before
 anything is written. What does not fit is left out, and the plan's page says so under "What I had to leave out": a
-channel the plan does not have, an email without an audience the list may write to, an email list or a program that
-would email, push or text children under 16, a program for an audience nobody described.
+channel the plan does not have, a newsletter or a program that would email, push or text children under 16, a program
+for an audience nobody described.
 
 The programs run in the product, which knows each person. marketing-agent writes each message as a template, a
 person approves it, and the product channel hands it to the product. The product fills in the template for the
@@ -99,7 +108,8 @@ people who qualify, leaves out the comparison group, sends it, and keeps the num
 ## Afterwards
 
 1. Work through `NEXT-STEPS.md`; the dashboard's Team page shows it too.
-2. Check `knowledge/facts.yaml` line by line: the team treats it as the truth. Changes to the knowledge base, the
+2. Check `knowledge/facts.yaml` and `knowledge/claims.md` line by line: the team treats them as the truth, and as
+   something it may say in public. Changes to the knowledge base, the
    plan and the programs count from the team's next job on; `config.yaml` is read when the program starts.
 3. Start the dashboard from now on with `marketing-agent -c my-product/config.yaml serve`.
    `marketing-agent -c my-product/config.yaml doctor` checks the setup.

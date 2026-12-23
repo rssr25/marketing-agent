@@ -166,6 +166,21 @@ def test_an_ok_from_the_dashboard_can_be_taken_back(client, web_app):
     assert told == "This message is waiting for an OK, so there is no OK to take back"
 
 
+def test_a_post_the_team_cannot_put_up_goes_to_a_person(make_app):
+    app = make_app({"policy": {"channel_autonomy": {"linkedin": "draft_only"}}})
+    client = TestClient(create_app(app), base_url="http://localhost", follow_redirects=False)
+    idea = Content(body="Four ways to start", picture_idea="A hand that turns the first page")
+    item_id = add_item(app, when=T0 + timedelta(hours=1), content=idea)
+    page = client.get(f"/items/{item_id}").text
+    assert "OK, I&#39;ll post it myself" in page and "Trial run" not in page
+    assert "No picture yet" in page and "A hand that turns the first page" in page
+    press(client, item_id, "approve", content_hash=stored(app, item_id).content_hash)
+    assert stored(app, item_id).status == ItemStatus.HANDED_OFF.value
+    page = client.get(f"/items/{item_id}").text
+    assert "to post yourself" in page and f'data-copy="words-{item_id}"' in page
+    assert "your team writes, one of you posts" in client.get("/team").text
+
+
 def test_a_no_can_be_taken_back(client, web_app):
     login(client)
     item_id = add_item(web_app, when=T0 + timedelta(hours=1))

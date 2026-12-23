@@ -15,6 +15,8 @@
       {% endif %}
       <h2>Where people will hear of it</h2>
       <ul class="lines">{% for c in channels %}<li><b>{{ c.name }}</b>{% if c.by_hand %} (drafted for you, sent by one of you){% endif %} <span>{{ c.why | plain | full }}{% if c.to %} For {{ c.to }}.{% endif %} {{ c.cadence | full }}</span></li>{% endfor %}</ul>
+      {% if plan.themes %}<h2>What we talk about</h2>
+      <ul class="lines">{% for t in plan.themes %}<li><b>{{ t.name | plain }}</b> <span>{{ t.why | plain | full }}</span>{% if t.first_line %}<q>{{ t.first_line }}</q>{% endif %}</li>{% endfor %}</ul>{% endif %}
       {% if plan.metrics %}<h2>How we will know that it works</h2>
       <ul class="lines">{% for m in plan.metrics %}<li><b>{{ m.name | plain }}</b> <span>{{ m.how | plain | full }}{% if m.target %} Target: {{ m.target | full }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
       {% if notes %}<details class="needs"><summary>What I had to leave out</summary><ul class="lines">{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ul></details>{% endif %}

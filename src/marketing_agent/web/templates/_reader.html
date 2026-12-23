@@ -19,7 +19,7 @@
   <div class="stage"><div class="feed">
     <div class="by"><i aria-hidden="true">{{ pic.sender[:1] | upper }}</i><span><b>{{ pic.sender }}</b><br>{{ card.when }}</span></div>
     {% if pic.picture_first %}{{ pictures(pic.content) }}{% endif %}
-    <p class="words">{{ pic.text | post }}</p>
+    <p class="words" id="words-{{ card.id }}">{{ pic.text | post }}</p>
     {% if not pic.picture_first %}{{ pictures(pic.content) }}{% endif %}
   </div></div>
 </div>
@@ -46,7 +46,7 @@
   <div class="bar"><span>A draft for you to send yourself</span></div>
   <div class="stage"><div class="letter">
     <dl><dt>To</dt><dd>{{ pic.content.recipient or 'someone you choose' }}</dd>{% if pic.content.subject %}<dt>Subject</dt><dd>{{ pic.content.subject }}</dd>{% endif %}</dl>
-    <p class="words" id="letter-{{ card.id }}">{{ pic.text }}</p>
+    <p class="words" id="words-{{ card.id }}">{{ pic.text }}</p>
   </div></div>
 </div>
 {% endif %}

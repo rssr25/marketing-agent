@@ -15,13 +15,16 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from marketing_agent.agents.base import context_block, render_prompt
 from marketing_agent.config import LLMProviderConfig
+from marketing_agent.dates import first_weekday, moving_days
 from marketing_agent.errors import OnboardingError
+from marketing_agent.languages import language_name
 from marketing_agent.llm import LLMProvider, build_provider, complete_json
 from marketing_agent.onboarding.models import (
     Answer,
     MarketingPlan,
     ModelChoice,
     ProductProfile,
+    Question,
     RetentionStrategy,
 )
 from marketing_agent.onboarding.sources import SourceText
@@ -30,6 +33,15 @@ from marketing_agent.text import slug as text_slug
 SOURCE_BUDGET = 120_000
 MAX_OPEN_QUESTIONS = 8  # one page each, so more would tire people before the plan
 MAX_FOLLOW_UPS = 3
+# The last question of the first round, which brings up what nobody thought to ask. The model puts it in the
+# team's language; this is for when it does not.
+CLOSING = Question(
+    id="anything_else",
+    question="What did I not ask that I should know?",
+    why="Weeks when you are closed or very busy, why people stop coming, what you tried before and what came "
+    "of it, what we must never say. A few words on each are enough.",
+    priority=3,
+)
 PLAN_MONTHS = 12
 KEY_VARIABLES = {
     "openrouter": "OPENROUTER_API_KEY",
@@ -37,10 +49,12 @@ KEY_VARIABLES = {
     "openai_compatible": "LLM_API_KEY",
 }
 _SOURCE_ORDER = {"description": 0, "document": 1, "website": 2, "repository": 3}
-# A bracket that only says where something was read, "(website https://…)" or "(source: document facts.md)",
-# or which field of the profile it comes from, "(usage.sends_already)".
+# A bracket that only says where something was read, "(website https://…)", "(source: document facts.md)" or
+# "(interview)", or which field of the profile it comes from, "(usage.sends_already)".
+_SOURCE = r"(?:website|repository|document|description|interview)"
 _SOURCE_NOTE = re.compile(
-    r"\s*\((?:sources?:\s*[^()]*|(?:website|repository|document|description|interview)\s+[^()\s]*[./][^()]*"
+    rf"\s*\((?:sources?:\s*[^()]*|{_SOURCE}\s+[^()\s]*[./][^()]*"
+    rf"|{_SOURCE}(?:\s*(?:,|and|&|/)\s*{_SOURCE})*"
     r"|(?:profile[. ])?usage\.\w+[^()]*)(?:\([^()]*\)[^()]*)*\)",
     re.IGNORECASE,
 )
@@ -134,6 +148,9 @@ def tidy_profile(profile: ProductProfile, answers: list[Answer] | None = None) -
     """Make keys usable as identifiers, drop links that are not URLs and questions already asked, and leave
     out where each thing was read: people who read these texts are no longer looking at the sources."""
     profile = ProductProfile.model_validate(tidy_texts(profile.model_dump()))
+    profile.language = language_name(profile.language.strip())
+    if not any(c.isdigit() for c in profile.organization.address):
+        profile.organization.address = ""  # a town, not an address the post finds: the person is asked for it
     languages = []
     for code in profile.languages:
         code = code.strip().lower()[:2]
@@ -185,6 +202,24 @@ class Onboarder:
         return complete_json(self.provider, system=system, user=context_block(context), schema=schema)
 
     @staticmethod
+    def _day(value: date) -> str:
+        """With its weekday, which models get wrong."""
+        return f"{value.isoformat()} {value:%A}"
+
+    def _calendar(self) -> dict[str, Any]:
+        """What a plan needs to know of the months ahead to put things on the right day."""
+        months, moving = {}, []
+        for n in range(PLAN_MONTHS + 1):
+            years, month = divmod(self.today.month - 1 + n, 12)
+            first = sorted(first_weekday(self.today.year + years, month + 1, w) for w in range(7))
+            months[f"{first[0]:%B %Y}"] = ", ".join(f"{d:%A} {d.day}" for d in first)
+        for year in (self.today.year, self.today.year + 1):
+            for name, value in sorted(moving_days(year).items(), key=lambda kv: kv[1]):
+                if 0 <= (value - self.today).days <= 366:
+                    moving.append(f"{self._day(value)}: {name}")
+        return {"first_weekday_of_each_month": months, "days_that_move": moving}
+
+    @staticmethod
     def _known(profile: ProductProfile, answers: list[Answer]) -> dict[str, Any]:
         """What the interview brought, and what stayed open."""
         return {
@@ -198,9 +233,19 @@ class Onboarder:
         if not texts:
             raise OnboardingError("there is nothing to read yet: describe the product or give a source")
         sources, omitted = source_bundle(texts)
-        context = {"today": self.today.isoformat(), "sources": sources, "not_included": omitted}
-        profile = self._ask("onboarding_profile", context, ProductProfile, max_questions=MAX_OPEN_QUESTIONS)
-        return tidy_profile(profile)
+        context = {"today": self._day(self.today), "sources": sources, "not_included": omitted}
+        profile = self._ask(
+            "onboarding_profile",
+            context,
+            ProductProfile,
+            max_questions=MAX_OPEN_QUESTIONS - 1,
+            closing=CLOSING,
+        )
+        last = next((q for q in profile.open_questions if q.id == CLOSING.id), CLOSING)
+        profile.open_questions = [q for q in profile.open_questions if q is not last]
+        profile = tidy_profile(profile)
+        profile.open_questions = [*profile.open_questions[: MAX_OPEN_QUESTIONS - 1], last]
+        return profile
 
     def apply_answers(
         self, profile: ProductProfile, answers: list[Answer], *, follow_ups: int = 0
@@ -209,13 +254,17 @@ class Onboarder:
         questions may come back."""
         kept = {"question", "answer", "skipped"}
         context = {
-            "today": self.today.isoformat(),
+            "today": self._day(self.today),
             "profile": profile.model_dump(mode="json"),
             "new_answers": [a.model_dump(include=kept) for a in answers if not a.worked_in],
             "earlier_answers": [a.model_dump(include=kept) for a in answers if a.worked_in],
         }
         updated: ProductProfile = self._ask(
-            "onboarding_answers", context, ProductProfile, max_questions=follow_ups
+            "onboarding_answers",
+            context,
+            ProductProfile,
+            max_questions=follow_ups,
+            language=profile.language,
         )
         updated = tidy_profile(updated, answers)
         updated.open_questions = updated.open_questions[:follow_ups]
@@ -230,8 +279,9 @@ class Onboarder:
         previous: MarketingPlan | None = None,
     ) -> MarketingPlan:
         context: dict[str, Any] = {
-            "today": self.today.isoformat(),
+            "today": self._day(self.today),
             "months": PLAN_MONTHS,
+            "calendar": self._calendar(),
             **self._known(profile, answers),
         }
         if feedback:
@@ -243,6 +293,7 @@ class Onboarder:
             context,
             MarketingPlan,
             product=profile.name or "the product",
+            language=profile.language,
             months=PLAN_MONTHS,
             revising=bool(feedback),
         )
@@ -257,7 +308,7 @@ class Onboarder:
         previous: RetentionStrategy | None = None,
     ) -> RetentionStrategy:
         """How the product keeps the people who use it, and whether messages are part of that."""
-        context: dict[str, Any] = {"today": self.today.isoformat(), **self._known(profile, answers)}
+        context: dict[str, Any] = {"today": self._day(self.today), **self._known(profile, answers)}
         if feedback:
             context["feedback_on_previous_strategy"] = feedback
         if previous is not None:
@@ -267,6 +318,7 @@ class Onboarder:
             context,
             RetentionStrategy,
             product=profile.name or "the product",
+            language=profile.language,
             revising=bool(feedback),
         )
         strategy = RetentionStrategy.model_validate(tidy_texts(drafted.model_dump()))

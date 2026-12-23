@@ -164,7 +164,11 @@ class Views:
     def is_trial(self, channel: str) -> bool:
         """Whether a channel only writes to the outbox folder instead of reaching anyone."""
         conf = self.cfg.channels.get(channel)
-        return conf is not None and conf.type == "console"
+        return conf is not None and conf.type == "console" and not self.by_hand(channel)
+
+    def by_hand(self, channel: str) -> bool:
+        """Whether a person puts up what the team writes for this channel."""
+        return self.cfg.policy.channel_autonomy.get(channel) == Autonomy.DRAFT_ONLY.value
 
     @staticmethod
     def _spec(item: ItemRow) -> TemplateSpec | None:
@@ -195,7 +199,8 @@ class Views:
                 return "out", "has been", f"with your product since {sent}"
             return "out", "was", f"sent {sent}"
         if status == ItemStatus.HANDED_OFF:
-            return "out", "has been", f"with you since {self.moment(item.approved_at)}, to send yourself"
+            do = "post" if item.kind == ActionKind.SOCIAL_POST.value else "send"
+            return "out", "has been", f"with you since {self.moment(item.approved_at)}, to {do} yourself"
         if status == ItemStatus.REJECTED:
             return "off", "", "will not go out"
         return "off", "was", "called off"
@@ -307,7 +312,7 @@ class Views:
             personal = item.autonomy == Autonomy.DRAFT_ONLY.value
             out.late = not spec and not personal and item.scheduled_for < self.now - timedelta(minutes=59)
             out.ok = (
-                "OK, I'll send it myself"
+                f"OK, I'll {'post' if out.pic.view == 'post' else 'send'} it myself"
                 if personal
                 else "OK, give it to the product"
                 if spec
@@ -683,15 +688,12 @@ class Views:
                 "social": "publishes posts",
                 "product": "receives approved message templates and sends them",
             }[conf.kind]
-            out.append(
-                {
-                    "name": words.place(self.cfg, name),
-                    "ok": not trial,
-                    "state": "trial run: saved to a file, nobody gets it"
-                    if trial
-                    else f"{reaches}, through {provider}",
-                }
-            )
+            state = f"{reaches}, through {provider}"
+            if trial:
+                state = "trial run: saved to a file, nobody gets it"
+            elif self.by_hand(name):
+                state = "your team writes, one of you posts"
+            out.append({"name": words.place(self.cfg, name), "ok": not trial, "state": state})
         metric = metric_name(self.cfg.signals.conversion_metric)
         sources = [name for name, s in self.cfg.signals.sources.items() if s.enabled]
         out.append(

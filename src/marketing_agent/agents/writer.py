@@ -169,7 +169,7 @@ class Writer:
         if kind in (ActionKind.SOCIAL_POST, ActionKind.EMAIL_CAMPAIGN):
             context["available_assets"] = [
                 {"id": a.id, "alt": a.alt_for(item.language), "tags": a.tags}
-                for a in kb.assets_for(item.channel)
+                for a in kb.assets_for(item.channel, mail=kind == ActionKind.EMAIL_CAMPAIGN)
             ]
             context["earlier_messages"] = self._earlier(item)
         if previous is not None:

@@ -5,7 +5,7 @@
   <form method="post" action="/again"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="{{ page }}"><button>Try again</button></form></div>
 {% endif %}
 <div class="acts">
-  <form method="post" action="{{ where }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ok" name="action" value="agree">{{ yes }}</button></form>
+  <form method="post" action="{{ where }}" id="agree"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ok" name="action" value="agree">{{ yes }}</button></form>
   <form method="post" action="{{ where }}" class="wish"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label for="wish">What should be different?</label>
     <textarea id="wish" name="wish" rows="4" required placeholder="{{ ask }}"></textarea>

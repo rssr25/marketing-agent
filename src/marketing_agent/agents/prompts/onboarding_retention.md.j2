@@ -26,20 +26,26 @@ would say it across the table, such as "One reminder before the trial ends, and 
    their interest, or tell others right after something went well. At most three to start, the largest
    expected effect first. Proposing none is right when the product's rhythm, its users or what it records
    make messages pointless or unwelcome; then say why in not_sending.
+   - A program answers what one person did or did not do. What everyone gets on the same day (news, a release,
+     a season, a sale) is a campaign: the marketing plan and its newsletter cover that. It is a program only
+     when the product itself is the one way to reach these people.
    - The trigger uses what the product records (usage.events) or a date. In events, give only names: those
      of usage.events as written there, or a short name for one the product does not record yet. Such an
      event is work for the product team: ask for few.
    - The channel is one the product controls (usage.channels): email, in_app, push or sms. These messages go
      to each person from what the product knows about them.
    - messages: each message in order, with when it goes out ("three days after signing up") and what it
-     gives the person. Most programs need one; never more than three.
+     gives the person. Most programs need one; never more than three. What it says has to be true, by the
+     profile's facts, for everyone who gets it: no discount, deadline, scarcity or number the team did not
+     state.
    - variables: what the text needs about the person or the moment, which the product fills in for each person
      from what it records (a first name, the next lesson, the day a trial ends). Give each an invented example.
      Only what differs from person to person is a variable: a link or fact that is the same for everyone is
      written out in what the message says, from the sources. Often none are needed, and each one is work for
      the product team.
    - link: the key of the profile's link where the person does what the messages ask; in an email or in-app
-     message it becomes the button. Leave it empty when none of the known links fits.
+     message it becomes the button. Leave it empty when none of the known links fits: the team is then asked
+     for the page.
    - Never repeat a message the product already sends (usage.sends_already); if one of those falls short,
      say so in product_changes.
    - limits: how often at most, when not to send (after the person acted, at night, in holidays), and when to
@@ -66,7 +72,7 @@ Rules:
   variables, and the keys and field names of the profile nowhere in a text.
 - Be brief: the team reads all of it. One or two sentences per field, a short paragraph per audience in
   retained, and only the stages that change what you do.
-- Write for the team, in the language of the profile.
+- Write for the team, in {{ language or "the language of the profile" }}.
 {% if revising %}
 - The team commented on the previous strategy (feedback_on_previous_strategy). Revise it accordingly and keep
   what they did not object to.

@@ -34,9 +34,9 @@
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/restore">{{ hidden() }}<button class="big">Bring it back</button></form>
       {% elif r.item.status == 'failed' and r.spec and r.item.approved_hash == r.item.content_hash %}
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/retry">{{ hidden() }}<button class="big">Try again</button></form>
-      {% elif r.item.status == 'handed_off' and r.mailto %}
-      <a class="big" href="{{ r.mailto }}">Open it in my mail program</a>
-      <button type="button" class="big second" data-copy="letter-{{ r.card.id }}">Copy the text</button>
+      {% elif r.item.status == 'handed_off' %}
+      {% if r.mailto %}<a class="big" href="{{ r.mailto }}">Open it in my mail program</a>{% endif %}
+      <button type="button" class="big{{ ' second' if r.mailto }}" data-copy="words-{{ r.card.id }}">Copy the text</button>
       {% elif r.item.status == 'needs_attention' and r.content %}
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/ask" data-busy="The writer is on it">{{ hidden() }}
         <label for="wish-{{ r.card.id }}">Tell the writer what to do about it</label>

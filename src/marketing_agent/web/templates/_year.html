@@ -16,7 +16,7 @@
 
 {% macro days(year) %}
 <ul class="days">{% for f in year.flags if not f.past %}
-  <li><time datetime="{{ f.date }}"><b>{{ f.date.day }}</b> {{ f.date.strftime('%b') }}</time><div><b>{{ f.title }}</b><p>{{ f.why or f.brief }}</p><span>{{ words.join(f.places) }}</span></div></li>
+  <li><time datetime="{{ f.date }}"><b>{{ f.date.day }}</b> {{ f.date.strftime('%b') }}</time><div><b>{{ f.title }}</b><p>{{ f.why or f.brief }}</p><span>{{ f.date.strftime('%A') }}. {{ words.join(f.places) }}</span></div></li>
 {% else %}<li>None left in this plan.</li>{% endfor %}</ul>
 {% endmacro %}
 

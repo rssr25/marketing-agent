@@ -30,13 +30,14 @@ which is included as an example.
   model to fill the remaining budget with proposals that each carry a reason.
 - **Writes** in every configured language from a knowledge base people own (facts, voice guide, FAQ,
   approved claims, image library). Style skills such as
-  [antialgorithm](https://github.com/mankidev/antialgorithm) keep copy from sounding generic. Emails come out
-  ready to send: subject, preheader, headline, text and one button in a responsive HTML layout in your brand's
-  logo, colour and font, with a plain-text part and the legal footer.
+  [antialgorithm](https://github.com/mankidev/antialgorithm) keep copy from sounding generic. Each text differs
+  from what went out before it. Emails come out ready to send: subject, preheader, headline, text and one button in
+  a responsive HTML layout in your brand's logo, colour and font, with a plain-text part and the legal footer. What
+  only the team may know, such as goals and numbers of the business, stays with the planner and reaches no text.
 - **Checks** every draft before a person sees it: links must be in the knowledge base or allowed domains and
-  must resolve, dates must match the facts, no placeholders, no personal data in public posts, channel length
-  limits, banned phrases, required images, plus a model review for unsupported claims and tone. Failing drafts
-  are rewritten automatically, then flagged.
+  must resolve, dates must match the facts and their weekdays, no placeholders, no personal data in public posts,
+  channel length limits, banned phrases, required images, plus a model review for unsupported claims, invented
+  offers and tone. Failing drafts are rewritten automatically, then flagged.
 - **Asks for approval** according to per-action autonomy levels. Approvals are bound to the exact content:
   edit one character and the approval is void.
 - **Publishes** at the right time within quiet hours, blocked weekdays, blackout dates, per-channel caps and

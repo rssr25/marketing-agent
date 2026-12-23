@@ -27,6 +27,7 @@ from marketing_agent.dates import extract_dates, wrong_weekdays
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import LLMError
 from marketing_agent.http import USER_AGENT
+from marketing_agent.knowledge import shown_in_mails
 from marketing_agent.languages import footer_words, imprint_needed, language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, CheckReport, Content, Issue, Severity
@@ -282,6 +283,8 @@ class Checker:
                 err("unknown_asset", f"The image {media.asset_id} is not in your library (assets.yaml).")
             if not media.url.startswith("https://"):
                 err("media_url", f"Images have to come over https: {media.url}")
+            if kind == ActionKind.EMAIL_CAMPAIGN and not shown_in_mails(media.url):
+                err("mail_picture", f"Many mail programs do not show {media.url}. Use a PNG, JPG or GIF.")
             if not media.alt:
                 warn("alt_text", "An image has no description for people who cannot see it.")
         if (

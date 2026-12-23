@@ -2,6 +2,7 @@
 {% block title %}Keeping people{% endblock %}
 {% block content %}
 <section class="desk">
+  {% if refused %}<div class="stop" role="alert"><p><b>That did not work.</b> {{ refused }}</p></div>{% endif %}
   <h1 class="say smaller-say">{{ strategy.headline | plain or ('How people stay' if programs else 'No messages for now') }}</h1>
   <div class="review draft">
     <div class="known">
@@ -13,6 +14,10 @@
         <p>{{ x.what }}, to {{ x.to }}</p>
         <ul class="lines">{% for m in x.p.messages %}<li>{% if m.when %}<b>{{ m.when | plain | sentence }}</b> {% endif %}<span>{{ m.says | plain | full }}</span></li>{% endfor %}</ul>
         {% if x.p.hypothesis %}<p class="because">{{ x.p.hypothesis | plain | full }}</p>{% endif %}
+        {% if x.no_button %}<div class="asks"><label for="leads-{{ loop.index }}">Which page should its button open?</label>
+          <input type="hidden" form="agree" name="program" value="{{ x.p.name }}">
+          <input type="text" inputmode="url" form="agree" id="leads-{{ loop.index }}" name="leads_to" placeholder="https://example.org/account" autocapitalize="none" spellcheck="false">
+          <p class="hint">Where people do what it asks for. Without a page it goes out without a button.</p></div>{% endif %}
         <details class="plain"><summary>How your product runs it</summary>
           <dl class="facts">
             {% for label, value in [('When', x.p.trigger), ('It has to know', x.events), ('It fills in', x.fills_in), ('Never', x.p.limits), ('Why it may', x.p.consent), ('What counts', x.p.metric)] if value %}<dt>{{ label }}</dt><dd>{{ value | plain }}</dd>{% endfor %}

@@ -28,6 +28,19 @@
         {% for name in chosen.files %}<label class="tick"><input type="checkbox" name="remove" value="{{ name }}"> {{ name }}: leave it out</label>{% endfor %}
         <label for="files">Guide, logos, fonts</label><input type="file" id="files" name="files" multiple accept="{{ brand_types | join(',') }}">
         <label for="notes">What to keep to</label><textarea id="notes" name="notes" rows="4" placeholder="We never use exclamation marks.">{{ chosen.notes }}</textarea></details>
+      <fieldset class="foot"><legend>At the foot of every email</legend>
+        <p class="hint">The law wants people to see who writes to them. Without this no email goes out.</p>
+        <input type="hidden" name="foot" value="yes">
+        <label for="sender-name">Who sends it</label>
+        <input type="text" id="sender-name" name="sender_name" value="{{ foot.name }}" placeholder="Example Ltd" autocomplete="organization">
+        <label for="sender-address">Postal address</label>
+        <textarea id="sender-address" name="sender_address" rows="3" placeholder="Street and number&#10;Postcode and town">{{ foot.address }}</textarea>
+        <label for="sender-email">Where replies go</label>
+        <input type="text" inputmode="email" id="sender-email" name="sender_email" value="{{ foot.contact_email }}" placeholder="hello@example.org" autocapitalize="none" spellcheck="false">
+        <label for="sender-privacy">Privacy page</label>
+        <input type="text" inputmode="url" id="sender-privacy" name="sender_privacy" value="{{ foot.privacy_url }}" placeholder="https://example.org/privacy" autocapitalize="none" spellcheck="false">
+        {% if imprint %}<label for="sender-imprint">Legal notice (imprint) page</label>
+        <input type="text" inputmode="url" id="sender-imprint" name="sender_imprint" value="{{ foot.imprint_url }}" placeholder="https://example.org/imprint" autocapitalize="none" spellcheck="false">{% endif %}</fieldset>
       <button class="ok">Yes, use this look</button>
       {% include "onboarding/_meanwhile.html" %}
     </div>

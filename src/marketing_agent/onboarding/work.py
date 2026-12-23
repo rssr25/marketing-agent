@@ -193,6 +193,10 @@ class Worker:
         )
 
         def apply(latest: OnboardingState) -> None:
+            before, after = profile.organization.model_dump(), updated.organization.model_dump()
+            for name in latest.sender:  # what they say now wins over what they put into the form before
+                if after[name] and after[name] != before[name]:
+                    latest.sender[name] = after[name]
             latest.profile = updated
             for answer in latest.answers:
                 answer.worked_in = True
@@ -203,8 +207,7 @@ class Worker:
         return apply
 
     def _plan(self, state: OnboardingState, tell: Tell) -> Apply:
-        assert state.profile is not None
-        profile, wish = state.profile, state.plan_wish
+        profile, wish = state.known(), state.plan_wish
         plan, took = self._timed(
             lambda: self._onboarder(state).draft_plan(
                 profile, answers=state.answers, feedback=wish, previous=state.plan if wish else None
@@ -220,8 +223,7 @@ class Worker:
         return apply
 
     def _retention(self, state: OnboardingState, tell: Tell) -> Apply:
-        assert state.profile is not None
-        profile, wish = state.profile, state.retention_wish
+        profile, wish = state.known(), state.retention_wish
         strategy, took = self._timed(
             lambda: self._onboarder(state).draft_retention(
                 profile, answers=state.answers, feedback=wish, previous=state.retention if wish else None

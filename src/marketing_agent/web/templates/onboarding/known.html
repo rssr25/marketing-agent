@@ -21,6 +21,9 @@
       {% endif %}
       <details class="needs"><summary>{{ words.count(p.facts | length, 'fact') }} I may use in texts</summary>
         <ul class="lines">{% for f in p.facts %}<li>{{ f.text }}{% if f.source %} <span>{{ f.source }}</span>{% endif %}</li>{% endfor %}</ul></details>
+      {% if p.internal %}<details class="needs"><summary>{{ words.count(p.internal | length, 'thing') }} I keep between us</summary>
+        <p>I plan with these and never say them in public.</p>
+        <ul class="lines">{% for i in p.internal %}<li>{{ i | full }}</li>{% endfor %}</ul></details>{% endif %}
       <details class="needs"><summary>Dates, links and how it speaks</summary>
         {% if p.dates %}<h3>Dates</h3><ul class="lines">{% for d in p.dates %}<li>{{ d.date.day }} {{ d.date.strftime('%B %Y') }} <span>{{ d.what or d.key | plain }}</span></li>{% endfor %}</ul>{% endif %}
         {% if p.links %}<h3>Links</h3><ul class="lines">{% for key, url in p.links.items() %}<li>{{ key | plain | sentence }} <span>{{ url }}</span></li>{% endfor %}</ul>{% endif %}

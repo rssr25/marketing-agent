@@ -55,7 +55,10 @@ class Audience(BaseModel):
     reach: list[str] = Field(
         default_factory=list, description="Where this audience can be reached: networks, lists, events, media"
     )
-    minors: bool = Field(default=False, description="True if the audience includes children under 16")
+    minors: bool = Field(
+        default=False,
+        description="True if children under 16 are among them and the product cannot tell them apart",
+    )
     contact: str = Field(
         default="",
         description="Once they use the product: how it may reach them (email, in-app, push) and on what "
@@ -136,6 +139,9 @@ class ProductUsage(BaseModel):
 
 
 class ProductProfile(BaseModel):
+    language: str = Field(
+        default="", description="The language this profile is written in, by its English name, e.g. German"
+    )
     name: str = ""
     one_liner: str = ""
     description: str = ""
@@ -147,7 +153,14 @@ class ProductProfile(BaseModel):
         description="key -> absolute URL that appears in the sources (home, signup, ...)",
     )
     dates: list[DatedFact] = Field(default_factory=list)
-    facts: list[Sourced] = Field(default_factory=list)
+    facts: list[Sourced] = Field(
+        default_factory=list, description="What may be said in public, as on the product's own pages"
+    )
+    internal: list[str] = Field(
+        default_factory=list,
+        description="What only the team may know: numbers of the business, problems, what they tried and "
+        "what came of it, what must never be said",
+    )
     audiences: list[Audience] = Field(default_factory=list)
     journey: str = Field(default="", description="How people find the product and join")
     usage: ProductUsage = Field(default_factory=ProductUsage)
@@ -162,11 +175,14 @@ class ProductProfile(BaseModel):
     goals: list[str] = Field(
         default_factory=list, description="What the team wants to achieve, in their words"
     )
+    approvals: str = Field(
+        default="", description="Who says OK to what goes out, and on which days, as the team said"
+    )
     voice: str = Field(
         default="", description="Tone guide in Markdown: how the product speaks to each audience"
     )
     claims: list[str] = Field(
-        default_factory=list, description="Statements marketing may repeat, each backed by a source"
+        default_factory=list, description="Statements marketing may repeat in public, each backed by a source"
     )
     faq: list[FAQEntry] = Field(default_factory=list)
     hashtags: list[str] = Field(default_factory=list)
@@ -187,8 +203,19 @@ class PlannedChannel(BaseModel):
         "flyer, ...",
     )
     audiences: list[str] = Field(default_factory=list, description="audience keys from the profile")
+    separate_lists: bool = Field(
+        default=False,
+        description="for kind email: true only if each audience has a mailing list of its own and gets its "
+        "own emails; otherwise one list gets everything",
+    )
     why: str = ""
     cadence: str = Field(default="", description="e.g. 'two posts a week from September to November'")
+
+
+class Theme(BaseModel):
+    name: str = Field(description="a subject to come back to, in a few plain words")
+    why: str = Field(default="", description="what it gives the people who read it")
+    first_line: str = Field(default="", description="how a post on it could begin, word for word")
 
 
 class PlannedPhase(BaseModel):
@@ -211,7 +238,9 @@ class PlannedMoment(BaseModel):
     brief: str = ""
     why: str = ""
     channels: list[str] = Field(default_factory=list)
-    audience: str | None = Field(default=None, description="for email channels: one audience key")
+    audience: str | None = Field(
+        default=None, description="only for an email channel with separate_lists: whose list, an audience key"
+    )
     cta_link: str | None = Field(default=None, description="a key of the profile's links")
 
 
@@ -240,6 +269,9 @@ class MarketingPlan(BaseModel):
         "to do",
     )
     channels: list[PlannedChannel] = Field(default_factory=list)
+    themes: list[Theme] = Field(
+        default_factory=list, description="Three to five subjects the posts and emails take turns with"
+    )
     phases: list[PlannedPhase] = Field(default_factory=list)
     moments: list[PlannedMoment] = Field(default_factory=list)
     metrics: list[Metric] = Field(default_factory=list)
@@ -476,6 +508,11 @@ class OnboardingState(BaseModel):
     enough: bool = Field(default=False, description="the person wants no more questions")
     interview_done: bool = False
     brand: BrandKit = Field(default_factory=BrandKit)
+    sender: dict[str, str] = Field(
+        default_factory=dict,
+        description="who sends the emails, by field of Organization, as the person put it",
+    )
+    links: dict[str, str] = Field(default_factory=dict, description="pages the person added")
     plan: MarketingPlan | None = None
     plan_wish: str = Field(default="", description="what the plan is still to be changed for")
     plan_feedback: list[str] = Field(default_factory=list)
@@ -507,6 +544,13 @@ class OnboardingState(BaseModel):
 
     def has_sources(self) -> bool:
         return bool(self.description or self.website or self.repository or self.documents)
+
+    def known(self) -> ProductProfile:
+        """The profile, with what the person filled in themselves in place of what was read."""
+        assert self.profile is not None
+        organization = self.profile.organization.model_copy(update=self.sender)
+        links = {**self.profile.links, **self.links}
+        return self.profile.model_copy(update={"organization": organization, "links": links})
 
     def to_ask(self) -> list[Question]:
         """The questions that were neither answered nor skipped."""

@@ -1,10 +1,10 @@
 """Dates in texts, and texts about dates: which days a draft names, whether the weekday beside one is right,
-and how far away a day is. Models are bad at all three."""
+how far away a day is, and when the days come that move from year to year. Models are bad at all of it."""
 
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
 from marketing_agent.languages import month_numbers, weekday_numbers
 
@@ -140,3 +140,35 @@ def easter(year: int) -> date:
     m = (a + 11 * h + 22 * e) // 451
     month, day = divmod(h + e - 7 * m + 114, 31)
     return date(year, month, day + 1)
+
+
+def first_weekday(year: int, month: int, weekday: int, *, week: int = 1) -> date:
+    """The first Monday (0), Tuesday (1), ... of a month, or that of a later ``week``."""
+    start = date(year, month, 1)
+    return start + timedelta(days=(weekday - start.weekday()) % 7 + 7 * (week - 1))
+
+
+def moving_days(year: int) -> dict[str, date]:
+    """Well-known days that fall on another date each year and that a plan may rest on."""
+    sunday = easter(year)
+    french = first_weekday(year, 6, 6) - timedelta(days=7)  # the last Sunday in May
+    if french == sunday + timedelta(days=49):  # Pentecost
+        french += timedelta(days=7)
+    thanksgiving = first_weekday(year, 11, 3, week=4)
+    return {
+        "Mother's Day in the United Kingdom and Ireland": sunday - timedelta(days=21),
+        "Good Friday": sunday - timedelta(days=2),
+        "Easter Sunday": sunday,
+        "Mother's Day in Spain and Portugal": first_weekday(year, 5, 6),
+        "Mother's Day in Germany, Austria, Switzerland, Italy, the USA and many other countries": (
+            first_weekday(year, 5, 6, week=2)
+        ),
+        "Father's Day in Germany (Ascension Day)": sunday + timedelta(days=39),
+        "Mother's Day in France": french,
+        "Father's Day in the United Kingdom, France, the USA and many other countries": (
+            first_weekday(year, 6, 6, week=3)
+        ),
+        "Thanksgiving in the USA": thanksgiving,
+        "Black Friday": thanksgiving + timedelta(days=1),
+        "First Sunday of Advent": first_weekday(year, 12, 3) - timedelta(days=4),
+    }

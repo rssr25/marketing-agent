@@ -198,6 +198,7 @@ class FakeProvider(LLMProvider):
                 )
                 facts.append({"text": sentence[:300], "source": label})
         return {
+            "language": "English",
             "name": name,
             "one_liner": facts[0]["text"] if facts else "",
             "description": (own.get("text") or "")[:600],
@@ -251,8 +252,8 @@ class FakeProvider(LLMProvider):
     def _onboarding_answers(self, ctx: dict[str, Any]) -> dict[str, Any]:
         profile = dict(ctx.get("profile", {}))
         answers = ctx.get("new_answers", [])
-        said = [{"text": a["answer"][:300], "source": "interview"} for a in answers if not a.get("skipped")]
-        profile["facts"] = [*profile.get("facts", []), *said]
+        said = [a["answer"][:300] for a in answers if not a.get("skipped")]
+        profile["internal"] = [*profile.get("internal", []), *said]
         profile["open_questions"] = []
         return profile
 
@@ -301,6 +302,11 @@ class FakeProvider(LLMProvider):
                  "why": "People who opted in hear about each step.", "cadence": "every two weeks"},
                 {"name": "local-press", "kind": "press", "network": "newspaper", "audiences": [audience],
                  "why": "One story reaches people the team does not know yet."},
+            ],
+            "themes": [
+                {"name": "How it works", "why": "People try what they understand.",
+                 "first_line": f"What {name} does, in one minute:"},
+                {"name": "Questions we get", "why": "One person asks, many wonder."},
             ],
             "phases": [
                 {"name": "launch", "start": today.isoformat(),

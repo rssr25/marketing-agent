@@ -19,8 +19,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -30,6 +31,7 @@ from marketing_agent.models import MediaRef
 from marketing_agent.utm import find_urls
 
 MAX_DOC_CHARS = 12_000
+NOT_IN_MAILS = (".svg", ".webp", ".avif", ".ico")  # pictures that many mail programs do not show
 NO_CLAIMS = "(none yet)"
 
 
@@ -138,8 +140,10 @@ class KnowledgeBase:
     def asset(self, asset_id: str) -> Asset | None:
         return next((a for a in self.assets if a.id == asset_id), None)
 
-    def assets_for(self, channel: str) -> list[Asset]:
-        return [a for a in self.assets if not a.channels or channel in a.channels]
+    def assets_for(self, channel: str, *, mail: bool = False) -> list[Asset]:
+        """The pictures a channel may use; for an email only those that mail programs show."""
+        fits = [a for a in self.assets if not a.channels or channel in a.channels]
+        return [a for a in fits if shown_in_mails(a.url)] if mail else fits
 
     def facts_yaml(self) -> str:
         return yaml.safe_dump(self.facts.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
@@ -158,6 +162,10 @@ class KnowledgeBase:
         for name, text in sorted(self.internal.items()) if internal else []:
             parts += [f'<internal name="{name}">', text.strip(), "</internal>"]
         return "\n".join(parts)
+
+
+def shown_in_mails(address: str) -> bool:
+    return PurePosixPath(urlsplit(address).path).suffix.lower() not in NOT_IN_MAILS
 
 
 def _read_text(path: Path) -> str:
