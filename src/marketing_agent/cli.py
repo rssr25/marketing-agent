@@ -292,7 +292,7 @@ def serve(
         _fail(ValueError("auth.mode 'none' is only allowed when binding to localhost"))
     instance.db.upgrade()
     pipeline = Pipeline(instance)
-    web = create_app(instance, pipeline)
+    web = create_app(instance, pipeline, on_timer=scheduler)
     sched = build_scheduler(pipeline) if scheduler else None
     if sched:
         sched.start()

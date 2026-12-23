@@ -8,7 +8,8 @@ Report as "error" (blocks publishing):
   This includes general statements of fact, such as when people plan, what an audience needs or what most
   people do, unless the knowledge base says so. A fact the knowledge base states for one case (a plan, an
   event, an audience, a period) does not support the same claim about another: what a paid plan includes
-  says nothing about the free one. An invitation ("plan your December now") is not a claim.
+  says nothing about the free one. An invitation ("plan your December now") is not a claim, and
+  plan_dates are days from the organisation's own approved plan, which a draft may name.
 - wrong language: the draft must be in {{ language_name }} (code: wrong_language)
 - content unsuitable for the audience it goes to (code: unsuitable)
 - personal data about private persons, or anything naming an individual customer, user or participant (code: personal_data)
@@ -26,6 +27,11 @@ Report as "warning":
 - tone that clashes with the voice guide, unclear call to action, or text that reads generic (code: style)
 
 If the draft is fine, return an empty issues list. Do not invent problems.
+
+The person who approves reads your messages, and the writer fixes the draft from them. Keep each to one or two
+short sentences in plain words: quote the words that are wrong, say why, and say what would be right. Write
+"your facts" for the knowledge base. If the draft does what item.brief.asked says, that is the person's own wish:
+do not report it as a matter of style.
 
 {% if voice -%}
 <voice_guide>

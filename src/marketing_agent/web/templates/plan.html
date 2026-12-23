@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Plan{% endblock %}
+{% block content %}
+<section class="desk">
+  <h1 class="say smaller-say">{{ title }}</h1>
+  {% if under %}<p class="under">{{ under }}</p>{% endif %}
+
+  {% if year %}
+  <div class="year" role="img" aria-label="The year at a glance: each phase is as wide as it is long and as tall as it is busy">
+    <div class="sky">
+      {% for b in year.blocks %}
+      <div class="block {{ b.state }}" style="left:{{ b.left }}%;width:{{ b.width }}%;height:{{ b.height }}%" title="{{ b.name }}, {{ b.dates }}{% if b.per_week %}: {{ b.per_week }} a week{% endif %}">
+        <div><i>{{ loop.index }}</i> <b>{{ b.name }}</b>{% if b.per_week %}<span>{{ b.per_week }} a week</span>{% endif %}</div></div>
+      {% endfor %}
+      <div class="today" style="left:{{ year.today }}%"><span>Today</span></div>
+      {% for f in year.flags %}<i class="flag{{ ' gone' if f.past }}" style="left:{{ f.left }}%" title="{{ f.date.day }} {{ f.date.strftime('%B') }}: {{ f.title }}"></i>{% endfor %}
+    </div>
+    <div class="months">{% for left, name in year.months %}<span style="left:{{ left }}%">{{ name }}</span>{% endfor %}</div>
+  </div>
+  <p class="fine">The wider a block, the longer it lasts; the taller, the more goes out each week. Diamonds are the days that matter.</p>
+  {% endif %}
+
+  {% if working %}<p class="at-work">{{ working | join('. ') }}.</p>
+  {% elif is_admin and year %}
+  <form method="post" action="{{ at }}/work" data-busy="Your team is starting"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Plan and write the next two weeks now</button></form>
+  {% endif %}
+
+  <div class="halves">
+    <div>
+      <h2>On its way</h2>
+      {% for day, cards in ahead.items() %}
+      <h3>{{ day | sentence }}</h3>
+      <ul class="lines">{% for c in cards %}<li><a href="{{ at }}/items/{{ c.id }}">{{ c.title | truncate(90) }}</a> <span>{{ c.time }}, {{ c.what }}{% if c.language %} in {{ c.language }}{% endif %}: {{ c.state }}</span></li>{% endfor %}</ul>
+      {% else %}<p>No message is planned yet.</p>{% endfor %}
+    </div>
+    {% if year %}
+    <div>
+      <h2>Days that matter</h2>
+      <ul class="days">{% for f in year.flags if not f.past %}
+        <li><time datetime="{{ f.date }}"><b>{{ f.date.day }}</b> {{ f.date.strftime('%b') }}</time><div><b>{{ f.title }}</b><p>{{ f.why or f.brief }}</p><span>{{ words.join(f.places) }}</span></div></li>
+      {% else %}<li>None left in this plan.</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+  </div>
+
+  {% if programs %}
+  <h2 class="then">Messages your product sends on its own</h2>
+  <div class="halves close">
+    {% for p in programs %}
+    <div class="program{{ ' off' if not p.program.active }}">
+      <h3>{{ p.program.name }}</h3>
+      <p>{{ p.what }}, to {{ p.to }}{% if not p.program.active %}. Switched off{% endif %}</p>
+      {% if p.program.need %}<p class="fine">{{ p.program.need | plain }}</p>{% endif %}
+      <ul class="lines">{% for c in p.cards %}<li><a href="{{ at }}/items/{{ c.id }}">{{ c.title | truncate(80) }}</a> <span>{{ c.when | sentence }}: {{ c.state }}</span></li>{% else %}<li><span>{{ words.count(p.program.messages | length, 'message') }}, not written yet</span></li>{% endfor %}</ul>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if year %}
+  <h2 class="then">What each part of the year is for</h2>
+  <ol class="phases">
+    {% for b in year.blocks %}
+    <li class="{{ b.state }}"><h3>{{ loop.index }}. {{ b.name }}</h3>
+      <p class="fine">{{ b.dates }}{% if b.per_week %}, {{ b.per_week }} a week{% endif %}</p>
+      <p>{{ b.goal }}</p>{% if b.why %}<p class="fine">{{ b.why }}</p>{% endif %}
+      {% if b.places %}<p class="fine">On {{ words.join(b.places) }}</p>{% endif %}</li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+
+  {% if places %}<p class="then"><a href="{{ at }}/places">The Scout found {{ words.count(places, 'new place') }} worth a look</a></p>{% endif %}
+</section>
+{% endblock %}

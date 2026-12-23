@@ -84,9 +84,9 @@ class SlackNotifier(Notifier):
         if item.approver:
             context.append(f"Approver today: {item.approver}")
         if item.warnings:
-            context.append("Warnings: " + "; ".join(item.warnings)[:500])
+            context.append("Warnings: " + " ".join(item.warnings)[:500])
         if item.errors:
-            context.append("Problems: " + "; ".join(item.errors)[:500])
+            context.append("Problems: " + " ".join(item.errors)[:500])
         blocks.append(
             {"type": "context", "elements": [{"type": "mrkdwn", "text": _truncate(c, 2000)} for c in context]}
         )

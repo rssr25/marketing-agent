@@ -10,6 +10,7 @@ from marketing_agent.channels.base import channel_max_length, channel_network
 from marketing_agent.knowledge import Asset
 from marketing_agent.models import ActionKind, Content, MediaRef, Severity
 from marketing_agent.repository import get_item
+from marketing_agent.season import Moment
 from tests.conftest import add_item
 
 REF = date(2027, 3, 2)
@@ -102,6 +103,31 @@ def test_email_needs_subject_and_footer_facts(make_app):
     assert "footer_facts" in codes(report)
 
 
+def test_dates_of_the_plan_and_of_the_knowledge_texts_are_known(app):
+    body = "Come on 4 May 2031. https://example.org/"
+    assert "unknown_date" in codes(check(app, Content(body=body)))
+    app.season.moments.append(
+        Moment(id="fair", date=date(2031, 5, 4), title="Fair", brief="Meet us.", channels=["linkedin"])
+    )
+    assert "unknown_date" not in codes(check(app, Content(body=body)))  # the plan a person approved names it
+    app.season.moments.clear()
+    app.kb.faq += "\nWhen is the fair? On 4 May 2031.\n"
+    assert "unknown_date" not in codes(check(app, Content(body=body)))
+
+
+def test_problems_are_said_in_plain_words(app):
+    body = "Win on 3 May 2031: https://elsewhere.example/ " + "x" * 3000
+    report = check(app, Content(body=body))
+    said = {i.code: i.message for i in report.errors}
+    assert said["too_long"] == "The post has 3,046 characters; LinkedIn takes 3,000."
+    assert said["unknown_date"] == (
+        "It says '3 May 2031', a date that is neither in your facts nor in your plan."
+    )
+    assert said["unknown_link"] == (
+        "It links to https://elsewhere.example/, which is neither in your facts nor on a site you allow."
+    )
+
+
 def test_media_rules(app):
     report = check(
         app, Content(body="Look", media=[MediaRef(url="http://example.org/a.png", asset_id="nope")])
@@ -176,7 +202,7 @@ def test_instagram_needs_an_image_whichever_adapter_carries_it(make_app, type_, 
     report = check(app, Content(body="Door 1 is open"), channel="social")
     (issue,) = [i for i in report.issues if i.code == "media_required"]
     assert issue.message == (
-        "instagram posts need an image from the asset library; knowledge/assets.yaml has none for social"
+        "Instagram takes no post without an image. Your library (knowledge/assets.yaml) has none for social."
     )
     assert not issue.fixable  # no rewrite can add an image the library does not have
 
@@ -198,7 +224,7 @@ def test_a_missing_image_is_rewritten_when_the_library_has_one(make_app):
     app.kb.assets.append(Asset(id="door-1", url="https://example.org/door-1.png", alt="Door 1"))
     report = check(app, Content(body="Door 1 is open"), channel="social")
     (issue,) = [i for i in report.issues if i.code == "media_required"]
-    assert issue.message == "instagram posts need an image from the asset library"
+    assert issue.message == "Instagram takes no post without an image."
     assert issue.fixable
 
 

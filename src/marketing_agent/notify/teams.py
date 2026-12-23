@@ -55,9 +55,9 @@ class TeamsNotifier(Notifier):
         if item.approver:
             facts.append({"title": "Approver today", "value": item.approver})
         if item.warnings:
-            facts.append({"title": "Warnings", "value": "; ".join(item.warnings)[:500]})
+            facts.append({"title": "Warnings", "value": " ".join(item.warnings)[:500]})
         if item.errors:
-            facts.append({"title": "Problems", "value": "; ".join(item.errors)[:500]})
+            facts.append({"title": "Problems", "value": " ".join(item.errors)[:500]})
         body.append({"type": "FactSet", "facts": facts})
         actions: list[dict[str, Any]] = []
         if event == "pending_approval" and links.approve_url:

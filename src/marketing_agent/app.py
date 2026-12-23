@@ -4,6 +4,7 @@ once and shared by agents, the scheduler, the CLI and the web dashboard."""
 from __future__ import annotations
 
 import logging
+import threading
 from zoneinfo import ZoneInfo
 
 from marketing_agent.approvals import ApprovalService
@@ -19,7 +20,7 @@ from marketing_agent.clock import Clock, to_local
 from marketing_agent.config import AppConfig, load_config
 from marketing_agent.db import Database, ItemRow
 from marketing_agent.errors import ConfigError
-from marketing_agent.knowledge import KnowledgeBase, load_knowledge
+from marketing_agent.knowledge import KnowledgeBase, add_claim, load_knowledge
 from marketing_agent.llm import LLMRouter
 from marketing_agent.models import ItemStatus
 from marketing_agent.notify import ItemSummary, NotificationHub, build_notifiers
@@ -46,14 +47,11 @@ class App:
         self.clock = clock or Clock()
         self.tz = ZoneInfo(cfg.project.timezone)
         self.db = db or Database(cfg.database_url())
-        self.kb: KnowledgeBase = load_knowledge(cfg.knowledge_dir)
-        self.season: SeasonPlan = load_season(cfg.season_file, channels=set(cfg.outbound_channels()))
-        self.retention: RetentionPlan = load_retention(
-            cfg.retention_file,
-            languages=cfg.project.languages,
-            channels={name: conf.kind for name, conf in cfg.enabled_channels().items()},
-            links=set(self.kb.facts.links),
-        )
+        self._files_lock = threading.Lock()
+        self.kb: KnowledgeBase
+        self.season: SeasonPlan
+        self.retention: RetentionPlan
+        self._read_files()
         self.skills: list[StyleSkill] = load_skills([cfg.resolve(p) for p in cfg.style.skills])
         self.policy = PolicyEngine(cfg)
         self.approvals = ApprovalService(cfg, self.policy, self.clock)
@@ -65,6 +63,40 @@ class App:
     @classmethod
     def from_path(cls, path: str, **kwargs: object) -> App:
         return cls(load_config(path), **kwargs)  # type: ignore[arg-type]
+
+    # ------------------------------------------------------------------ the project's files
+
+    def _read_files(self) -> None:
+        """Knowledge base, season plan and retention programs. If one is invalid, none is replaced."""
+        cfg, stamp = self.cfg, self._files_stamp()
+        kb = load_knowledge(cfg.knowledge_dir)
+        season = load_season(cfg.season_file, channels=set(cfg.outbound_channels()))
+        retention = load_retention(
+            cfg.retention_file,
+            languages=cfg.project.languages,
+            channels={name: conf.kind for name, conf in cfg.enabled_channels().items()},
+            links=set(kb.facts.links),
+        )
+        self.kb, self.season, self.retention, self._stamp = kb, season, retention, stamp
+
+    def _files_stamp(self) -> tuple[tuple[str, int, int], ...]:
+        """Changes when someone saves, adds or removes one of the files."""
+        places = [self.cfg.knowledge_dir, self.cfg.season_file, self.cfg.retention_file]
+        files = [f for p in places if p for f in ([p] if p.is_file() else p.rglob("*")) if f.is_file()]
+        return tuple((str(f), f.stat().st_mtime_ns, f.stat().st_size) for f in sorted(files))
+
+    def refresh(self) -> None:
+        """Read the files again if someone changed them. Every job starts with this."""
+        with self._files_lock:
+            if self._files_stamp() != self._stamp:
+                self._read_files()
+                log.info("read the knowledge base, the season plan and the retention programs again")
+
+    def remember(self, claim: str) -> None:
+        """Add a statement a person vouches for to the knowledge base."""
+        with self._files_lock:
+            add_claim(self.cfg.knowledge_dir, claim)
+            self._read_files()
 
     # ------------------------------------------------------------------ adapters
 

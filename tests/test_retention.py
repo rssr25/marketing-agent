@@ -308,7 +308,7 @@ def check(app, item_id: str) -> list[str]:
 def test_variables_the_product_cannot_fill_are_errors(app):
     found = check(app, template_item(app, body="Hi {{ first_name }}, class {{ class_name }} [insert link]"))
     assert any(
-        "unknown_variable:the product cannot fill class_name; the variables it fills are first_name" in f
+        "unknown_variable:Your product cannot fill in class_name. It fills in only first_name." in f
         for f in found
     )
     assert any(f.startswith("error:placeholder") for f in found)  # the bracket is caught as before
@@ -320,7 +320,9 @@ def test_lengths_count_the_examples_and_dates_ignore_them(app):
     found = check(
         app, template_item(app, channel="push", subject=None, body="Hi {{ first_name }}", variables=long_name)
     )
-    assert any(f.startswith("error:too_long:text is 163 characters") for f in found)
+    assert any(
+        f.startswith("error:too_long:The text has 163 characters with the examples filled in") for f in found
+    )
     dated = [{"name": "closes_on", "means": "the day the door closes", "example": "24 December 2031"}]
     found = check(
         app,
@@ -337,7 +339,7 @@ def test_lengths_count_the_examples_and_dates_ignore_them(app):
 
 def test_channel_rules_for_templates(app):
     found = check(app, template_item(app, channel="sms", subject="Title", body="Hi {{ first_name }}"))
-    assert any(f.startswith("error:title:an SMS has no title") for f in found)
+    assert any(f.startswith("error:title:An SMS has no title") for f in found)
     found = check(app, template_item(app, channel="push", subject=None, body="**Hi** {{ first_name }}"))
     assert any(f.startswith("warning:markdown") for f in found)
     found = check(app, template_item(app, channel="email", subject=None, body="Hi {{ first_name }}"))
@@ -461,12 +463,13 @@ def test_the_item_page_shows_the_template_as_one_person_sees_it(app):
     item_id = template_item(app, channel="push", subject="For {{ first_name }}", body="Hi {{ first_name }}!")
     client = TestClient(create_app(app), base_url="http://127.0.0.1:8765")
     page = client.get(f"/items/{item_id}").text
-    assert "A push notification to people, as one person would see it" in page
-    assert "Hi Sam!" in page and "For Sam" in page
-    assert "Hi {{ first_name }}!" in page and "first name" in page
-    assert "Approve: hand it to the product" in page
-    assert "to the product as soon as it is approved" in page
-    assert "/reschedule" not in page
+    assert "Push notification from your product" in client.get("/").text
+    assert "What one person sees on their phone" in page
+    assert "Hi Sam!" in page and "For Sam" in page  # the examples stand in for the variables
+    assert "{{ first_name }}" in page and "first name" in page  # and the facts say what fills them
+    assert "OK, give it to the product" in page and "Your product sends it:" in page
+    assert "/reschedule" not in page  # the product decides when, not a calendar
+    assert "Hi {{ first_name }}!" in client.get(f"/items/{item_id}?edit=1").text
 
 
 def test_notifications_say_the_template_went_to_the_product():
@@ -505,7 +508,8 @@ def test_a_failed_hand_off_can_be_tried_again(make_app, respx_mock):
     assert Pipeline(app).publisher.run().failed == [item_id]
     client = TestClient(create_app(app), base_url="http://127.0.0.1:8765", follow_redirects=False)
     page = client.get(f"/items/{item_id}").text
-    assert "Hand it to the product again" in page
+    assert "This email from your product did not go out" in " ".join(page.split())
+    assert f'action="/items/{item_id}/retry"' in page and "Try again" in page
     csrf = page.split('name="csrf" value="')[1].split('"')[0]
     response = client.post(f"/items/{item_id}/retry", data={"csrf": csrf})
     assert response.status_code == 303
@@ -573,7 +577,8 @@ def test_the_item_page_shows_an_email_template_as_it_lands(app):
         cta_label="Open the puzzle",
         cta_url="https://example.org/teachers",
     )
-    page = TestClient(create_app(app), base_url="http://127.0.0.1:8765").get(f"/items/{item_id}").text
+    client = TestClient(create_app(app), base_url="http://127.0.0.1:8765")
+    page = client.get(f"/items/{item_id}").text
     assert 'class="inbox"' in page and "A plan for Sam" in page  # the inbox line, examples filled in
     assert 'name="width-' in page and ">Phone</label>" in page
     frame = re.search(r'srcdoc="([^"]*)"', page)
@@ -582,8 +587,9 @@ def test_the_item_page_shows_an_email_template_as_it_lands(app):
         and "Hi Sam" in html.unescape(frame.group(1))
         and "Open the puzzle" in html.unescape(frame.group(1))
     )
-    assert "Plain-text version" in page
-    assert 'name="cta_label" value="Open the puzzle"' in page and 'name="footer_note"' in page
+    assert "The same email as plain text" in page
+    form = client.get(f"/items/{item_id}?edit=1").text
+    assert 'name="cta_label" value="Open the puzzle"' in form and 'name="footer_note"' in form
 
 
 def test_a_button_needs_a_label(app):

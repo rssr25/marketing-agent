@@ -70,9 +70,9 @@ class EmailNotifier(Notifier):
             lines += [item.title, ""]
         lines += [item.preview, "", f"Why: {item.intent}", f"Autonomy: {item.autonomy}"]
         if item.warnings:
-            lines.append("Warnings: " + "; ".join(item.warnings))
+            lines.append("Warnings: " + " ".join(item.warnings))
         if item.errors:
-            lines.append("Problems: " + "; ".join(item.errors))
+            lines.append("Problems: " + " ".join(item.errors))
         lines += ["", f"Open: {links.review_url}"]
         if event == "pending_approval" and links.approve_url:
             lines.append(f"Approve (opens a confirmation page): {links.approve_url}")

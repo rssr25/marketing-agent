@@ -3,14 +3,16 @@ from __future__ import annotations
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 
 from marketing_agent.approvals import Signer
-from marketing_agent.db import ItemRow
+from marketing_agent.db import AuditRow, ItemRow
 from marketing_agent.errors import ApprovalError
-from marketing_agent.models import ActionKind, Autonomy, CheckReport, Content, ItemStatus
+from marketing_agent.models import ActionKind, Autonomy, CheckReport, Content, Issue, ItemStatus, Severity
 from marketing_agent.repository import get_item
 from tests.conftest import T0, add_item
 
+PROBLEM = Issue(code="too_long", severity=Severity.ERROR, message="It is too long.")
 PASSWORD_AUTH = {
     "auth": {
         "mode": "password",
@@ -65,7 +67,7 @@ def test_submit_by_autonomy(make_app, level, expected):
 
 def test_approve_requires_matching_hash(app):
     item_id = add_item(app, when=T0 + timedelta(hours=1))
-    with app.db.session() as session, pytest.raises(ApprovalError, match="changed after you reviewed"):
+    with app.db.session() as session, pytest.raises(ApprovalError, match="changed after you read it"):
         app.approvals.approve(session, item_id, "someone", "deadbeef")
     with app.db.session() as session:
         status = app.approvals.approve(session, item_id, "someone", _hash(app, item_id))
@@ -75,7 +77,7 @@ def test_approve_requires_matching_hash(app):
 def test_viewers_cannot_approve(make_app):
     app = make_app(PASSWORD_AUTH)
     item_id = add_item(app, when=T0 + timedelta(hours=1))
-    with app.db.session() as session, pytest.raises(ApprovalError, match="not allowed"):
+    with app.db.session() as session, pytest.raises(ApprovalError, match="may look at messages, not decide"):
         app.approvals.approve(session, item_id, "viewer@example.org", _hash(app, item_id))
     with app.db.session() as session:
         app.approvals.approve(session, item_id, "ana@example.org", _hash(app, item_id))
@@ -110,19 +112,83 @@ def test_edit_clears_approval_and_rechecks(app):
         assert row.approved_hash is None
 
 
-def test_veto_returns_to_queue(make_app):
+def _actions(app, item_id: str) -> list[str]:
+    with app.db.session() as session:
+        rows = session.scalars(select(AuditRow).where(AuditRow.item_id == item_id).order_by(AuditRow.id))
+        return [row.action for row in rows]
+
+
+def test_a_message_the_rules_would_send_can_be_stopped(make_app):
     app = make_app({"policy": {"autonomy": {"social_post": "auto_with_veto"}}})
     item_id = add_item(app, status=ItemStatus.PLANNED, when=T0 + timedelta(hours=1))
     with app.db.session() as session:
         app.approvals.submit(session, get_item(session, item_id))
     with app.db.session() as session:
-        app.approvals.veto(session, item_id, "me", "not now")
-        assert get_item(session, item_id).status == ItemStatus.PENDING_APPROVAL.value
+        app.approvals.withdraw(session, item_id, "me", "not now")
+        row = get_item(session, item_id)
+        assert row.status == ItemStatus.PENDING_APPROVAL.value
+        assert row.approved_by is None and row.veto_deadline is None
+    assert _actions(app, item_id)[-1] == "item.vetoed"
+
+
+def test_an_ok_can_be_taken_back_until_the_message_goes_out(app):
+    item_id = add_item(app, when=T0 + timedelta(hours=1))
+    with app.db.session() as session:
+        app.approvals.approve(session, item_id, "me", _hash(app, item_id))
+    with app.db.session() as session:
+        app.approvals.withdraw(session, item_id, "me")
+        row = get_item(session, item_id)
+        assert row.status == ItemStatus.PENDING_APPROVAL.value
+        assert row.approved_by is None and row.approved_hash is None and row.approved_at is None
+    assert _actions(app, item_id)[-1] == "item.approval_withdrawn"
+    with app.db.session() as session, pytest.raises(ApprovalError, match=r"waiting for an OK.*no OK to take"):
+        app.approvals.withdraw(session, item_id, "me")
+
+
+@pytest.mark.parametrize(
+    ("content", "report", "expected"),
+    [
+        (True, CheckReport(), ItemStatus.PENDING_APPROVAL),
+        (True, CheckReport(issues=[PROBLEM]), ItemStatus.NEEDS_ATTENTION),
+        (False, None, ItemStatus.PLANNED),
+    ],
+)
+def test_a_rejected_message_comes_back_where_it_belongs(app, content, report, expected):
+    item_id = add_item(app, when=T0 + timedelta(hours=1))
+    with app.db.session() as session:
+        row = get_item(session, item_id)
+        row.check_report = report.model_dump(mode="json") if report else None
+        if not content:
+            row.content = None
+    with app.db.session() as session:
+        app.approvals.reject(session, item_id, "me", "wrong week")
+    with app.db.session() as session:
+        assert app.approvals.restore(session, item_id, "me") == expected
+        row = get_item(session, item_id)
+        assert row.status == expected.value and row.error is None and row.approved_hash is None
+    with app.db.session() as session, pytest.raises(ApprovalError, match="nothing to bring back"):
+        app.approvals.restore(session, item_id, "me")
+
+
+def test_asking_for_a_change_hands_the_draft_back_to_the_writer(app):
+    item_id = add_item(app, when=T0 + timedelta(hours=1))
+    with app.db.session() as session:
+        app.approvals.approve(session, item_id, "me", _hash(app, item_id))
+    with app.db.session() as session, pytest.raises(ApprovalError, match="say what should be different"):
+        app.approvals.ask_for_change(session, item_id, "me", "  ")
+    with app.db.session() as session:
+        app.approvals.ask_for_change(session, item_id, "me", "shorter")
+        row = get_item(session, item_id)
+        assert row.status == ItemStatus.CHECK_FAILED.value  # the writer picks it up from there
+        assert row.brief["asked"] == ["shorter"] and row.approved_hash is None
+    # while the writer has it, a second wish would be lost
+    with app.db.session() as session, pytest.raises(ApprovalError, match="cannot change it now"):
+        app.approvals.ask_for_change(session, item_id, "me", "and funnier")
 
 
 def test_cannot_approve_after_planned_time_passed(app):
     item_id = add_item(app, when=T0 - timedelta(hours=3))
-    with app.db.session() as session, pytest.raises(ApprovalError, match="reschedule"):
+    with app.db.session() as session, pytest.raises(ApprovalError, match="pick a new time"):
         app.approvals.approve(session, item_id, "me", _hash(app, item_id))
     with app.db.session() as session:
         app.approvals.reschedule(session, item_id, "me", T0 + timedelta(hours=2))

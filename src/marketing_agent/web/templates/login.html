@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Sign in{% endblock %}
 {% block content %}
-<div class="panel login">
-  <h1>Sign in</h1>
-  {% if error %}<p style="color:var(--bad)">{{ error }}</p>{% endif %}
-  <form method="post" action="/login">
+<section class="desk">
+  <h1 class="say">Who is there?</h1>
+  <form method="post" action="{{ at }}/login" class="narrow-form">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
-    <label>Email</label><input type="email" name="email" autocomplete="username" required>
-    <label>Password</label><input type="password" name="password" autocomplete="current-password" required>
-    <p><button class="primary">Sign in</button></p>
+    {% if error %}<p class="bad" role="alert"><b>{{ error }}</b></p>{% endif %}
+    <label for="email">Email</label><input type="email" id="email" name="email" autocomplete="username" required autofocus>
+    <label for="password">Password</label><input type="password" id="password" name="password" autocomplete="current-password" required>
+    <button class="ok">Sign in</button>
   </form>
-</div>
+</section>
 {% endblock %}

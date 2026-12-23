@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Team{% endblock %}
+{% block content %}
+<section class="desk">
+  <h1 class="say">{{ 'Your team works on its own' if on_timer else 'Your team works when you ask' }}</h1>
+  <p class="under">{% if on_timer %}It keeps this timetable ({{ project.timezone }}) as long as this program runs. You can also ask anyone to start now.
+  {% else %}The timetable is off here, so nobody starts on their own. Press a button to get someone going.{% endif %}</p>
+
+  <ul class="team">
+    {% for m in members %}
+    <li><h2>{{ m.name }}</h2>
+      <div><p>{{ m.does | sentence }}.</p>
+      {% for d in m.duties %}
+      <div class="duty">
+        <p>{% if d.running %}<span class="at-work">At work since {{ d.last_when }}</span>
+        {% elif d.last %}<span{% if d.failed %} class="bad"{% endif %}>Last time, {{ d.last_when }}: {{ d.last }}.</span>
+        {% else %}Has not worked yet.{% endif %}
+        {% if d.schedule %}<span class="fine">Works {{ d.schedule }}{% if d.next %}, next {{ d.next }}{% endif %}.</span>{% endif %}</p>
+        {% if is_admin and not d.running %}<form method="post" action="{{ at }}/jobs/{{ d.job }}/run"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ d.button }}</button></form>{% endif %}
+      </div>
+      {% endfor %}
+      {% if m.name == 'Scout' and places %}<p><a href="{{ at }}/places">{{ words.count(places, 'new place') }} to look at</a></p>{% endif %}
+      </div></li>
+    {% endfor %}
+  </ul>
+
+  <h2 class="then">What it is connected to</h2>
+  <ul class="wires">{% for c in connections %}<li class="{{ 'on' if c.ok else 'off' }}"><b>{{ c.name }}</b> <span>{{ c.state }}</span></li>{% endfor %}
+    {% if contacts %}<li class="on"><b>Contacts</b> <span>{{ words.count(contacts, 'person', 'people') }} on the list for your own mail server</span></li>{% endif %}</ul>
+
+  {% if needs %}
+  <details class="needs"><summary>What the team still needs from you</summary><div class="document">{{ needs | markdown | safe }}</div></details>
+  {% endif %}
+
+  <p class="then"><a href="{{ at }}/log">Everything that happened, line by line</a></p>
+</section>
+{% endblock %}

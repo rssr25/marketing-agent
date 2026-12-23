@@ -27,6 +27,7 @@ from marketing_agent.config import WEEKDAYS, AppConfig
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import ApprovalError
 from marketing_agent.models import (
+    STATUS_WORDS,
     TIMELESS_KINDS,
     WAITING_FOR_DRAFT,
     ActionKind,
@@ -36,10 +37,22 @@ from marketing_agent.models import (
     ItemStatus,
 )
 from marketing_agent.policy import PolicyEngine
-from marketing_agent.repository import content_values, get_item, transition
+from marketing_agent.repository import content_of, content_values, get_item, report_of, transition
 
-Purpose = Literal["approve", "reject", "veto"]
+Purpose = Literal["approve", "reject"]
 SYSTEM_APPROVERS = ("policy:auto", "policy:auto_with_veto")
+# The columns that hold an approval, emptied whenever one no longer counts.
+_NO_APPROVAL: dict[str, Any] = {
+    "approved_by": None,
+    "approved_at": None,
+    "approved_hash": None,
+    "veto_deadline": None,
+}
+_CHANGED = "it changed in the meantime; look at it again"
+
+
+def _standing(item: ItemRow) -> str:
+    return f"this message is {STATUS_WORDS[ItemStatus(item.status)]}"
 
 
 def _b64(data: bytes) -> str:
@@ -106,7 +119,7 @@ class ApprovalService:
 
     def _require_decider(self, actor: str) -> None:
         if not self.can_decide(actor):
-            raise ApprovalError(f"{actor} is not allowed to approve or reject items")
+            raise ApprovalError(f"{actor} may look at messages, not decide on them")
 
     # ------------------------------------------------------------------ links
 
@@ -164,7 +177,7 @@ class ApprovalService:
         else:
             target, values = ItemStatus.PENDING_APPROVAL, {}
         if not transition(session, item.id, WAITING_FOR_DRAFT, target, **values):
-            raise ApprovalError(f"item {item.id} is no longer waiting for submission")
+            raise ApprovalError(f"message {item.id} is no longer waiting to be submitted")
         audit.record(session, "agent", "item.submitted", item.id, autonomy=level.value, status=target.value)
         return target
 
@@ -172,14 +185,14 @@ class ApprovalService:
         self._require_decider(actor)
         item = get_item(session, item_id)
         if item.status != ItemStatus.PENDING_APPROVAL.value:
-            raise ApprovalError(f"item is {item.status}, not waiting for approval")
+            raise ApprovalError(f"{_standing(item)}, so there is nothing to approve")
         if not content_hash or content_hash != item.content_hash:
-            raise ApprovalError("the content changed after you reviewed it; reload and review again")
+            raise ApprovalError("the text changed after you read it; read it again before you say OK")
         now = self.clock.now()
         timeless = ActionKind(item.kind) in TIMELESS_KINDS  # goes out as soon as it is approved
         late = item.scheduled_for < now - timedelta(hours=1)
         if Autonomy(item.autonomy) != Autonomy.DRAFT_ONLY and late and not timeless:
-            raise ApprovalError("the planned time has passed; reschedule the item before approving it")
+            raise ApprovalError("its planned time has passed; pick a new time first")
         if Autonomy(item.autonomy) == Autonomy.DRAFT_ONLY:
             ok = transition(
                 session,
@@ -191,7 +204,7 @@ class ApprovalService:
                 approved_hash=content_hash,
             )
             if not ok:
-                raise ApprovalError("item changed while approving; reload")
+                raise ApprovalError(_CHANGED)
             audit.record(session, actor, "item.handed_off", item.id, content_hash=content_hash)
             return ItemStatus.HANDED_OFF
 
@@ -206,7 +219,9 @@ class ApprovalService:
             enforce_volume=(item.brief or {}).get("source") != "moment",
         )
         if not decision.allowed:
-            raise ApprovalError("cannot schedule: " + "; ".join(decision.reasons) + ". Pick another time.")
+            raise ApprovalError(
+                "it cannot go out then: " + "; ".join(decision.reasons) + ". Pick another time."
+            )
         ok = transition(
             session,
             item.id,
@@ -219,7 +234,7 @@ class ApprovalService:
             veto_deadline=None,
         )
         if not ok:
-            raise ApprovalError("item changed while approving; reload")
+            raise ApprovalError(_CHANGED)
         audit.record(
             session, actor, "item.approved", item.id, content_hash=content_hash, scheduled_for=decision.when
         )
@@ -236,37 +251,77 @@ class ApprovalService:
             ItemStatus.FAILED,
         }
         if not transition(session, item_id, allowed, ItemStatus.REJECTED, error=reason or None):
-            item = get_item(session, item_id)
-            raise ApprovalError(f"item is {item.status} and can no longer be rejected")
+            raise ApprovalError(f"{_standing(get_item(session, item_id))}, so it cannot be rejected any more")
         audit.record(session, actor, "item.rejected", item_id, reason=reason)
 
-    def veto(self, session: Session, item_id: str, actor: str, reason: str = "") -> None:
-        """Stop an auto-with-veto item before its deadline; it goes back to the approval queue."""
+    def withdraw(self, session: Session, item_id: str, actor: str, reason: str = "") -> None:
+        """Take an OK back while the message has not gone out yet; it waits for an OK again. This is also how
+        a person stops a message that the rules would send on their own (auto_with_veto)."""
         self._require_decider(actor)
         item = get_item(session, item_id)
-        if item.status != ItemStatus.SCHEDULED.value or item.approved_by != "policy:auto_with_veto":
-            raise ApprovalError("only scheduled auto-with-veto items can be vetoed")
+        if item.status != ItemStatus.SCHEDULED.value:
+            raise ApprovalError(f"{_standing(item)}, so there is no OK to take back")
+        by_rules = item.approved_by in SYSTEM_APPROVERS
         ok = transition(
             session,
             item_id,
             {ItemStatus.SCHEDULED},
             ItemStatus.PENDING_APPROVAL,
-            approved_by=None,
-            approved_at=None,
-            approved_hash=None,
-            veto_deadline=None,
+            **_NO_APPROVAL,
         )
         if not ok:
-            raise ApprovalError("item is already being published")
-        audit.record(session, actor, "item.vetoed", item_id, reason=reason)
+            raise ApprovalError("too late: it is going out right now")
+        action = "item.vetoed" if by_rules else "item.approval_withdrawn"
+        audit.record(session, actor, action, item_id, reason=reason)
 
-    def cancel(self, session: Session, item_id: str, actor: str, reason: str = "") -> None:
+    def ask_for_change(self, session: Session, item_id: str, actor: str, wish: str) -> None:
+        """Send a draft back to the writer with what a person wants to be different. Any OK it had is gone;
+        the new version is checked and waits for an OK like every other."""
         self._require_decider(actor)
-        if not transition(
-            session, item_id, {ItemStatus.SCHEDULED}, ItemStatus.CANCELLED, error=reason or None
-        ):
-            raise ApprovalError("only scheduled items can be cancelled")
-        audit.record(session, actor, "item.cancelled", item_id, reason=reason)
+        wish = wish.strip()
+        if not wish:
+            raise ApprovalError("say what should be different, so that the writer can change it")
+        item = get_item(session, item_id)
+        redraftable = {
+            ItemStatus.PENDING_APPROVAL.value,
+            ItemStatus.NEEDS_ATTENTION.value,
+            ItemStatus.SCHEDULED.value,
+        }
+        if item.status not in redraftable or item.content is None:
+            raise ApprovalError(f"{_standing(item)}, so the writer cannot change it now")
+        brief = dict(item.brief or {})
+        brief["asked"] = [*brief.get("asked", []), wish]
+        ok = transition(
+            session,
+            item_id,
+            {ItemStatus(item.status)},
+            ItemStatus.CHECK_FAILED,
+            brief=brief,
+            error=None,
+            **_NO_APPROVAL,
+        )
+        if not ok:
+            raise ApprovalError(_CHANGED)
+        audit.record(session, actor, "item.change_asked", item_id, reason=wish)
+
+    def restore(self, session: Session, item_id: str, actor: str) -> ItemStatus:
+        """Bring back an item a person rejected. Nothing is approved by this: it waits for an OK as before,
+        for a person's help if its checks had failed, or for the writer if it had no text yet."""
+        self._require_decider(actor)
+        item = get_item(session, item_id)
+        if item.status != ItemStatus.REJECTED.value:
+            raise ApprovalError(f"{_standing(item)}, so there is nothing to bring back")
+        report = report_of(item)
+        if item.content is None:
+            target = ItemStatus.PLANNED
+        elif report and report.errors:
+            target = ItemStatus.NEEDS_ATTENTION
+        else:
+            target = ItemStatus.PENDING_APPROVAL
+        if not transition(session, item_id, {ItemStatus.REJECTED}, target, error=None, **_NO_APPROVAL):
+            raise ApprovalError(_CHANGED)
+        audit.record(session, actor, "item.restored", item_id, status=target.value)
+        return target
 
     def reschedule(self, session: Session, item_id: str, actor: str, when: datetime) -> datetime:
         self._require_decider(actor)
@@ -278,7 +333,7 @@ class ApprovalService:
             ItemStatus.FAILED.value,
         }
         if item.status not in movable:
-            raise ApprovalError(f"item is {item.status} and cannot be rescheduled")
+            raise ApprovalError(f"{_standing(item)}, so its time cannot change")
         observed = ItemStatus(item.status)
         when = ensure_utc(when)
         if when < self.clock.now():
@@ -301,7 +356,7 @@ class ApprovalService:
             target = ItemStatus.SCHEDULED
             values.update(publish_attempts=0, next_attempt_at=None)
         if not transition(session, item_id, {observed}, target, **values):
-            raise ApprovalError("the item changed while you were rescheduling it; reload and try again")
+            raise ApprovalError(_CHANGED)
         audit.record(session, actor, "item.rescheduled", item_id, scheduled_for=decision.when)
         return decision.when
 
@@ -312,6 +367,8 @@ class ApprovalService:
         actor: str,
         content: Content,
         check: Callable[[ItemRow, Content], CheckReport],
+        *,
+        action: str = "item.edited",
     ) -> CheckReport:
         """A person edits the content. The approval is cleared and the checks run again."""
         self._require_decider(actor)
@@ -323,7 +380,7 @@ class ApprovalService:
             ItemStatus.SCHEDULED.value,
         }
         if item.status not in editable:
-            raise ApprovalError(f"item is {item.status} and cannot be edited")
+            raise ApprovalError(f"{_standing(item)}, so its text cannot change")
         observed, before = ItemStatus(item.status), item.content_hash
         report = check(item, content)  # may take a while: the publisher can claim a scheduled item meanwhile
         ok = transition(
@@ -333,22 +390,30 @@ class ApprovalService:
             ItemStatus.PENDING_APPROVAL if report.passed else ItemStatus.NEEDS_ATTENTION,
             **content_values(content),
             check_report=report.model_dump(mode="json"),
-            approved_by=None,
-            approved_at=None,
-            approved_hash=None,
-            veto_deadline=None,
+            **_NO_APPROVAL,
         )
         if not ok:
-            raise ApprovalError(
-                "the item changed while you were editing it (it may be going out right now); reload it"
-            )
+            raise ApprovalError(_CHANGED)
         audit.record(
             session,
             actor,
-            "item.edited",
+            action,
             item_id,
             before=before,
             after=item.content_hash,
             errors=len(report.errors),
         )
         return report
+
+    def recheck(
+        self,
+        session: Session,
+        item_id: str,
+        actor: str,
+        check: Callable[[ItemRow, Content], CheckReport],
+    ) -> CheckReport:
+        """Check a message again as it stands, after a person confirmed what the checker had doubts about."""
+        content = content_of(get_item(session, item_id))
+        if content is None:
+            raise ApprovalError("it has no text yet that could be checked")
+        return self.edit(session, item_id, actor, content, check, action="item.rechecked")

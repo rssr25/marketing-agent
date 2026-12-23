@@ -382,6 +382,11 @@ class Planner:
                     "status": r.status,
                     "when": f"{to_local(r.scheduled_for, self.app.tz):%Y-%m-%d %H:%M}",
                     "intent": (r.brief or {}).get("intent", ""),
+                    **(
+                        {"rejected_because": r.error}
+                        if r.error and r.status == ItemStatus.REJECTED.value
+                        else {}
+                    ),
                 }
                 for r in recent
             ]

@@ -37,7 +37,7 @@ from marketing_agent.models import (
     Content,
     ItemStatus,
 )
-from marketing_agent.repository import content_values, get_item, transition
+from marketing_agent.repository import content_of, content_values, get_item, report_of, transition
 from marketing_agent.signals import build_sources, upsert_points
 
 log = logging.getLogger(__name__)
@@ -114,10 +114,10 @@ class Pipeline:
             except (LLMError, ConfigError) as exc:  # this item cannot be written; the others still can
                 log.warning("writing %s failed: %s", item_id, exc)
                 run.errors.append(f"{item_id}: {exc}")
-                self._record_error(item_id, str(exc))
+                self.record_error(item_id, str(exc))
         return run
 
-    def _record_error(self, item_id: str, message: str) -> None:
+    def record_error(self, item_id: str, message: str) -> None:
         with self.app.db.session() as session:
             item = get_item(session, item_id)
             observed = ItemStatus(item.status)
@@ -139,6 +139,9 @@ class Pipeline:
         rewrites = 0
         previous: Content | None = None
         issues = None
+        if (item.brief or {}).get("asked"):  # a person wants this draft changed, not a new one
+            previous, report = content_of(item), report_of(item)
+            issues = report.errors + report.warnings if report else None
         while True:
             content = self.writer.draft(item, previous=previous, issues=issues)
             report = self.checker.check(item, content)
@@ -194,6 +197,13 @@ class Pipeline:
                 )
                 status = ItemStatus.NEEDS_ATTENTION
                 run.needs_attention.append(item_id)
+                audit.record(
+                    session,
+                    "agent:checker",
+                    "item.check_failed",
+                    item_id,
+                    reasons=[i.message for i in report.errors],
+                )
         with self.app.db.session() as session:
             row = get_item(session, item_id)
             if status == ItemStatus.NEEDS_ATTENTION:
@@ -256,6 +266,7 @@ class Pipeline:
             run_id = record.id
         status, summary, error = "error", {}, None
         try:
+            self.app.refresh()
             summary = _summarize(self._job(name)())
             status = "ok"
             return summary

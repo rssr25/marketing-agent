@@ -204,9 +204,12 @@ def test_a_problem_only_a_person_can_fix_is_not_rewritten(app):
     with app.db.session() as session:
         row = get_item(session, item_id)
         assert row.rewrite_count == 0
-        assert row.error.startswith(
-            "a person has to fix this first: facts.yaml needs organization.imprint_url"
+        assert row.error == (
+            "a person has to fix this first: Every email has to say who sends it. "
+            "Add organization.imprint_url to facts.yaml."
         )
+        said = session.scalars(select(AuditRow).where(AuditRow.action == "item.check_failed")).one()
+        assert said.item_id == item_id and "organization.imprint_url" in said.details["reasons"][0]
 
 
 def test_lock(app):

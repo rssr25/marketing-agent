@@ -23,7 +23,7 @@ import yaml
 from marketing_agent.channels.base import NETWORK_MAX_LENGTH
 from marketing_agent.config import RESERVED_CHANNELS, load_config
 from marketing_agent.errors import ConfigError, OnboardingError
-from marketing_agent.knowledge import load_knowledge
+from marketing_agent.knowledge import NO_CLAIMS, load_knowledge
 from marketing_agent.onboarding.agent import PLAN_MONTHS, slug, unique
 from marketing_agent.onboarding.models import (
     MarketingPlan,
@@ -935,7 +935,7 @@ def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.
         "# docs/configuration.md.\n\n"
         + yaml.safe_dump(season, sort_keys=False, allow_unicode=True, width=110)
     )
-    claims = "\n".join(f"- {_oneline(c)}" for c in profile.claims) or "(none yet)"
+    claims = "\n".join(f"- {_oneline(c)}" for c in profile.claims) or NO_CLAIMS
     faq = "\n\n".join(f"## {_oneline(e.question)}\n\n{e.answer.strip()}" for e in profile.faq) or "(none yet)"
     voice = profile.voice.strip() or "(Describe how the product speaks to each audience.)"
     files = {

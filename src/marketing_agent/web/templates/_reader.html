@@ -1,0 +1,50 @@
+{# The message as its reader sees it. Takes `pic` (a Picture) and `card`. #}
+{% if pic.view == 'none' %}
+<div class="window blank"><p>Not written yet. The writer takes it up on its next turn.</p></div>
+{% elif pic.view == 'email' %}
+<div class="window email">
+  <input type="radio" name="width-{{ card.id }}" id="wide-{{ card.id }}" class="wide" checked>
+  <input type="radio" name="width-{{ card.id }}" id="narrow-{{ card.id }}" class="narrow">
+  <div class="bar"><span>What arrives in their inbox</span>
+    <span class="switch"><label for="wide-{{ card.id }}">Computer</label><label for="narrow-{{ card.id }}">Phone</label></span></div>
+  <div class="inbox"><b>{{ pic.sender }}</b><span><b>{{ pic.email.subject }}</b>{% if pic.email.preheader %} <span class="after">{{ pic.email.preheader }}</span>{% endif %}</span></div>
+  <div class="stage"><iframe sandbox="allow-same-origin" srcdoc="{{ pic.email.html }}" title="The email"></iframe></div>
+</div>
+<details class="plain"><summary>The same email as plain text</summary><pre>{{ pic.email.text }}</pre></details>
+{% elif pic.view == 'post' %}
+<div class="window">
+  <div class="bar"><span>What people see on {{ pic.place }}</span>
+    {% if pic.limit %}<span class="count{{ ' over' if pic.text | length > pic.limit }}">{{ '{:,}'.format(pic.text | length) }} of {{ '{:,}'.format(pic.limit) }} characters</span>{% endif %}</div>
+  <div class="stage"><div class="feed">
+    <div class="by"><i aria-hidden="true">{{ pic.sender[:1] | upper }}</i><span><b>{{ pic.sender }}</b><br>{{ card.when }}</span></div>
+    <p class="words">{{ pic.text | post }}</p>
+    {% for m in pic.content.media %}<img src="{{ m.url }}" alt="{{ m.alt }}">{% endfor %}
+  </div></div>
+</div>
+{% elif pic.view == 'app' %}
+<div class="window">
+  <div class="bar"><span>What one person sees inside your product</span>
+    {% if pic.limit %}<span class="count{{ ' over' if pic.text | length > pic.limit }}">{{ pic.text | length }} of {{ pic.limit }} characters</span>{% endif %}</div>
+  <div class="stage inside"><div class="notice">
+    {% if pic.content.subject %}<b>{{ pic.content.subject }}</b>{% endif %}
+    <p class="words">{{ pic.text | post }}</p>
+    {% if pic.content.cta_label %}<span class="press" title="{{ pic.content.cta_url }}">{{ pic.content.cta_label }}</span>{% endif %}
+  </div></div>
+</div>
+{% elif pic.view == 'phone' %}
+<div class="window">
+  <div class="bar"><span>What one person sees on their phone</span>
+    {% if pic.limit %}<span class="count{{ ' over' if pic.text | length > pic.limit }}">{{ pic.text | length }} of {{ pic.limit }} characters</span>{% endif %}</div>
+  <div class="stage lock"><div class="bubble"><small>{{ pic.sender }}</small>
+    {% if pic.content.subject %}<b>{{ pic.content.subject }}</b>{% endif %}
+    <p class="words">{{ pic.text | post }}</p></div></div>
+</div>
+{% else %}
+<div class="window">
+  <div class="bar"><span>A draft for you to send yourself</span></div>
+  <div class="stage"><div class="letter">
+    <dl><dt>To</dt><dd>{{ pic.content.recipient or 'someone you choose' }}</dd>{% if pic.content.subject %}<dt>Subject</dt><dd>{{ pic.content.subject }}</dd>{% endif %}</dl>
+    <p class="words" id="letter-{{ card.id }}">{{ pic.text }}</p>
+  </div></div>
+</div>
+{% endif %}

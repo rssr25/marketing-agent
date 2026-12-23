@@ -1,0 +1,109 @@
+{# One message with the decision beside it. Takes `r` (a Review). #}
+{% macro hidden() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{% set tone = r.card.tone %}
+<article class="review">
+  <div class="reader">{% with pic = r.pic, card = r.card %}{% include "_reader.html" %}{% endwith %}</div>
+
+  <aside class="verdict">
+    {% if front %}<h2>{{ r.card.what }}{% if r.card.language %} in {{ r.card.language }}{% endif %}</h2>
+    {% elif r.card.language %}<p class="fact">In {{ r.card.language }}</p>{% endif %}
+    {% if r.to %}<p class="fact">To {{ r.to }}</p>{% endif %}
+    <p class="fact">{{ r.timing }}</p>
+
+    {% if r.problems and tone == 'trouble' %}
+    <div class="stop">
+      <b>{{ 'It did not go out' if r.item.status == 'failed' else 'It cannot go out like this' }}</b>
+      <ul>{% for p in r.problems %}<li>{{ p }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {% if can_decide %}
+    <div class="acts">
+      {% if r.ok %}
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/approve">
+        {{ hidden() }}<input type="hidden" name="content_hash" value="{{ r.item.content_hash }}">
+        {% if r.late %}
+        <label for="when-{{ r.card.id }}">Its time, {{ r.card.when }}, has passed. Send it on</label>
+        <input type="datetime-local" id="when-{{ r.card.id }}" name="when" value="{{ r.suggested }}" required>
+        {% endif %}
+        <button class="ok">{{ r.ok }}</button>
+      </form>
+      {% elif tone == 'going' and r.item.status == 'scheduled' %}
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/withdraw">{{ hidden() }}<button class="big">{{ 'Stop it' if r.item.approved_by == 'policy:auto_with_veto' else 'Take the OK back' }}</button></form>
+      {% elif r.item.status == 'rejected' %}
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/restore">{{ hidden() }}<button class="big">Bring it back</button></form>
+      {% elif r.item.status == 'failed' and r.spec and r.item.approved_hash == r.item.content_hash %}
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/retry">{{ hidden() }}<button class="big">Try again</button></form>
+      {% elif r.item.status == 'handed_off' and r.mailto %}
+      <a class="big" href="{{ r.mailto }}">Open it in my mail program</a>
+      <button type="button" class="big second" data-copy="letter-{{ r.card.id }}">Copy the text</button>
+      {% elif r.item.status == 'needs_attention' and r.content %}
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/ask" data-busy="The writer is on it">{{ hidden() }}
+        <label for="wish-{{ r.card.id }}">Tell the writer what to do about it</label>
+        <textarea id="wish-{{ r.card.id }}" name="wish" rows="3" required></textarea>
+        <button class="big">Write it again</button>
+      </form>
+      {% elif tone == 'writing' and not r.at_work %}
+      <form method="post" action="{{ at }}/items/{{ r.card.id }}/write" data-busy="The writer is on it">{{ hidden() }}<button class="big">Write it now</button></form>
+      {% endif %}
+
+      <div class="smaller">
+        {% if r.item.status == 'needs_attention' and r.doubted %}
+        <details><summary>It is true</summary>
+          <form method="post" action="{{ at }}/items/{{ r.card.id }}/remember" data-busy="Checking it again">{{ hidden() }}
+            <label for="fact-{{ r.card.id }}">Say it in one sentence. It joins your facts, for this and every later message.</label>
+            <textarea id="fact-{{ r.card.id }}" name="fact" rows="2" required></textarea>
+            <button>Remember it and check again</button>
+          </form></details>
+        {% endif %}
+        {% if r.content and tone in ('waiting', 'going') and r.item.status != 'publishing' %}
+        <details><summary>Ask for a change</summary>
+          <form method="post" action="{{ at }}/items/{{ r.card.id }}/ask" data-busy="The writer is on it">{{ hidden() }}
+            <label for="wish-{{ r.card.id }}">What should be different?</label>
+            <textarea id="wish-{{ r.card.id }}" name="wish" rows="3" placeholder="Shorter, and start with the price" required></textarea>
+            <button>Write it again</button>
+          </form></details>
+        {% endif %}
+        {% if r.content and tone in ('waiting', 'going', 'trouble') and r.item.status not in ('publishing', 'failed') %}<a href="{{ at }}/items/{{ r.card.id }}?edit=1">Change it myself</a>{% endif %}
+        {% if r.item.status in ('pending_approval', 'scheduled', 'needs_attention', 'failed') and not r.spec and not r.late and r.item.kind != 'outreach' %}
+        <details><summary>{{ 'Send it at another time' if r.item.status == 'failed' else 'Change the time' }}</summary>
+          <form method="post" action="{{ at }}/items/{{ r.card.id }}/reschedule">{{ hidden() }}
+            <label for="move-{{ r.card.id }}">New time ({{ project.timezone }})</label>
+            <input type="datetime-local" id="move-{{ r.card.id }}" name="when" value="{{ r.suggested or r.planned }}" required>
+            <button>Move it</button>
+          </form></details>
+        {% endif %}
+        {% if r.item.kind == 'email_campaign' and r.content and tone in ('waiting', 'going') and auth_mode != 'none' %}
+        <form method="post" action="{{ at }}/items/{{ r.card.id }}/test">{{ hidden() }}<button class="link">Send me a test</button></form>
+        {% endif %}
+        {% if r.item.status in ('pending_approval', 'needs_attention', 'check_failed', 'planned', 'scheduled', 'failed') %}
+        <details><summary>Don't send it</summary>
+          <form method="post" action="{{ at }}/items/{{ r.card.id }}/reject">{{ hidden() }}
+            <label for="why-{{ r.card.id }}">Why not? The planner learns from it.</label>
+            <input type="text" id="why-{{ r.card.id }}" name="reason" list="reasons" autocomplete="off">
+            <button>Don't send it</button>
+          </form></details>
+        {% endif %}
+      </div>
+    </div>
+    <datalist id="reasons"><option value="Wrong moment"><option value="Not our tone"><option value="Something in it is not true"><option value="We said this already"><option value="Not for these people"></datalist>
+    {% endif %}
+
+    {% if tone == 'writing' %}
+    {% if r.at_work %}<p class="at-work">The writer is on it. The new version appears here on its own.</p>
+    {% elif r.item.error %}<div class="stop"><b>The writer could not finish</b><p>{{ r.item.error }}</p></div>
+    {% else %}<p class="fine">Otherwise the writer takes it up on its next turn.</p>{% endif %}
+    {% if r.item.brief.asked %}<div class="why"><b>What was asked for</b><p>{{ r.item.brief.asked[-1] | truncate(300) }}</p></div>{% endif %}
+    {% endif %}
+    {% if r.trial_note %}<p class="trial">{{ r.trial_note }}</p>{% endif %}
+
+    {% if r.notes and tone in ('waiting', 'trouble') %}
+    <div class="look"><b>Look at this first</b><ul>{% for n in r.notes %}<li>{{ n }}</li>{% endfor %}</ul></div>
+    {% elif r.checked and tone == 'waiting' %}
+    <p class="fine">Checked against your facts, links and dates: nothing found.</p>
+    {% endif %}
+
+    {% if r.why %}<div class="why"><b>Why this message</b><p>{{ r.why }}</p></div>{% endif %}
+    {% if front %}<p><a href="{{ at }}/items/{{ r.card.id }}">Everything about it</a></p>{% endif %}
+  </aside>
+</article>

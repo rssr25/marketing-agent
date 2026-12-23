@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Log{% endblock %}
+{% block content %}
+<section class="desk">
+  <p class="where"><a href="{{ at }}/team">Team</a></p>
+  <h1 class="say smaller-say">Everything that happened</h1>
+  {% if chain_ok %}<p class="under">Nobody has changed or removed a line: the log checks itself.</p>
+  {% else %}<p class="under bad"><b>This log was changed outside the program, at entry {{ bad_id }}.</b></p>{% endif %}
+  <ol class="log wide">
+    {% for e in entries %}<li><time>{{ e.when }}</time> <span><b>{{ e.who }}</b> {{ e.did }}{% if e.detail %}: {{ e.detail | truncate(240) }}{% endif %}{% if e.title %}<br><a href="{{ at }}/items/{{ e.item_id }}">{{ e.title | truncate(100) }}</a>{% endif %}</span></li>
+    {% else %}<li>Nothing yet.</li>{% endfor %}
+  </ol>
+</section>
+{% endblock %}

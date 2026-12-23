@@ -2,16 +2,18 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import json
 import re
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
-from marketing_agent.db import ContactRow
+from marketing_agent.db import ContactRow, JobRunRow
 from marketing_agent.models import ItemStatus
 from marketing_agent.repository import get_item
 from marketing_agent.web.app import create_app
@@ -58,8 +60,8 @@ def client(web_app):
     return TestClient(create_app(web_app), follow_redirects=False)
 
 
-def csrf_of(html: str) -> str:
-    match = re.search(r'name="csrf" value="([^"]+)"', html)
+def csrf_of(page: str) -> str:
+    match = re.search(r'name="csrf" value="([^"]+)"', page)
     assert match, "no csrf token on page"
     return match.group(1)
 
@@ -121,20 +123,118 @@ def test_csrf_is_enforced(client, web_app):
     assert response.status_code == 400
 
 
-def test_approve_from_dashboard(client, web_app):
+def stored(web_app, item_id):
+    with web_app.db.session() as session:
+        item = get_item(session, item_id)
+        session.expunge(item)
+    return item
+
+
+def press(client, item_id, action, **data):
+    """Send one of the forms of a message's page."""
+    token = csrf_of(client.get(f"/items/{item_id}").text)
+    return client.post(f"/items/{item_id}/{action}", data={"csrf": token, **data})
+
+
+def said(client, path="/"):
+    """What a page tells the person after they did something, and the button that takes it back."""
+    page = html.unescape(client.get(path).text)
+    told = re.search(r'<div class="told( wrong)?" role="status">\s*<p>(.*?)</p>(.*?)</div>', page, re.DOTALL)
+    assert told, "the page says nothing about what happened"
+    undo = re.search(r'action="([^"]+)"', told[3])
+    return told[2], undo[1] if undo else None
+
+
+def test_an_ok_from_the_dashboard_can_be_taken_back(client, web_app):
     login(client)
     item_id = add_item(web_app, when=T0 + timedelta(hours=1))
-    page = client.get(f"/items/{item_id}")
-    assert page.status_code == 200 and "Approve" in page.text
-    with web_app.db.session() as session:
-        content_hash = get_item(session, item_id).content_hash
-    response = client.post(
-        f"/items/{item_id}/approve", data={"content_hash": content_hash, "csrf": csrf_of(page.text)}
-    )
-    assert response.status_code == 303
-    with web_app.db.session() as session:
-        assert get_item(session, item_id).status == ItemStatus.SCHEDULED.value
-    assert client.get("/").status_code == 200
+    today = client.get("/").text
+    assert "1 message needs your OK" in today and "OK, send it" in today
+    response = press(client, item_id, "approve", content_hash=stored(web_app, item_id).content_hash)
+    assert response.status_code == 303 and response.headers["location"] == "/"
+    assert stored(web_app, item_id).status == ItemStatus.SCHEDULED.value
+    told, undo = said(client)
+    assert told == "OK. \u201cJoin the challenge\u201d goes out today, 11:00."  # the link is left out
+    assert undo == f"/items/{item_id}/withdraw"
+    assert "Nothing needs you now" in client.get("/").text
+    assert "This LinkedIn post goes out today, 11:00" in client.get(f"/items/{item_id}").text
+    assert press(client, item_id, "withdraw").status_code == 303
+    assert stored(web_app, item_id).status == ItemStatus.PENDING_APPROVAL.value
+    press(client, item_id, "withdraw")  # nothing left to take back: say so on the message's own page
+    told, _ = said(client, f"/items/{item_id}")
+    assert told == "This message is waiting for an OK, so there is no OK to take back"
+
+
+def test_a_no_can_be_taken_back(client, web_app):
+    login(client)
+    item_id = add_item(web_app, when=T0 + timedelta(hours=1))
+    press(client, item_id, "reject", reason="Wrong week")
+    told, undo = said(client)
+    assert "will not go out. The planner takes your reason into account." in told
+    assert undo == f"/items/{item_id}/restore"
+    press(client, item_id, "restore")
+    assert stored(web_app, item_id).status == ItemStatus.PENDING_APPROVAL.value
+
+
+def test_a_late_ok_comes_with_a_new_time(client, web_app):
+    login(client)
+    item_id = add_item(web_app, when=T0 - timedelta(hours=3))
+    page = client.get(f"/items/{item_id}").text
+    assert "has passed. Send it on" in page
+    suggested = re.search(r'name="when" value="([^"]+)"', page)[1]  # type: ignore[index]
+    assert suggested == "2027-03-03T07:00"  # the planned time of day, on the next day it can still be kept
+    content_hash = stored(web_app, item_id).content_hash
+    press(client, item_id, "approve", content_hash=content_hash, when=suggested)
+    row = stored(web_app, item_id)
+    assert row.status == ItemStatus.SCHEDULED.value
+    assert row.scheduled_for == datetime(2027, 3, 3, 6, 0, tzinfo=UTC)
+
+
+def test_the_writer_changes_a_message_as_asked(client, web_app):
+    login(client)
+    item_id = add_item(web_app, when=T0 + timedelta(hours=1))
+    before = stored(web_app, item_id).content_hash
+    press(client, item_id, "ask", wish="Shorter, please")
+    row = stored(web_app, item_id)
+    assert row.status == ItemStatus.PENDING_APPROVAL.value and row.content_hash != before
+    assert row.brief["asked"] == ["Shorter, please"]
+    page = client.get(f"/items/{item_id}").text
+    assert "asked for a change: Shorter, please" in page and "This LinkedIn post needs your OK" in page
+
+
+def test_a_message_being_written_shows_it_and_follows_along(client, web_app):
+    login(client)
+    item_id = add_item(web_app, status=ItemStatus.CHECK_FAILED, when=T0 + timedelta(hours=1))
+    page = client.get(f"/items/{item_id}").text
+    assert "This LinkedIn post is being written again" in page
+    assert "data-follow" in page and f"/items/{item_id}/write" in page
+    press(client, item_id, "write")
+    assert stored(web_app, item_id).status == ItemStatus.PENDING_APPROVAL.value
+
+
+def test_what_a_person_confirms_joins_the_facts(client, web_app):
+    login(client)
+    body = "Data Privacy Day is on 28 January 2028. https://example.org/register"
+    item_id = add_item(web_app, when=T0 + timedelta(hours=1))
+    press(client, item_id, "edit", body=body)
+    assert stored(web_app, item_id).status == ItemStatus.NEEDS_ATTENTION.value
+    page = html.unescape(client.get(f"/items/{item_id}").text)
+    assert "It says '28 January 2028'" in page and "It is true" in page
+    press(client, item_id, "remember", fact="Data Privacy Day is on\n28 January 2028.")
+    assert stored(web_app, item_id).status == ItemStatus.PENDING_APPROVAL.value
+    claims = (web_app.cfg.knowledge_dir / "claims.md").read_text(encoding="utf-8")
+    assert claims.endswith('- "About 15 minutes a day."\n- Data Privacy Day is on 28 January 2028.\n')
+    assert "added to your facts: Data Privacy Day is on 28 January 2028." in client.get("/log").text
+
+
+def test_the_preview_of_an_edit_saves_nothing(client, web_app):
+    login(client)
+    item_id = add_item(web_app, when=T0 + timedelta(hours=1))
+    before = stored(web_app, item_id).content_hash
+    response = press(client, item_id, "preview", body="Half a sent", hashtags="STEM")
+    assert response.status_code == 200 and "Half a sent" in response.text and "#STEM" in response.text
+    assert "<html" not in response.text  # only the message, to put into the open page
+    assert stored(web_app, item_id).content_hash == before
 
 
 def test_viewer_cannot_approve(client, web_app):
@@ -142,6 +242,7 @@ def test_viewer_cannot_approve(client, web_app):
     item_id = add_item(web_app, when=T0 + timedelta(hours=1))
     page = client.get(f"/items/{item_id}")
     assert f"/items/{item_id}/approve" not in page.text
+    assert "This LinkedIn post needs an OK" in page.text and "your OK" not in client.get("/").text
     with web_app.db.session() as session:
         content_hash = get_item(session, item_id).content_hash
     response = client.post(
@@ -156,7 +257,7 @@ def test_signed_link_needs_a_post(client, web_app):
         links = web_app.approvals.links(get_item(session, item_id), "ana@example.org")
     path = links.approve_url.replace(web_app.cfg.project.public_base_url, "")
     page = client.get(path)
-    assert page.status_code == 200 and "Approve this" in page.text
+    assert page.status_code == 200 and "Say OK to this message?" in page.text
     with web_app.db.session() as session:
         assert get_item(session, item_id).status == ItemStatus.PENDING_APPROVAL.value  # GET changed nothing
     response = client.post(path)
@@ -210,17 +311,108 @@ def test_pause_and_resume_roles(client, web_app):
 def test_pages_render(client, web_app):
     login(client)
     add_item(web_app, when=T0 + timedelta(hours=1))
-    for path in (
-        "/",
-        "/calendar",
-        "/candidates",
-        "/candidates?status=all",
-        "/signals",
-        "/reports",
-        "/audit",
-        "/jobs",
-    ):
-        assert client.get(path).status_code == 200, path
+    rooms = {
+        "/": "Today",
+        "/plan": "Plan",
+        "/results": "Results",
+        "/results?days=28": "Results",
+        "/team": "Team",
+        "/log": "Team",
+        "/places": "Plan",
+        "/places?status=all": "Plan",
+    }
+    for path, room in rooms.items():
+        page = client.get(path)
+        assert page.status_code == 200, path
+        assert re.search(rf'aria-current="page">{room}\b', page.text), path
+
+
+def test_the_plan_page_says_where_the_year_stands(client, web_app):
+    login(client)
+    page = client.get("/plan").text
+    assert "always-on, until 31 December" in page and "3 posts and 1 email a week" in page
+    web_app.season.phases[0].end = date(2027, 2, 1)
+    page = client.get("/plan").text
+    assert "The plan ended on 1 February 2027" in page
+    web_app.season.phases.clear()
+    assert "There is no year plan yet" in client.get("/plan").text
+
+
+def test_the_team_page_tells_whether_the_timetable_runs(web_app):
+    on = TestClient(create_app(web_app), follow_redirects=False)
+    login(on)
+    page = on.get("/team").text
+    assert "Your team works on its own" in page and "Works every 15 minutes" in page
+    off = TestClient(create_app(web_app, on_timer=False), follow_redirects=False)
+    login(off)
+    page = off.get("/team").text
+    assert "Your team works when you ask" in page and "Works every" not in page
+    assert "trial run: saved to a file, nobody gets it" in page
+    assert "/jobs/plan/run" not in page  # only an admin may start a job
+
+
+def test_open_pages_learn_that_something_changed(client, web_app):
+    assert client.get("/pulse").status_code == 303  # not for people who are not signed in
+    login(client)
+    first = client.get("/pulse").json()
+    assert first["working"] == [] and first == client.get("/pulse").json()
+    assert f'data-stamp="{first["stamp"]}"' in client.get("/").text
+    add_item(web_app, when=T0 + timedelta(hours=1))
+    assert client.get("/pulse").json()["stamp"] != first["stamp"]
+
+
+def test_an_admin_can_put_the_team_to_work(app):
+    client = TestClient(create_app(app), base_url="http://localhost", follow_redirects=False)
+    page = client.get("/").text
+    assert "Nothing is planned yet" in page
+    assert client.post("/work", data={"csrf": csrf_of(page)}).headers["location"] == "/"
+    for _ in range(100):  # the jobs run in a thread of their own
+        with app.db.session() as session:
+            runs = [(r.job, r.status) for r in session.scalars(select(JobRunRow).order_by(JobRunRow.id))]
+        if runs == [("plan", "ok"), ("prepare", "ok")]:
+            break
+        time.sleep(0.05)
+    assert runs == [("plan", "ok"), ("prepare", "ok")]
+    assert "3 messages need your OK" in client.get("/").text
+
+
+def test_only_an_admin_can_put_the_team_to_work(client):
+    login(client)
+    assert client.post("/work", data={"csrf": csrf_of(client.get("/").text)}).status_code == 403
+
+
+def test_errors_are_pages_in_a_browser_and_json_elsewhere(client):
+    login(client)
+    browser = {"accept": "text/html,application/xhtml+xml"}
+    for path in ("/nothing-here", "/items/nope", "/reports/nope"):
+        page = client.get(path, headers=browser)
+        assert page.status_code == 404 and "There is no such page" in page.text
+    expired = client.post("/pause", data={"csrf": "old"}, headers=browser)
+    assert expired.status_code == 400
+    assert "This page was open too long; reload it and try again. Nothing was changed." in expired.text
+    assert client.get("/nothing-here", headers={"accept": "application/json"}).json() == {
+        "detail": "Not Found"
+    }
+
+
+def test_the_dashboard_works_below_a_path(web_app):
+    client = TestClient(create_app(web_app), root_path="/marketing", follow_redirects=False)
+    assert client.get("/").headers["location"].startswith("/marketing/login?next=/")
+    page = client.get("/login").text
+    assert 'action="/marketing/login"' in page and 'href="/marketing/static/style.css' in page
+    data = {"email": "ana@example.org", "password": PASSWORD, "csrf": csrf_of(page), "next": "/plan"}
+    assert client.post("/login", data=data).headers["location"] == "/marketing/plan"
+    page = client.get("/").text
+    assert not re.findall(r'(?:href|action|src)="/(?!marketing/)', page)
+
+
+def test_two_projects_open_side_by_side_keep_their_sign_ins(make_app):
+    names = set()
+    for project in ("One", "Two"):
+        app = make_app({"project": {"name": project}})
+        page = TestClient(create_app(app), base_url="http://localhost").get("/login")
+        names.update(page.cookies.keys())
+    assert len(names) == 2
 
 
 def test_unsubscribe(client, web_app):
@@ -229,12 +421,17 @@ def test_unsubscribe(client, web_app):
             ContactRow(
                 email="t@x.org",
                 audience="teachers",
+                language="de",
                 consent_at=datetime(2027, 1, 1, tzinfo=UTC),
                 unsubscribe_token="tok123",
             )
         )
-    assert "Stop receiving" in client.get("/unsubscribe/tok123").text
-    assert "unsubscribed" in client.post("/unsubscribe/tok123").text
+    login(client)
+    page = client.get("/unsubscribe/tok123").text
+    assert "Keine E-Mails mehr?" in page and '<html lang="de">' in page  # the reader's language
+    assert "<nav" not in page  # nothing of the dashboard, even for someone who is signed in to it
+    assert "No more emails?" in client.get("/unsubscribe/unknown").text  # says nothing about the token
+    assert "Sie sind abgemeldet" in client.post("/unsubscribe/tok123").text
     with web_app.db.session() as session:
         assert session.query(ContactRow).filter_by(email="t@x.org").one().unsubscribed_at is not None
 

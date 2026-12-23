@@ -81,6 +81,20 @@ class EmailChannel(Channel):
         return None
 
 
+# Networks as people write them.
+NETWORKS = {
+    "linkedin": "LinkedIn",
+    "instagram": "Instagram",
+    "facebook": "Facebook",
+    "mastodon": "Mastodon",
+    "bluesky": "Bluesky",
+    "threads": "Threads",
+    "x": "X",
+    "twitter": "X",
+    "youtube": "YouTube",
+    "tiktok": "TikTok",
+    "pinterest": "Pinterest",
+}
 # Length limits per network, for adapters that can post to several (Postiz, the console, a webhook bridge).
 NETWORK_MAX_LENGTH: dict[str, int] = {
     "instagram": 2200,

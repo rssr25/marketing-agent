@@ -30,7 +30,7 @@ def test_edit_does_not_undo_a_send_that_started_meanwhile(app):
             assert transition(other, item_id, {ItemStatus.SCHEDULED}, ItemStatus.PUBLISHING)
         return CheckReport()
 
-    with app.db.session() as session, pytest.raises(ApprovalError, match="changed while"):
+    with app.db.session() as session, pytest.raises(ApprovalError, match="changed in the meantime"):
         app.approvals.edit(session, item_id, "me", Content(body="Edited"), check)
     with app.db.session() as session:
         row = get_item(session, item_id)
@@ -51,7 +51,7 @@ def test_reschedule_does_not_revive_an_item_rejected_meanwhile(app, monkeypatch)
         return decision
 
     monkeypatch.setattr(app.policy, "evaluate", evaluate_then_reject)
-    with app.db.session() as session, pytest.raises(ApprovalError, match="changed while"):
+    with app.db.session() as session, pytest.raises(ApprovalError, match="changed in the meantime"):
         app.approvals.reschedule(session, item_id, "me", T0 + timedelta(hours=2))
     with app.db.session() as session:
         assert get_item(session, item_id).status == ItemStatus.REJECTED.value

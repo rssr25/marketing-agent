@@ -28,7 +28,10 @@ Hard rules (these win over every style preference):
 - If a cta_url is given, include it exactly once, character for character. Add no other links unless they
   appear in facts.links.
 {%- endif %}
-- Mention dates only if they appear in the facts or the brief.
+- Mention dates only if they appear in the knowledge base or the brief.
+- item.brief.asked, when it is there, is what the person who approves asked you to change in previous_draft; the
+  last entry is the newest. Do that, and leave the rest of the draft as it was unless the change affects it. A
+  wish wins over the voice guide and your own taste, not over the facts or these rules.
 - Never name, quote or describe individual customers, users, participants or other private persons.
 {% if kind == "retention_message" -%}
 - No placeholders other than the template's variables, no notes to the reviewer, no text about how the draft

@@ -1,22 +1,28 @@
 {% extends "base.html" %}
-{% block title %}Confirm{% endblock %}
+{% block title %}Your decision{% endblock %}
 {% block content %}
-<div class="panel" style="max-width:860px;margin:0 auto">
-  <h1>{{ 'Approve' if purpose == 'approve' else 'Reject' }} this {{ item.kind | replace('_', ' ') }}?</h1>
-  <p class="muted">{{ item.channel }}{% if item.audience %} / {{ item.audience }}{% endif %} · {{ item.scheduled_for | local }} · deciding as {{ actor }}</p>
+<section class="desk">
+  {% set yes = purpose == 'approve' %}
   {% if stale %}
-    <p style="color:var(--bad)">This link is out of date: the item changed or was already decided. <a href="/items/{{ item.id }}">Open it in the dashboard</a>.</p>
+  <h1 class="say smaller-say">This link is out of date</h1>
+  <p class="under">The message was changed or someone decided already. <a href="{{ at }}/items/{{ r.card.id }}">See how it stands now</a>.</p>
   {% else %}
-    {% if email %}{% include "_email_preview.html" %}
-    {% elif social_text %}<div class="post">{{ social_text }}</div>
-    {% elif template %}<p class="small muted">{{ template.channel | capitalize }}, with the examples filled in; the product fills in each person's own values.</p>
-      {% if template.title %}<p><strong>{{ template.title }}</strong></p>{% endif %}<div class="post">{{ template.body }}</div>
-    {% elif content %}<div class="post">{{ content.body }}</div>{% endif %}
-    <form method="post" action="/decide/{{ token }}">
-      {% if purpose == 'reject' %}<label>Reason (optional)</label><input type="text" name="reason">{% endif %}
-      <p><button class="{{ 'primary' if purpose == 'approve' else 'danger' }}">{{ 'Approve' if purpose == 'approve' else 'Reject' }}</button>
-         <a href="/items/{{ item.id }}" style="margin-left:10px">Open in dashboard</a></p>
-    </form>
+  <h1 class="say smaller-say">{{ 'Say OK to this message?' if yes else 'Keep this message from going out?' }}</h1>
+  <p class="under">You decide as {{ actor }}.</p>
+  <div class="review">
+    <div class="reader">{% with pic = r.pic, card = r.card %}{% include "_reader.html" %}{% endwith %}</div>
+    <div class="verdict">
+      <h2>{{ r.card.what }}</h2>
+      {% if r.to %}<p class="fact">To {{ r.to }}</p>{% endif %}<p class="fact">{{ r.timing }}</p>
+      <div class="acts"><form method="post" action="{{ at }}/decide/{{ token }}">
+        {% if yes %}<button class="ok">{{ r.ok or 'OK' }}</button>
+        {% else %}<label for="reason">Why not? The planner learns from it.</label><input type="text" id="reason" name="reason" autocomplete="off"><button class="big">Don't send it</button>{% endif %}
+      </form></div>
+      {% if r.trial_note %}<p class="trial">{{ r.trial_note }}</p>{% endif %}
+      {% if r.notes %}<div class="look"><b>Look at this first</b><ul>{% for x in r.notes %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+      <p><a href="{{ at }}/items/{{ r.card.id }}">Everything about it</a></p>
+    </div>
+  </div>
   {% endif %}
-</div>
+</section>
 {% endblock %}

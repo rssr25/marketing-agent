@@ -29,35 +29,56 @@ FOOTER_TEXT = {
         "imprint": "Imprint",
         "privacy": "Privacy",
         "why": "Why you get this email",
+        "stop": "No more emails?",
+        "stop_text": "{name} stops sending you emails from this list.",
+        "stopped": "You are unsubscribed",
+        "stopped_text": "{name} sends you no more emails from this list.",
     },
     "de": {
         "unsubscribe": "Abmelden",
         "imprint": "Impressum",
         "privacy": "Datenschutz",
         "why": "Warum Sie diese E-Mail erhalten",
+        "stop": "Keine E-Mails mehr?",
+        "stop_text": "{name} schickt Ihnen dann keine E-Mails aus diesem Verteiler mehr.",
+        "stopped": "Sie sind abgemeldet",
+        "stopped_text": "{name} schickt Ihnen keine E-Mails aus diesem Verteiler mehr.",
     },
     "pt": {
         "unsubscribe": "Cancelar subscrição",
         "imprint": "Ficha técnica",
         "privacy": "Privacidade",
         "why": "Porque recebe este e-mail",
+        "stop": "Não quer mais e-mails?",
+        "stop_text": "{name} deixa de lhe enviar e-mails desta lista.",
+        "stopped": "Subscrição cancelada",
+        "stopped_text": "{name} já não lhe envia e-mails desta lista.",
     },
     "fr": {
         "unsubscribe": "Se désabonner",
         "imprint": "Mentions légales",
         "privacy": "Confidentialité",
         "why": "Pourquoi vous recevez cet e-mail",
+        "stop": "Plus d'e-mails ?",
+        "stop_text": "{name} ne vous enverra plus d'e-mails de cette liste.",
+        "stopped": "Désabonnement confirmé",
+        "stopped_text": "{name} ne vous enverra plus d'e-mails de cette liste.",
     },
     "es": {
         "unsubscribe": "Darse de baja",
         "imprint": "Aviso legal",
         "privacy": "Privacidad",
         "why": "Por qué recibes este correo",
+        "stop": "¿No quieres más correos?",
+        "stop_text": "{name} dejará de enviarte correos de esta lista.",
+        "stopped": "Baja confirmada",
+        "stopped_text": "{name} ya no te enviará correos de esta lista.",
     },
 }
 
 
 def footer_text(language: str) -> dict[str, str]:
+    """The words around an email that no model writes: its footer, and the page behind 'unsubscribe'."""
     return FOOTER_TEXT.get(language, FOOTER_TEXT["en"])
 
 

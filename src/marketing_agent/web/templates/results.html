@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}Results{% endblock %}
+{% macro n(value) %}{{ '{:,}'.format(value | int) if value == value | int else '{:,.1f}'.format(value) }}{% endmacro %}
+{% macro against(now, before) %}
+{%- if now > before %}{{ n(now - before) }} more than in the {{ days }} days before
+{%- elif now < before %}{{ n(before - now) }} fewer than in the {{ days }} days before
+{%- else %}as many as in the {{ days }} days before{% endif %}
+{%- endmacro %}
+{% block content %}
+{% set m = measured %}
+{% set thing = m.conversion_metric | replace('_', ' ') %}
+<section class="desk">
+  {% if m.has_conversions or m.previous_total %}
+  <h1 class="say">{{ n(m.total) }} {{ thing }}<br>in {{ days }} days</h1>
+  <p class="under">{% if ours %}{{ n(ours) }} of them came through your messages. {% endif %}In all that is {{ against(m.total, m.previous_total) }}. {{ words.count(sent, 'message') if sent else 'No message' }} went out in this time.</p>
+  {% elif sources %}
+  <h1 class="say">No {{ thing }} yet in the last {{ days }} days</h1>
+  <p class="under">{{ words.count(sent, 'message') if sent else 'No message' }} went out in this time. The numbers come from {{ words.join(sources) }}.</p>
+  {% else %}
+  <h1 class="say smaller-say">Your team cannot see yet what its messages bring</h1>
+  <p class="under">Show it how many {{ thing }} you get per day: from a spreadsheet, a web address or your database (docs/measurement.md, under <code>signals</code> in config.yaml). Then this page says which post and which email brought them, and the plan follows what works.</p>
+  {% endif %}
+  {% if m.has_conversions or m.previous_total or sources %}
+  <p class="periods">{% for p in periods %}<a href="?days={{ p }}"{% if p == days %} aria-current="true"{% endif %}>{{ p }} days</a>{% endfor %}</p>
+  {% endif %}
+
+  {% if bars %}
+  <h2 class="then">Where they came from</h2>
+  <div class="bars">{% for b in bars %}<div{% if not b.ours %} class="others"{% endif %}><span>{{ b.name }}</span><i style="width:{{ [b.width, 0.6] | max }}%"></i><b>{{ n(b.value) }}</b></div>{% endfor %}</div>
+  <p class="fine">Filled: through your messages. Outlined: other ways, or a link without a tag, so nobody can tell.</p>
+  {% endif %}
+
+  {% set brought = m.links | selectattr('signups') | list %}
+  {% if brought or m.emails %}
+  <div class="halves">
+    {% if brought %}
+    <div><h2>What brought them</h2>
+      <ul class="lines">{% for link in brought %}<li><a href="{{ at }}/items/{{ link['items'][0] }}">{{ link.titles | join('; ') | truncate(100) }}</a> <span>{{ n(link.signups) }} {{ thing }}, through {{ words.NETWORKS.get(link.source, link.source) }}</span></li>{% endfor %}</ul>
+      {% if m.unmatched %}<p class="fine">{{ n(m.unmatched) }} more came with a tag that no single message of yours has.</p>{% endif %}</div>
+    {% endif %}
+    {% if m.emails %}
+    <div><h2>How the emails did</h2>
+      <ul class="lines">{% for e in m.emails %}<li><a href="{{ at }}/items/{{ e.item_id }}">{{ e.title | truncate(90) }}</a>
+        <span>{{ e.when }}{% if e.stats.get('sent') is not none %}, to {{ n(e.stats['sent']) }}{% endif %}{% if e.open_rate is not none %} · {{ e.open_rate }}% opened{% endif %}{% if e.click_rate is not none %} · {{ e.click_rate }}% clicked{% endif %}{% if e.stats.get('unsubscribes') %} · {{ n(e.stats['unsubscribes']) }} unsubscribed{% endif %}{% if e.signups %} · {{ n(e.signups) }} {{ thing }}{% endif %}</span></li>{% endfor %}</ul>
+      <p class="fine">Many mail programs open emails on their own, so trust the clicks more.</p></div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  {% if reports %}
+  {% set last = reports[0] %}{% set said = last.data.get('analysis', {}) %}
+  <h2 class="then">What the Analyst says</h2>
+  <div class="says">
+    <p>{{ said.get('summary') or last.title }}</p>
+    {% if said.get('recommendations') %}<ul>{% for r in said['recommendations'] %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+    <p><a href="{{ at }}/reports/{{ last.id }}">The whole report, {{ last.period_start.strftime('%d %b') }} to {{ last.period_end.strftime('%d %b') }}</a></p>
+  </div>
+  {% if reports | length > 1 %}<details class="plain"><summary>Older reports</summary><ul class="lines">{% for r in reports[1:] %}<li><a href="{{ at }}/reports/{{ r.id }}">{{ r.title }}</a></li>{% endfor %}</ul></details>{% endif %}
+  {% endif %}
+
+  {% if numbers %}
+  <h2 class="then">Everything else that is counted</h2>
+  <ul class="lines">{% for name, v in numbers.items() %}<li><b>{{ n(v.this_period) }} {{ name | replace('_', ' ') }}</b> <span>{{ against(v.this_period, v.previous_period) }}</span>
+    {% if v.by_dimension | length > 1 %}<details class="plain"><summary>In detail</summary><dl class="facts">{% for k, x in v.by_dimension.items() %}<dt>{{ k }}</dt><dd>{{ n(x) }}</dd>{% endfor %}</dl></details>{% endif %}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endblock %}

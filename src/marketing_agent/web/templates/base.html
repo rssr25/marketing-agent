@@ -1,41 +1,48 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{% block language %}en{% endblock %}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}{{ project.name }}{% endblock %} · marketing-agent</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>{% if user and waiting %}({{ waiting }}) {% endif %}{% block title %}{{ project.name }}{% endblock %} · {{ look.name }}</title>
+<link rel="icon" href="data:image/svg+xml,{{ ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='" ~ look.color ~ "'/><text x='16' y='23' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='21' fill='" ~ look.button_text ~ "'>" ~ look.name[:1] | upper ~ "</text></svg>") | urlencode }}">
+<link rel="stylesheet" href="{{ at }}/static/style.css?v={{ assets_stamp }}">
+<style>:root { --brand: {{ look.color }}; --on-brand: {{ look.button_text }}; --brand-text: {{ look.link_color }}; }</style>
+<script src="{{ at }}/static/app.js?v={{ assets_stamp }}" defer></script>
 </head>
-<body>
-<header class="top"><div class="inner">
-  <a class="brand" href="/">{{ project.name }}</a>
+<body class="{% block body_class %}{% endblock %}">
+<a class="skip" href="#main">Skip to the page</a>
+{% if paused and user %}
+<div class="halt">
+  <p><strong>Paused.</strong> Nothing goes out, not even what you said OK to.</p>
+  {% if is_admin %}<form method="post" action="{{ at }}/resume"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Start sending again</button></form>{% endif %}
+</div>
+{% endif %}
+<header class="mast">
+  <{{ 'a href="' ~ at ~ '/"' | safe if user else 'span' }} class="mark{{ ' has-logo' if look.logo_url }}">
+    {%- if look.logo_url %}<img src="{{ look.logo_url }}" alt="{{ look.name }}">{% else %}{{ look.name }}{% endif -%}
+  </{{ 'a' if user else 'span' }}>
   {% if user %}
-  <nav>
-    <a href="/" {% if nav_counts.get('pending_approval') %}class="badge" data-count="{{ nav_counts.get('pending_approval') }}"{% endif %}>Queue</a>
-    <a href="/calendar">Calendar</a>
-    <a href="/candidates">Channels</a>
-    <a href="/signals">Signals</a>
-    <a href="/reports">Reports</a>
-    <a href="/jobs">Jobs</a>
-    <a href="/audit">Audit log</a>
+  <nav aria-label="Pages">
+    {% for key, label, href in rooms -%}
+    <a href="{{ at }}{{ href }}"{% if room == key %} aria-current="page"{% endif %}>{{ label }}{% if key == 'today' and waiting %}<sup>{{ waiting }}<span class="sr"> waiting</span></sup>{% endif %}</a>
+    {% endfor %}
   </nav>
-  <div class="who">
-    <span>{{ user.name or user.email }} · {{ user.role }}</span>
-    {% if auth_mode == 'password' %}
-    <form method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="small">Sign out</button></form>
-    {% endif %}
+  <div class="you">
+    {% if auth_mode != 'none' %}<span>{{ user.name or user.email }}</span>{% endif %}
+    {% if can_decide and not paused %}<form method="post" action="{{ at }}/pause"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet" title="Nothing goes out until you start again">Pause everything</button></form>{% endif %}
+    {% if auth_mode == 'password' %}<form method="post" action="{{ at }}/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">Sign out</button></form>{% endif %}
   </div>
   {% endif %}
-</div></header>
-<main>
-  {% if paused and user %}
-  <div class="banner paused"><span><strong>Publishing is paused.</strong> Nothing goes out until an admin resumes it.</span>
-    {% if user.role == 'admin' %}<form method="post" action="/resume"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Resume publishing</button></form>{% endif %}
-  </div>
-  {% endif %}
-  {% if msg %}<div class="banner msg">{{ msg }}</div>{% endif %}
-  {% block content %}{% endblock %}
+</header>
+{% if flash %}
+<div class="told{{ ' wrong' if flash.error }}" role="status">
+  <p>{{ flash.text }}</p>
+  {% if flash.undo %}<form method="post" action="{{ at }}{{ flash.undo[0] }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ flash.undo[1] }}</button></form>{% endif %}
+</div>
+{% endif %}
+{% if stamp %}<div hidden data-pulse="{{ at }}/pulse" data-stamp="{{ stamp }}"{% if working %} data-working{% endif %}{% if follow %} data-follow{% endif %}></div>{% endif %}
+<main id="main">
+{% block content %}{% endblock %}
 </main>
-<footer>marketing-agent {{ version }}</footer>
 </body>
 </html>

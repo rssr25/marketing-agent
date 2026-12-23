@@ -34,6 +34,21 @@ class ItemStatus(StrEnum):
     NEEDS_ATTENTION = "needs_attention"
 
 
+# How a message stands, as the end of a sentence: "this message is ...".
+STATUS_WORDS: dict[ItemStatus, str] = {
+    ItemStatus.PLANNED: "still to be written",
+    ItemStatus.CHECK_FAILED: "still with the writer",
+    ItemStatus.PENDING_APPROVAL: "waiting for an OK",
+    ItemStatus.SCHEDULED: "approved and waiting for its time",
+    ItemStatus.PUBLISHING: "going out right now",
+    ItemStatus.PUBLISHED: "already sent",
+    ItemStatus.HANDED_OFF: "already with the person who sends it",
+    ItemStatus.REJECTED: "already rejected",
+    ItemStatus.CANCELLED: "called off",
+    ItemStatus.FAILED: "not sent: sending it failed",
+    ItemStatus.NEEDS_ATTENTION: "waiting for someone's help",
+}
+
 ACTIVE_STATUSES = {
     ItemStatus.PLANNED,
     ItemStatus.CHECK_FAILED,
@@ -92,6 +107,9 @@ class Brief(BaseModel):
     source: Literal["planner", "moment", "trigger", "manual", "retention"] = "planner"
     ref: str | None = None
     notes: str = ""
+    asked: list[str] = Field(
+        default_factory=list, description="What people asked the writer to change, oldest first"
+    )
     template: dict[str, Any] | None = Field(
         default=None, description="For a retention message: the program and message it belongs to"
     )

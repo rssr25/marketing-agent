@@ -1,14 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Unsubscribe{% endblock %}
+{% block language %}{{ language }}{% endblock %}
+{% block title %}{{ t.unsubscribe }}{% endblock %}
 {% block content %}
-<div class="panel" style="max-width:560px;margin:40px auto">
+<section class="desk">
   {% if done %}
-    <h1>You are unsubscribed</h1>
-    <p>You will not receive further emails from {{ project.name }} on this list.</p>
+  <h1 class="say smaller-say">{{ t.stopped }}</h1>
+  <p class="under">{{ t.stopped_text.format(name=look.name) }}</p>
   {% else %}
-    <h1>Unsubscribe</h1>
-    <p>Stop receiving emails from {{ project.name }} on this list?</p>
-    <form method="post" action="/unsubscribe/{{ token }}"><button class="primary">Unsubscribe</button></form>
+  <h1 class="say smaller-say">{{ t.stop }}</h1>
+  <p class="under">{{ t.stop_text.format(name=look.name) }}</p>
+  <form method="post" action="{{ at }}/unsubscribe/{{ token }}"><button class="ok">{{ t.unsubscribe }}</button></form>
   {% endif %}
-</div>
+</section>
 {% endblock %}

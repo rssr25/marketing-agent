@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Places to reach{% endblock %}
+{% block content %}
+<section class="desk">
+  <p class="where"><a href="{{ at }}/plan">Plan</a></p>
+  <h1 class="say smaller-say">Places and people worth approaching</h1>
+  <p class="under">The Scout finds them; you decide what to do with them. Nobody is contacted automatically.</p>
+  <p class="periods">{% for key, name in statuses.items() %}<a href="?status={{ key }}"{% if key == status %} aria-current="true"{% endif %}>{{ name }}</a>{% endfor %}<a href="?status=all"{% if status == 'all' %} aria-current="true"{% endif %}>All</a></p>
+  <ul class="lines">
+    {% for c in rows %}
+    <li class="found"><div><a href="{{ c.url }}" rel="noopener noreferrer" target="_blank">{{ c.name }}</a>
+      <span>{{ c.category | replace('_', ' ') }}, fits {{ ['not at all', 'a little', 'somewhat', 'well', 'very well', 'perfectly'][[c.relevance, 5] | min] }}{% if status == 'all' %}. {{ statuses.get(c.status, c.status) }}{% endif %}</span>
+      {% if c.notes %}<p>{{ c.notes }}</p>{% endif %}{% if c.how_to %}<p><b>How:</b> {{ c.how_to }}</p>{% endif %}</div>
+      {% if can_decide %}<form method="post" action="{{ at }}/places/{{ c.id }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+        {% for key, name in statuses.items() if key not in (c.status, 'new') %}<button name="status" value="{{ key }}">{{ name }}</button>{% endfor %}</form>{% endif %}</li>
+    {% else %}<li>None here.{% if status == 'new' %} The Scout adds them when it is switched on and has a search service (docs/configuration.md).{% endif %}</li>{% endfor %}
+  </ul>
+</section>
+{% endblock %}

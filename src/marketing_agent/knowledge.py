@@ -9,7 +9,8 @@ Layout of the knowledge directory::
     assets.yaml       optional media library (images people made once, agents reuse)
     docs/*.md         optional extra context, included in full up to a size limit
 
-People own these files (ideally in git). Agents never write to them.
+People own these files (ideally in git). Agents never write to them. When a person confirms on the dashboard
+that a statement is true, :func:`add_claim` puts it into claims.md.
 """
 
 from __future__ import annotations
@@ -23,8 +24,10 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from marketing_agent.errors import ConfigError
+from marketing_agent.utm import find_urls
 
 MAX_DOC_CHARS = 12_000
+NO_CLAIMS = "(none yet)"
 
 
 class Organization(BaseModel):
@@ -102,10 +105,15 @@ class KnowledgeBase:
         org = self.facts.organization
         urls.update(u for u in (org.imprint_url, org.privacy_url) if u)
         urls.update(a.url for a in self.assets)
+        urls.update(find_urls(self.claims))
         return urls
 
     def known_dates(self) -> set[date]:
         return set(self.facts.dates.values())
+
+    def prose(self) -> str:
+        """Everything the files say in sentences: dates that are not listed under ``dates`` stand here."""
+        return "\n".join([*self.facts.facts, self.claims, self.faq, *self.docs.values()])
 
     def voice_for(self, language: str) -> str:
         return self.voice.get(language) or self.voice.get("", "")
@@ -189,3 +197,21 @@ def load_knowledge(root: Path) -> KnowledgeBase:
         assets=assets,
         docs=docs,
     )
+
+
+def add_claim(root: Path, claim: str) -> None:
+    """Add a statement a person vouches for to claims.md, where writer and checker read it from then on."""
+    path = root / "claims.md"
+    text = path.read_text(encoding="utf-8") if path.exists() else "# Approved claims\n"
+    text = text.replace(NO_CLAIMS, "").rstrip()
+    gap = "\n" if text.rsplit("\n", 1)[-1].startswith(("- ", "* ")) else "\n\n"
+    text = f"{text}{gap}- {' '.join(claim.split())}\n"
+    if len(text) > MAX_DOC_CHARS:
+        raise ConfigError(
+            f"{path.name} is full: only its first {MAX_DOC_CHARS:,} characters are read. Shorten it, or move "
+            "some of it to a file in knowledge/docs."
+        )
+    try:
+        path.write_text(text, encoding="utf-8")
+    except OSError as exc:
+        raise ConfigError(f"could not write {path}: {exc.strerror or exc}") from exc

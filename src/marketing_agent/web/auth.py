@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import secrets
+from urllib.parse import quote
 
 from fastapi import HTTPException, Request
 
@@ -65,7 +66,9 @@ def current_user(request: Request) -> UserConfig | None:
 def require_user(request: Request) -> UserConfig:
     user = current_user(request)
     if user is None:
-        raise HTTPException(status_code=303, headers={"Location": f"/login?next={request.url.path}"})
+        below = request.scope.get("root_path", "")
+        target = quote(request.url.path.removeprefix(below) or "/")
+        raise HTTPException(status_code=303, headers={"Location": f"{below}/login?next={target}"})
     return user
 
 
@@ -87,4 +90,4 @@ def csrf_token(request: Request) -> str:
 def check_csrf(request: Request, submitted: str | None) -> None:
     expected = request.session.get("csrf")
     if not expected or not submitted or not hmac.compare_digest(str(expected), submitted):
-        raise HTTPException(status_code=400, detail="the form expired; reload the page and try again")
+        raise HTTPException(status_code=400, detail="this page was open too long; reload it and try again")

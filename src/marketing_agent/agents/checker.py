@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 
 from marketing_agent.agents.base import context_block, language_name, render_prompt
 from marketing_agent.app import App
-from marketing_agent.channels.base import channel_max_length, channel_needs_media, channel_network
+from marketing_agent.channels.base import NETWORKS, channel_max_length, channel_needs_media, channel_network
 from marketing_agent.clock import to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import LLMError
@@ -219,49 +219,52 @@ class Checker:
             issues.append(Issue(code=code, severity=Severity.WARNING, message=message))
 
         if not content.body.strip():
-            err("empty", "the draft has no text")
+            err("empty", "It has no text.")
 
         if kind == ActionKind.RETENTION_MESSAGE:
             spec = spec_of(item.brief)
             if spec is None:
-                err("template", "this retention message has lost its program; plan it again", fixable=False)
+                err("template", "The program it belongs to is gone. Plan it again.", fixable=False)
                 return issues
             self._template_rules(spec, content, full_text, err, warn)
             # The other checks read the text without its variables: their example values are invented.
             full_text = VARIABLE.sub("…", full_text)
 
         # Length and structure per channel.
+        network = channel_network(self.cfg, item.channel) if item.channel in self.cfg.channels else None
+        place = NETWORKS.get(network or "", item.channel)
         if kind == ActionKind.SOCIAL_POST:
             limit = channel_max_length(self.cfg, item.channel) or 3000
             length = len(content.social_text())
             if length > limit:
-                err("too_long", f"post is {length} characters; {item.channel} allows {limit}")
+                err("too_long", f"The post has {length:,} characters; {place} takes {limit:,}.")
             if len(content.hashtags) > MAX_HASHTAGS:
-                warn("hashtags", f"{len(content.hashtags)} hashtags; keep it to {MAX_HASHTAGS} or fewer")
+                warn("hashtags", f"It has {len(content.hashtags)} hashtags. {MAX_HASHTAGS} are plenty.")
             if re.search(r"\*\*|__|^#{1,6}\s", content.body, re.MULTILINE):
-                warn("markdown", "social posts are plain text; Markdown symbols will show literally")
+                warn("markdown", "It uses Markdown signs such as ** or #. A post shows them as they are.")
         if kind in (ActionKind.EMAIL_CAMPAIGN, ActionKind.OUTREACH):
             subject = (content.subject or "").strip()
+            limit = self.cfg.checks.email_subject_max
             if not subject:
-                err("subject_missing", "email needs a subject")
-            elif len(subject) > self.cfg.checks.email_subject_max:
-                warn(
-                    "subject_long",
-                    f"subject is {len(subject)} characters (limit {self.cfg.checks.email_subject_max})",
-                )
+                err("subject_missing", "The email has no subject.")
+            elif len(subject) > limit:
+                warn("subject_long", f"The subject has {len(subject)} characters; the limit is {limit}.")
         template = spec_of(item.brief) if kind == ActionKind.RETENTION_MESSAGE else None
         if kind == ActionKind.EMAIL_CAMPAIGN or (template is not None and template.channel == "email"):
             org = self.app.kb.facts.organization
-            if not org.imprint_url or not org.address:
+            missing = [
+                f"organization.{name}" for name in ("address", "imprint_url") if not getattr(org, name)
+            ]
+            if missing:
                 err(
                     "footer_facts",
-                    "facts.yaml needs organization.imprint_url and organization.address for the email footer",
+                    f"Every email has to say who sends it. Add {' and '.join(missing)} to facts.yaml.",
                     fixable=False,
                 )
 
         # Placeholders.
         for match in _PLACEHOLDER.finditer(full_text):
-            err("placeholder", f"unfinished text: {match.group(0)!r}")
+            err("placeholder", f"There is unfinished text in it: {match.group(0)!r}.")
             break
 
         # Links.
@@ -271,38 +274,39 @@ class Checker:
         for url in urls:
             bare = strip_utm(url).rstrip("/")
             if not (domain_matches(host_of(url), allowed) or bare in known):
-                err("unknown_link", f"link not in the knowledge base or allowed domains: {url}")
+                err(
+                    "unknown_link",
+                    f"It links to {url}, which is neither in your facts nor on a site you allow.",
+                )
                 continue
             if url.startswith("http://"):
-                warn("insecure_link", f"use https: {url}")
+                warn("insecure_link", f"This link is not encrypted; use https: {url}")
             if verify_links:
                 problem = self._verify(url)
                 if problem:
                     issues.append(problem)
         cta = self.app.kb.link((item.brief or {}).get("cta_link"))
         if cta and strip_utm(cta).rstrip("/") not in {strip_utm(u).rstrip("/") for u in urls}:
-            warn("cta_missing", f"the call-to-action link is missing: {cta}")
+            warn("cta_missing", f"The link it should lead to is missing: {cta}")
         if content.cta_url and not (content.cta_label or "").strip():
             warn(
-                "button_label", "the button has no label: say in a few words what happens when it is pressed"
+                "button_label", "The button has no label. Say in a few words what happens when it is pressed."
             )
         elif len(content.cta_label or "") > MAX_BUTTON_LABEL:
             warn(
                 "button_label",
-                f"the button label has {len(content.cta_label or '')} characters; keep it under "
-                f"{MAX_BUTTON_LABEL}",
+                f"The button's label has {len(content.cta_label or '')} characters. Keep it under "
+                f"{MAX_BUTTON_LABEL}.",
             )
 
-        # Dates must come from the facts (or be the publish date / the moment's date).
+        # Dates must come from the project's own files: its knowledge base, or a moment of its plan.
         ref = to_local(item.scheduled_for, self.app.tz).date()
-        allowed_dates = set(self.app.kb.known_dates()) | {ref}
-        moment_ref = (item.brief or {}).get("ref")
-        for moment in self.app.season.moments:
-            if moment.id == moment_ref:
-                allowed_dates.add(moment.date)
+        allowed_dates = self.app.kb.known_dates() | {m.date for m in self.app.season.moments} | {ref}
+        allowed_dates |= {value for _, value in extract_dates(self.app.kb.prose(), ref)}
         for phrase, value in extract_dates(full_text, ref):
             if value not in allowed_dates:
-                message = f"date {phrase!r} ({value.isoformat()}) is not in facts.yaml"
+                meant = "" if str(value.year) in phrase else f" ({value.day} {value:%B %Y})"
+                message = f"It says {phrase!r}{meant}, a date that is neither in your facts nor in your plan."
                 if self.cfg.checks.allow_unknown_dates:
                     warn("unknown_date", message)
                 else:
@@ -313,9 +317,9 @@ class Checker:
             contact = (self.app.kb.facts.organization.contact_email or "").lower()
             for address in _EMAIL.findall(full_text):
                 if address.lower() != contact:
-                    err("personal_data", f"email address in a text that many people read: {address}")
+                    err("personal_data", f"Many people read this, and it shows an email address: {address}")
             if _PHONE.search(full_text):
-                warn("phone_number", "the text contains what looks like a phone number")
+                warn("phone_number", "It seems to contain a phone number.")
 
         # Generic phrasing.
         phrases = list(self.cfg.checks.banned_phrases)
@@ -326,19 +330,19 @@ class Checker:
         for phrase in dict.fromkeys(p.lower() for p in phrases):
             if phrase and phrase in lowered:
                 issues.append(
-                    Issue(code="banned_phrase", severity=severity, message=f"avoid the phrase {phrase!r}")
+                    Issue(code="banned_phrase", severity=severity, message=f"Avoid the phrase {phrase!r}.")
                 )
         if self.cfg.checks.builtin_style_rules and full_text.count("!") > 2:
-            warn("exclamations", f"{full_text.count('!')} exclamation marks; one is plenty")
+            warn("exclamations", f"It has {full_text.count('!')} exclamation marks. One is plenty.")
 
         # Media.
         for media in content.media:
             if media.asset_id and self.app.kb.asset(media.asset_id) is None:
-                err("unknown_asset", f"asset {media.asset_id} is not in assets.yaml")
+                err("unknown_asset", f"The image {media.asset_id} is not in your library (assets.yaml).")
             if not media.url.startswith("https://"):
-                err("media_url", f"media must be served over https: {media.url}")
+                err("media_url", f"Images have to come over https: {media.url}")
             if not media.alt:
-                warn("alt_text", "an image has no alt text")
+                warn("alt_text", "An image has no description for people who cannot see it.")
         if (
             item.channel in self.cfg.channels
             and channel_needs_media(self.cfg, item.channel)
@@ -347,8 +351,10 @@ class Checker:
             available = self.app.kb.assets_for(item.channel)
             err(
                 "media_required",
-                f"{channel_network(self.cfg, item.channel)} posts need an image from the asset library"
-                + ("" if available else f"; knowledge/assets.yaml has none for {item.channel}"),
+                f"{place} takes no post without an image."
+                + (
+                    "" if available else f" Your library (knowledge/assets.yaml) has none for {item.channel}."
+                ),
                 fixable=bool(available),
             )
         return issues
@@ -364,36 +370,38 @@ class Checker:
         if spec.minors and spec.channel in DIRECT_CHANNELS:
             err(
                 "minors",
-                f"{spec.channel} to {spec.audience}, an audience with children under 16: only in_app "
-                "may go to them",
+                f"There are children under 16 among {spec.audience_name or spec.audience}. Only messages "
+                "inside the product may go to them: no email, push or SMS.",
                 fixable=False,
             )
         declared = spec.variable_names()
         unknown = [name for name in used_variables(text) if name not in declared]
         if unknown:
-            offer = ", ".join(declared) if declared else "none: this program has no variables"
+            offer = f"only {', '.join(declared)}" if declared else "nothing: this program has no variables"
             err(
                 "unknown_variable",
-                f"the product cannot fill {', '.join(unknown)}; the variables it fills are {offer}",
+                f"Your product cannot fill in {', '.join(unknown)}. It fills in {offer}.",
             )
         title = fill(content.subject or "", spec)
         body = fill(content.body, spec)
         if spec.channel == "email" and not title.strip():
-            err("subject_missing", "email needs a subject")
+            err("subject_missing", "The email has no subject.")
         if spec.channel == "sms" and title.strip():
-            err("title", "an SMS has no title; put everything into the text")
+            err("title", "An SMS has no title. Put everything into the text.")
         if spec.max_title and len(title) > spec.max_title:
             err(
                 "too_long",
-                f"title is {len(title)} characters with the examples filled in; at most {spec.max_title}",
+                f"The title has {len(title)} characters with the examples filled in; the limit is "
+                f"{spec.max_title}.",
             )
         if spec.max_body and len(body) > spec.max_body:
             err(
                 "too_long",
-                f"text is {len(body)} characters with the examples filled in; at most {spec.max_body}",
+                f"The text has {len(body)} characters with the examples filled in; the limit is "
+                f"{spec.max_body}.",
             )
         if spec.channel != "email" and re.search(r"\*\*|__|^#{1,6}\s|\]\(", content.body, re.MULTILINE):
-            warn("markdown", f"{spec.channel} messages are plain text; Markdown symbols will show literally")
+            warn("markdown", "It uses Markdown signs such as ** or #. This message shows them as they are.")
 
     def _verify(self, url: str) -> Issue | None:
         if url in self._link_cache:
@@ -410,13 +418,13 @@ class Checker:
                     result = Issue(
                         code="broken_link",
                         severity=Severity.ERROR,
-                        message=f"link returns HTTP {response.status_code}: {url}",
+                        message=f"This link does not work (HTTP {response.status_code}): {url}",
                     )
         except httpx.HTTPError as exc:
             result = Issue(
                 code="link_unverified",
                 severity=Severity.WARNING,
-                message=f"could not reach {url} ({exc.__class__.__name__})",
+                message=f"Could not open {url} to check it ({exc.__class__.__name__}).",
             )
         self._link_cache[url] = result
         return result
@@ -445,6 +453,7 @@ class Checker:
                     "language": item.language,
                     "brief": item.brief,
                 },
+                "plan_dates": {m.date.isoformat(): m.title for m in self.app.season.moments},
                 "draft": content.model_dump(mode="json"),
             }
         )
@@ -459,7 +468,7 @@ class Checker:
                     code="review_unavailable",
                     severity=Severity.WARNING,
                     source="llm",
-                    message="the model review could not run; read this draft with extra care",
+                    message="The check for meaning could not run. Read this draft with extra care.",
                 )
             ]
         return [
