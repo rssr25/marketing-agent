@@ -21,6 +21,23 @@ def test_channel_override(make_app):
     assert app.policy.autonomy_for(ActionKind.SOCIAL_POST, "linkedin") == Autonomy.ONE_TAP
 
 
+def test_whoever_plans_knows_the_rules(make_app):
+    rules = {
+        "caps": [{"channel": "linkedin", "kind": "social_post", "max_items": 1, "per_days": 2}],
+        "audience_cooldown_days": 7,
+        "quiet_hours": {"start": "21:00", "end": "07:00"},
+        "blocked_weekdays": {"email_campaign": ["sat", "sun"]},
+        "blackout_dates": ["2027-03-26"],
+    }
+    assert make_app({"policy": rules}).policy.in_words() == [
+        "at most 1 social_post per 2 day(s) on linkedin",
+        "at least 7 days between two emails to the same audience",
+        "nothing between 21:00 and 07:00",
+        "no email_campaign on sat, sun",
+        "nothing on 2027-03-26",
+    ]
+
+
 def test_quiet_hours_move_to_morning(app):
     late = datetime(2027, 3, 2, 21, 30, tzinfo=UTC)  # 22:30 Berlin
     moved = app.policy.next_allowed_time(ActionKind.SOCIAL_POST, late)

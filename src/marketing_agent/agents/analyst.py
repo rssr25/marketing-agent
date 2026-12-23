@@ -24,7 +24,7 @@ from marketing_agent.measurement import (
     results,
     tags_for,
 )
-from marketing_agent.models import SENT_STATUSES, ItemStatus
+from marketing_agent.models import SENT_STATUSES, TROUBLE_STATUSES, ItemStatus
 from marketing_agent.signals import summarize
 
 
@@ -70,9 +70,7 @@ class Analyst:
                 )
             )
             failed = session.scalars(
-                select(ItemRow.id).where(
-                    ItemRow.status.in_([ItemStatus.FAILED.value, ItemStatus.NEEDS_ATTENTION.value])
-                )
+                select(ItemRow.id).where(ItemRow.status.in_([s.value for s in TROUBLE_STATUSES]))
             ).all()
         by_channel = Counter(i.channel for i in published)
         published_list = [

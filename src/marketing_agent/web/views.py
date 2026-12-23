@@ -24,7 +24,14 @@ from marketing_agent.db import AuditRow, CandidateRow, ItemRow, JobRunRow, Repor
 from marketing_agent.knowledge import Asset
 from marketing_agent.languages import language_name
 from marketing_agent.measurement import STATS_SOURCE, Results, metric_name, results
-from marketing_agent.models import SENT_STATUSES, ActionKind, Autonomy, Content, ItemStatus
+from marketing_agent.models import (
+    SENT_STATUSES,
+    TROUBLE_STATUSES,
+    ActionKind,
+    Autonomy,
+    Content,
+    ItemStatus,
+)
 from marketing_agent.pictures import library_for
 from marketing_agent.rendering import RenderedEmail, markdown_to_text, render_email
 from marketing_agent.repository import content_of, list_items, report_of, status_counts
@@ -35,7 +42,6 @@ from marketing_agent.web.skyline import Year, skyline
 
 ROAD_DAYS = 14
 JOB_LEASE = timedelta(minutes=30)  # a run without an end after this long was interrupted
-TROUBLE = (ItemStatus.FAILED, ItemStatus.NEEDS_ATTENTION)
 WRITING = (ItemStatus.PLANNED, ItemStatus.CHECK_FAILED)
 GOING = (ItemStatus.SCHEDULED, ItemStatus.PUBLISHING)
 # Rules whose objection ends when someone puts what the message says among the facts.
@@ -190,7 +196,7 @@ class Views:
             return "writing", "is", "being written again"
         if status == ItemStatus.PENDING_APPROVAL:
             return "waiting", "", "needs an OK"
-        if status in TROUBLE:
+        if status in TROUBLE_STATUSES:
             if status == ItemStatus.FAILED:
                 return "trouble", "", "did not go out"
             return "trouble", "", "needs a picture" if _lacks_a_picture(item) else "needs help"
@@ -328,7 +334,7 @@ class Views:
                 if spec
                 else "OK, send it"
             )
-        if out.late or status in TROUBLE:
+        if out.late or status in TROUBLE_STATUSES:
             out.suggested = self._next_slot(session, item)
         if card.trial and card.tone in ("waiting", "going", "writing"):
             what_happens = "handed over" if spec else "sent"

@@ -17,7 +17,7 @@ Run `marketing-agent doctor` after every change; `--online` also tests credentia
 | `public_base_url` | `http://localhost:8765` | Base for links in notifications and unsubscribe links. |
 | `secret_key` | required | At least 16 characters; signs approval links and sessions. |
 | `data_dir` | `./data` | Outbox, reports, SQLite database. |
-| `horizon_days` | 14 | How far ahead the planner plans. |
+| `horizon_days` | 14 | How far ahead the planner looks. It plans a week once all of its days are in sight. |
 | `paused` | false | Config-level kill switch (the dashboard/CLI switch is separate). |
 
 ## `llm`
@@ -302,6 +302,13 @@ triggers:
     cooldown_days: 7
     phases: [announce]
 ```
+
+`weekly_budget` is how much of each kind (`social_post`, `email_campaign`, `outreach` for personal emails) a phase
+may bring in a calendar week, on all channels together. Everything in that week counts against it: moments,
+triggers, what waits for an OK or for help, and what has gone out. A rejected message frees its place. The
+planner runs every day, but asks the model only while a week in sight still has room. It fills days from
+tomorrow on, because someone has to read each message before it goes out, so set the numbers to what your team
+can carry. Days outside every phase, and phases without a budget, get nothing but moments and triggers.
 
 `why` is optional on phases and moments. The planner model sees a phase's `why` next to its goal, and a moment's
 `why` becomes the reason shown on the items it creates. `marketing-agent onboard` fills both in.

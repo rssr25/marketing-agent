@@ -53,7 +53,7 @@ needs_attention ◀──edit─────┘   draft_only items: approve ─�
 | Job | Default schedule | What it does |
 | --- | --- | --- |
 | `signals` | 02:00 daily | Import metrics for the lookback window and the statistics of recent email campaigns (idempotent upsert). |
-| `plan` | 02:30 daily | Create items for the planning horizon, and a template item for each new or changed retention message. |
+| `plan` | 02:30 daily | Create items week by week, up to each week's budget, as far as the planning horizon reaches, and a template item for each new or changed retention message. |
 | `prepare` | every 15 min | Write, check, rewrite, submit for approval, notify. |
 | `publish` | every 5 min | Send due, approved items; hand approved retention templates to the product. |
 | `analyst` | Monday 08:00 | Weekly report to the dashboard, a Markdown file, and notifiers. |

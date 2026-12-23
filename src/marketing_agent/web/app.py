@@ -33,7 +33,14 @@ from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ContactRow, ItemRow, JobRunRow, ReportRow, utcnow
 from marketing_agent.errors import ApprovalError, ConfigError, MarketingAgentError, NotFoundError
 from marketing_agent.measurement import metric_name
-from marketing_agent.models import WAITING_FOR_DRAFT, ActionKind, CheckReport, Content, ItemStatus
+from marketing_agent.models import (
+    TROUBLE_STATUSES,
+    WAITING_FOR_DRAFT,
+    ActionKind,
+    CheckReport,
+    Content,
+    ItemStatus,
+)
 from marketing_agent.pictures import library_for, limits_for, problem_with
 from marketing_agent.pipeline import JOBS, Pipeline
 from marketing_agent.rendering import EmailLook, footer_text, page_markdown_to_html
@@ -56,7 +63,7 @@ from marketing_agent.web.auth import (
     require_user,
     verify_password,
 )
-from marketing_agent.web.views import TROUBLE, Views
+from marketing_agent.web.views import Views
 
 log = logging.getLogger(__name__)
 HERE = Path(__file__).parent
@@ -224,7 +231,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
             "is_admin": user is not None and user.role == "admin",
             "csrf": csrf_token(request),
             "paused": paused,
-            "waiting": sum(counts.get(s.value, 0) for s in (ItemStatus.PENDING_APPROVAL, *TROUBLE)),
+            "waiting": sum(counts.get(s.value, 0) for s in (ItemStatus.PENDING_APPROVAL, *TROUBLE_STATUSES)),
             "auth_mode": cfg.auth.mode,
             "flash": request.session.pop("flash", None),
             "room": None,

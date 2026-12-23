@@ -4,7 +4,7 @@ Four sources, in this order:
 1. moments from the season plan (dated, written by people) become items deterministically;
 2. triggers fire when a signal crosses a threshold;
 3. each message of an active retention program becomes a template item, once per language and version;
-4. the model proposes actions for the remaining weekly budget of the current phase.
+4. the model proposes actions for what is left of the weekly budgets, week by week.
 
 Every proposal passes the policy engine (timing, caps, cooldowns) before it becomes an item.
 """
@@ -12,9 +12,11 @@ Every proposal passes the policy engine (timing, caps, cooldowns) before it beco
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from itertools import groupby
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -29,7 +31,7 @@ from marketing_agent.db import ItemRow
 from marketing_agent.languages import language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.measurement import STATS_SOURCE, metric_name, results
-from marketing_agent.models import ACTIVE_STATUSES, COMMITTED_STATUSES, ActionKind, Brief, ItemStatus
+from marketing_agent.models import COMMITTED_STATUSES, OPEN_STATUSES, ActionKind, Brief, ItemStatus
 from marketing_agent.repository import transition
 from marketing_agent.retention import spec_for
 from marketing_agent.season import Phase
@@ -59,6 +61,15 @@ class PlanOutput(BaseModel):
 
 
 @dataclass
+class Week:
+    """The days ahead in one calendar week that belong to one phase, and what they may still take."""
+
+    phase: Phase
+    days: list[date]
+    left: dict[str, int]
+
+
+@dataclass
 class PlanResult:
     created: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
@@ -80,9 +91,8 @@ class Planner:
         self._moments(result, now, today, horizon_end)
         self._triggers(result, now, today)
         self._retention(result, now)
-        phase = self.app.season.phase_at(today)
-        if phase is not None and len(result.created) < self.cfg.policy.max_new_items_per_run:
-            self._model(result, now, today, horizon_end, phase)
+        if len(result.created) < self.cfg.policy.max_new_items_per_run:
+            self._model(result, now, today, self._weeks(today, horizon_end))
         return result
 
     # ------------------------------------------------------------------ helpers
@@ -116,17 +126,18 @@ class Planner:
         brief: Brief,
         dedupe_key: str | None,
         enforce_volume: bool = True,
-    ) -> None:
+    ) -> bool:
+        """Put it into the plan, if the rules allow it. Returns whether it is in there now."""
         label = f"{kind.value} on {channel} ({language}) at {when:%Y-%m-%d %H:%M} UTC"
         if len(result.created) >= self.cfg.policy.max_new_items_per_run:
             result.skipped.append(f"{label}: max_new_items_per_run reached")
-            return
+            return False
         with self.app.db.session() as session:
             if (
                 dedupe_key
                 and session.scalars(select(ItemRow.id).where(ItemRow.dedupe_key == dedupe_key)).first()
             ):
-                return
+                return False
             decision = self.app.policy.evaluate(
                 session,
                 kind=kind,
@@ -140,7 +151,7 @@ class Planner:
                 audit.record(
                     session, "agent:planner", "plan.skipped", None, label=label, reasons=decision.reasons
                 )
-                return
+                return False
             item = ItemRow(
                 kind=kind.value,
                 channel=channel if kind != ActionKind.OUTREACH else "outreach",
@@ -167,6 +178,7 @@ class Planner:
                 scheduled_for=decision.when,
             )
             result.created.append(item.id)
+            return True
 
     # ------------------------------------------------------------------ 1. moments
 
@@ -300,14 +312,13 @@ class Planner:
             )
 
     def _cancel_outdated(self, result: PlanResult, wanted: set[str]) -> None:
-        open_statuses = ACTIVE_STATUSES | {ItemStatus.NEEDS_ATTENTION}
         with self.app.db.session() as session:
             outdated = [
                 (row.id, ItemStatus(row.status))
                 for row in session.scalars(
                     select(ItemRow).where(
                         ItemRow.kind == ActionKind.RETENTION_MESSAGE.value,
-                        ItemRow.status.in_([s.value for s in open_statuses]),
+                        ItemRow.status.in_([s.value for s in OPEN_STATUSES]),
                     )
                 )
                 if row.dedupe_key not in wanted
@@ -332,25 +343,50 @@ class Planner:
 
     # ------------------------------------------------------------------ 4. model
 
-    def _budget(self, phase: Phase, today: date) -> dict[str, int]:
-        week_start = today - timedelta(days=today.weekday())
-        start = local_to_utc(datetime.combine(week_start, datetime.min.time()), self.app.tz)
-        end = start + timedelta(days=7)
-        statuses = [s.value for s in ACTIVE_STATUSES | COMMITTED_STATUSES]
+    def _weeks(self, today: date, horizon_end: date) -> list[Week]:
+        """The days to plan by calendar week and phase, each with what is left of its phase's weekly budget.
+        They start tomorrow, because someone has to read a message before it goes out. A week ahead comes up
+        once all of it is in sight, so that it is planned as a whole."""
+        this_monday = today - timedelta(days=today.weekday())
+        start = local_to_utc(datetime.combine(this_monday, datetime.min.time()), self.app.tz)
+        statuses = [s.value for s in OPEN_STATUSES | COMMITTED_STATUSES]
         with self.app.db.session() as session:
-            kinds = session.scalars(
-                select(ItemRow.kind).where(
-                    ItemRow.status.in_(statuses), ItemRow.scheduled_for >= start, ItemRow.scheduled_for < end
+            taken = [
+                (kind, to_local(when, self.app.tz).date())
+                for kind, when in session.execute(
+                    select(ItemRow.kind, ItemRow.scheduled_for).where(
+                        ItemRow.status.in_(statuses), ItemRow.scheduled_for >= start
+                    )
                 )
-            ).all()
-        return {
-            kind: max(0, limit - sum(1 for k in kinds if k == kind))
-            for kind, limit in phase.weekly_budget.items()
-        }
+            ]
 
-    def _model(self, result: PlanResult, now: datetime, today: date, horizon_end: date, phase: Phase) -> None:
-        budget = self._budget(phase, today)
-        if not any(budget.values()):
+        def part_of(day: date) -> tuple[date, Phase | None]:
+            return day - timedelta(days=day.weekday()), self.app.season.phase_at(day)
+
+        def room(kind: str, limit: int, since: date, until: date) -> int:
+            share = math.ceil(limit * ((until - since).days + 1) / 7)
+            return max(0, share - sum(1 for k, day in taken if k == kind and since <= day <= until))
+
+        weeks: list[Week] = []
+        ahead = [today + timedelta(days=n + 1) for n in range((horizon_end - today).days)]
+        for (monday, phase), run in groupby(ahead, key=part_of):
+            if phase is None:
+                continue
+            days = list(run)
+            since, until = max(monday, phase.start), min(monday + timedelta(days=6), phase.end)
+            if until > horizon_end and since > today:
+                continue
+            # Started late, a week does not get everything crammed into its last days.
+            left = {
+                kind: min(room(kind, limit, since, until), room(kind, limit, days[0], days[-1]))
+                for kind, limit in phase.weekly_budget.items()
+            }
+            weeks.append(Week(phase, days, left))
+        return weeks
+
+    def _model(self, result: PlanResult, now: datetime, today: date, weeks: list[Week]) -> None:
+        weeks = [week for week in weeks if any(week.left.values())]
+        if not weeks:
             return
         enabled = self.cfg.outbound_channels()
         channels = [
@@ -364,7 +400,7 @@ class Planner:
                 "audience_descriptions": {k: a.description for k, a in conf.audiences.items()},
             }
             for name, conf in enabled.items()
-            if not phase.channels or name in phase.channels
+            if any(not week.phase.channels or name in week.phase.channels for week in weeks)
         ]
         with self.app.db.session() as session:
             recent = list(
@@ -401,15 +437,20 @@ class Planner:
                 end=today - timedelta(days=1),
             )
         kb = self.app.kb
-        days = [f"{today + timedelta(days=n):%Y-%m-%d %A}" for n in range((horizon_end - today).days + 1)]
         context = {
-            "today": days[0],
-            "horizon": days,
+            "today": f"{today:%Y-%m-%d %A}",
+            "weeks": [
+                {
+                    "days": [f"{day:%Y-%m-%d %A}" for day in week.days],
+                    "phase": week.phase.model_dump(mode="json", exclude={"weekly_budget"}),
+                    "budget_left": week.left,
+                }
+                for week in weeks
+            ],
+            "rules": self.app.policy.in_words(),
             "timezone": self.cfg.project.timezone,
             "languages": self.cfg.project.languages,
             "product": kb.facts.product.name,
-            "phase": phase.model_dump(mode="json"),
-            "budget_remaining": budget,
             "channels": channels,
             "links": kb.facts.links,
             "recent_items": recent_items,
@@ -423,69 +464,59 @@ class Planner:
             org=kb.facts.organization.name,
             team_language=language_name(str(self.cfg.project.default_language)),
             timezone=self.cfg.project.timezone,
+            at_most=self.cfg.policy.max_new_items_per_run - len(result.created),
             knowledge=kb.prompt_context(internal=True),
         )
         plan = complete_json(
             self.app.llm.for_role("planner"), system=system, user=context_block(context), schema=PlanOutput
         )
-        remaining = dict(budget)
         for action in plan.actions:
-            label = f"{action.kind} on {action.channel}"
-            problem = self._validate(action, enabled, phase, today, horizon_end, remaining)
-            if problem:
-                result.skipped.append(f"{label}: {problem}")
+            when = local_to_utc(action.scheduled_for, self.app.tz)
+            day = to_local(when, self.app.tz).date()
+            week = next((week for week in weeks if day in week.days), None)
+            problem = self._validate(action, enabled, week)
+            if problem or week is None:
+                result.skipped.append(f"{action.kind} on {action.channel}: {problem}")
                 continue
-            remaining[action.kind] = remaining.get(action.kind, 0) - 1
-            when = (
-                local_to_utc(action.scheduled_for.replace(tzinfo=None), self.app.tz)
-                if action.scheduled_for.tzinfo is None
-                else action.scheduled_for
+            brief = Brief(
+                intent=action.intent,
+                angle=action.angle,
+                reason=action.reason,
+                cta_link=action.cta_link,
+                source="planner",
+                notes=action.recipient or "",
             )
-            self._create(
+            if self._create(
                 result,
                 kind=ActionKind(action.kind),
                 channel=action.channel,
                 audience=action.audience,
                 language=action.language,
                 when=max(when, now + timedelta(minutes=30)),
-                brief=Brief(
-                    intent=action.intent,
-                    angle=action.angle,
-                    reason=action.reason,
-                    cta_link=action.cta_link,
-                    source="planner",
-                    notes=action.recipient or "",
-                ),
+                brief=brief,
                 dedupe_key=None,
-            )
+            ):
+                week.left[action.kind] -= 1
 
     def _validate(
         self,
         action: PlannedAction,
         enabled: Mapping[str, object],
-        phase: Phase,
-        today: date,
-        horizon_end: date,
-        remaining: dict[str, int],
+        week: Week | None,
     ) -> str | None:
-        if remaining.get(action.kind, 0) <= 0:
-            return "no budget left for this kind this week"
+        if week is None:
+            return f"{action.scheduled_for:%Y-%m-%d} is not one of the days to plan"
+        if week.left.get(action.kind, 0) <= 0:
+            return "no budget left for this kind that week"
         if action.language not in self.cfg.project.languages:
             return f"language {action.language} is not configured"
-        local_day = (
-            action.scheduled_for.date()
-            if action.scheduled_for.tzinfo is None
-            else to_local(action.scheduled_for, self.app.tz).date()
-        )
-        if not today <= local_day <= horizon_end:
-            return "outside the planning horizon"
         if action.cta_link and self.app.kb.link(action.cta_link) is None:
             return f"unknown cta_link {action.cta_link!r}"
         if action.kind == "outreach":
             return None
         if action.channel not in enabled:
             return "unknown or disabled channel"
-        if phase.channels and action.channel not in phase.channels:
+        if week.phase.channels and action.channel not in week.phase.channels:
             return "channel not active in this phase"
         conf = self.cfg.channels[action.channel]
         expected = "email" if action.kind == "email_campaign" else "social"

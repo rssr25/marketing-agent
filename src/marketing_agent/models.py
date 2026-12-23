@@ -56,6 +56,10 @@ ACTIVE_STATUSES = {
     ItemStatus.SCHEDULED,
     ItemStatus.PUBLISHING,
 }
+# Items that cannot go out until a person helps. They keep their place in the plan meanwhile.
+TROUBLE_STATUSES = {ItemStatus.FAILED, ItemStatus.NEEDS_ATTENTION}
+# Items that may still go out.
+OPEN_STATUSES = ACTIVE_STATUSES | TROUBLE_STATUSES
 # Items the writer still has to draft.
 WAITING_FOR_DRAFT = {ItemStatus.PLANNED, ItemStatus.CHECK_FAILED}
 # Items that went out: sent, or taken by the person who sends them. ``published_at`` says when.

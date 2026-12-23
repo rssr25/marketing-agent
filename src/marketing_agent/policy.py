@@ -17,9 +17,9 @@ from sqlalchemy.orm import Session
 from marketing_agent.clock import ensure_utc
 from marketing_agent.config import WEEKDAYS, AppConfig
 from marketing_agent.models import (
-    ACTIVE_STATUSES,
     COMMITTED_STATUSES,
     MAX_AUTONOMY,
+    OPEN_STATUSES,
     ActionKind,
     Autonomy,
     ItemStatus,
@@ -42,6 +42,22 @@ class PolicyEngine:
         self.cfg = cfg
         self.policy = cfg.policy
         self.tz = ZoneInfo(cfg.project.timezone)
+
+    def in_words(self) -> list[str]:
+        """The timing and volume rules for whoever plans, who then proposes nothing that they turn down."""
+        rules = [
+            f"at most {cap.max_items} {cap.kind or 'message'} per {cap.per_days} day(s) on {cap.channel}"
+            for cap in self.policy.caps
+        ]
+        if days := self.policy.audience_cooldown_days:
+            rules.append(f"at least {days} days between two emails to the same audience")
+        if quiet := self.policy.quiet_hours:
+            rules.append(f"nothing between {quiet.start:%H:%M} and {quiet.end:%H:%M}")
+        for kind, weekdays in self.policy.blocked_weekdays.items():
+            rules.append(f"no {'message' if kind == '*' else kind} on {', '.join(weekdays)}")
+        if self.policy.blackout_dates:
+            rules.append(f"nothing on {', '.join(str(day) for day in self.policy.blackout_dates)}")
+        return rules
 
     # ------------------------------------------------------------------ autonomy
 
@@ -126,7 +142,7 @@ class PolicyEngine:
 
         statuses: set[ItemStatus] = set(COMMITTED_STATUSES)
         if include_pending:
-            statuses |= ACTIVE_STATUSES
+            statuses |= OPEN_STATUSES
 
         for rule in self.policy.caps:
             if rule.kind and rule.kind != kind.value:

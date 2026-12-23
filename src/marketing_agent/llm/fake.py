@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from marketing_agent.config import LLMProviderConfig
@@ -65,11 +65,12 @@ class FakeProvider(LLMProvider):
 
     def _planner(self, ctx: dict[str, Any]) -> dict[str, Any]:
         actions: list[dict[str, Any]] = []
-        budget = ctx.get("budget_remaining", {})
-        today = date.fromisoformat(ctx.get("today", date.today().isoformat())[:10])  # "2027-03-02 Tuesday"
+        week = ctx["weeks"][0]
+        soon = date.fromisoformat(week["days"][0][:10])  # "2027-03-02 Tuesday"
+        budget = dict(week["budget_left"])
         language = (ctx.get("languages") or ["en"])[0]
         product = ctx.get("product", "our product")
-        allowed = set(ctx.get("phase", {}).get("channels") or [])
+        allowed = set(week["phase"]["channels"])
         proposed: set[str] = set()
         for channel in ctx.get("channels", []):
             if allowed and channel["name"] not in allowed:
@@ -77,7 +78,7 @@ class FakeProvider(LLMProvider):
             kind = "social_post" if channel["kind"] == "social" else "email_campaign"
             if budget.get(kind, 0) <= 0 or kind in proposed:
                 continue
-            when = datetime.combine(today + timedelta(days=1), datetime.min.time()).replace(hour=10)
+            when = datetime.combine(soon, time(10))
             action: dict[str, Any] = {
                 "kind": kind,
                 "channel": channel["name"],
