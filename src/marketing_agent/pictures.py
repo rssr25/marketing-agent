@@ -5,18 +5,23 @@ from __future__ import annotations
 
 import textwrap
 from dataclasses import dataclass, replace
+from datetime import date, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
 import httpx
 import yaml
+from sqlalchemy import select
 
 from marketing_agent.channels.base import NETWORKS, channel_network
+from marketing_agent.clock import to_local
+from marketing_agent.db import ItemRow
 from marketing_agent.errors import ConfigError
 from marketing_agent.http import USER_AGENT
 from marketing_agent.knowledge import Asset, assets_in
-from marketing_agent.models import ActionKind
+from marketing_agent.models import ActionKind, ItemStatus
+from marketing_agent.repository import content_of
 from marketing_agent.text import slug
 
 if TYPE_CHECKING:
@@ -27,6 +32,7 @@ NEW_LIBRARY = """\
 # Pictures your team may use. The address has to open the picture itself, for anyone. alt says what it
 # shows, for people who cannot see it. channels limits a picture to some channels; leave it out to allow all.
 """
+REST_DAYS = 14  # until the team shows a picture again to the same people
 FIRST_BYTES = 512 * 1024  # a JPEG says its size behind its metadata, which can hold a preview picture
 MB = 1_000_000
 
@@ -162,6 +168,49 @@ def library_for(app: App, kind: str, channel: str) -> list[Asset]:
     limits = limits_for(app.cfg, kind, channel)
     fits = (a for a in app.kb.assets if not a.channels or channel in a.channels)
     return [a for a in fits if refusal(PictureFile(kind_of(a.url)), limits) is None]
+
+
+def _shown(app: App, channel: str, language: str, *, but: str = "") -> dict[str, list[date]]:
+    """When people saw each picture on a channel lately, or will see it: what waits for an OK counts too.
+    ``but`` is the message that looks for a picture."""
+    days: dict[str, list[date]] = {}
+    with app.db.session() as session:
+        rows = session.scalars(
+            select(ItemRow).where(
+                ItemRow.channel == channel,
+                ItemRow.language == language,
+                ItemRow.id != but,
+                ItemRow.scheduled_for > app.clock.now() - timedelta(days=REST_DAYS),
+                ItemRow.status.not_in([ItemStatus.REJECTED.value, ItemStatus.CANCELLED.value]),
+                ItemRow.content.is_not(None),
+            )
+        )
+        for row in rows:
+            content = content_of(row)
+            for picture in content.media if content else []:
+                if picture.asset_id:
+                    days.setdefault(picture.asset_id, []).append(to_local(row.scheduled_for, app.tz).date())
+    return days
+
+
+def offered(app: App, item: ItemRow) -> list[Asset]:
+    """The pictures the team may choose from for a message: none that the same people see less than
+    ``REST_DAYS`` days before or after it. A person may take any of the library."""
+    day = to_local(item.scheduled_for, app.tz).date()
+    shown = _shown(app, item.channel, item.language, but=item.id)
+    return [
+        asset
+        for asset in library_for(app, item.kind, item.channel)
+        if all(abs((day - other).days) >= REST_DAYS for other in shown.get(asset.id, []))
+    ]
+
+
+def free_from(app: App, channel: str, language: str) -> dict[str, date]:
+    """From which day on the team may show each picture on a channel again; those shown lately only."""
+    return {
+        asset_id: max(days) + timedelta(days=REST_DAYS)
+        for asset_id, days in _shown(app, channel, language).items()
+    }
 
 
 def problem_with(address: str, limits: Limits) -> str | None:

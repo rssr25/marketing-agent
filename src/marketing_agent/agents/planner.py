@@ -39,7 +39,7 @@ from marketing_agent.models import (
     Brief,
     ItemStatus,
 )
-from marketing_agent.pictures import library_for
+from marketing_agent.pictures import REST_DAYS, free_from, library_for
 from marketing_agent.repository import report_of, transition
 from marketing_agent.retention import spec_for
 from marketing_agent.season import Phase
@@ -550,6 +550,7 @@ class Planner:
             team_language=language_name(str(self.cfg.project.default_language)),
             timezone=self.cfg.project.timezone,
             at_most=self.cfg.policy.max_new_items_per_run - len(result.created),
+            rest_days=REST_DAYS,
             knowledge=kb.prompt_context(internal=True),
         )
         plan = complete_json(
@@ -584,12 +585,17 @@ class Planner:
                 week.left[action.kind] -= 1
 
     def _pictures(self, channel: str) -> dict[str, object]:
-        """What the library holds for a channel that takes no post without a picture."""
+        """What the library holds for a channel that takes no post without a picture, and from when on."""
         if not channel_needs_media(self.cfg, channel):
             return {}
         language = self._languages(channel, None, [])[0]
         library = library_for(self.app, ActionKind.SOCIAL_POST.value, channel)
-        return {"needs_a_picture": True, "pictures": [a.alt_for(language) or a.id for a in library]}
+        free = free_from(self.app, channel, language)
+        pictures = [
+            {"shows": a.alt_for(language) or a.id} | ({"free_from": free[a.id]} if a.id in free else {})
+            for a in library
+        ]
+        return {"needs_a_picture": True, "pictures": pictures}
 
     def _validate(
         self,

@@ -14,7 +14,7 @@ from marketing_agent.config import CapRule
 from marketing_agent.db import ItemRow
 from marketing_agent.knowledge import Asset
 from marketing_agent.llm.fake import FakeProvider
-from marketing_agent.models import ActionKind, CheckReport, Issue, ItemStatus, Severity
+from marketing_agent.models import ActionKind, CheckReport, Content, Issue, ItemStatus, Severity
 from marketing_agent.pipeline import Pipeline
 from marketing_agent.season import Moment, Phase, SeasonPlan
 from tests.conftest import T0, add_item
@@ -171,11 +171,18 @@ def test_the_planner_knows_which_channel_needs_pictures_and_what_there_is(make_a
     insta = {"kind": "social", "type": "console", "language": "en", "settings": {"network": "instagram"}}
     app = make_app({"channels": {"insta": insta}})
     plan_of(app, phase(date(2027, 1, 1), date(2027, 12, 31), social_post=1))
-    app.kb.assets[:] = [Asset(id="kiln", url="https://example.org/kiln.jpg", alt={"en": "Our kiln at night"})]
+    kiln = Asset(id="kiln", url="https://example.org/kiln.jpg", alt={"en": "Our kiln at night"})
+    app.kb.assets[:] = [kiln, Asset(id="bowl", url="https://example.org/bowl.jpg", alt="A bowl")]
+    waiting, when = Content(body="Hot", media=[kiln.media("en")]), app.clock.now() + timedelta(days=2)
+    add_item(app, channel="insta", content=waiting, when=when)
     Pipeline(app).planner.run()
     channels = {channel["name"]: channel for channel in eager[0]["channels"]}
-    assert channels["insta"]["needs_a_picture"] and channels["insta"]["pictures"] == ["Our kiln at night"]
-    assert "needs_a_picture" not in channels["linkedin"]
+    assert "needs_a_picture" not in channels["linkedin"] and channels["insta"]["needs_a_picture"]
+    free_from = to_local(when, app.tz).date() + timedelta(days=14)
+    assert channels["insta"]["pictures"] == [
+        {"shows": "Our kiln at night", "free_from": free_from.isoformat()},
+        {"shows": "A bowl"},
+    ]
 
 
 def test_a_mailing_list_is_offered_only_when_its_readers_are_due(app, eager):

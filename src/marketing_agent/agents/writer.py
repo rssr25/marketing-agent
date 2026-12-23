@@ -23,7 +23,7 @@ from marketing_agent.errors import ConfigError
 from marketing_agent.languages import language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, Content, Issue, ItemStatus, MediaRef
-from marketing_agent.pictures import library_for
+from marketing_agent.pictures import offered
 from marketing_agent.repository import content_of
 from marketing_agent.retention import BUTTON_CHANNELS, spec_of
 from marketing_agent.skills import skills_prompt
@@ -168,9 +168,10 @@ class Writer:
                 mode="json", exclude={"version", "consent", "hypothesis", "metric", "holdout_percent"}
             )
         if kind in (ActionKind.SOCIAL_POST, ActionKind.EMAIL_CAMPAIGN):
+            kept = [kb.asset(m.asset_id) for m in previous.media if m.asset_id] if previous else []
+            library = {a.id: a for a in [*kept, *offered(self.app, item)] if a}
             context["available_assets"] = [
-                {"id": a.id, "alt": a.alt_for(item.language), "tags": a.tags}
-                for a in library_for(self.app, item.kind, item.channel)
+                {"id": a.id, "alt": a.alt_for(item.language), "tags": a.tags} for a in library.values()
             ]
             context["earlier_messages"] = self._earlier(item)
         if previous is not None:

@@ -36,9 +36,9 @@ from marketing_agent.pictures import (
     NoPicture,
     PictureFile,
     kind_of,
-    library_for,
     limits_for,
     look_at,
+    offered,
     refusal,
 )
 from marketing_agent.repository import report_of
@@ -379,7 +379,7 @@ class Checker:
             err(
                 "media_required",
                 f"{place} takes no post without a picture.",
-                fixable=bool(library_for(self.app, item.kind, item.channel)),
+                fixable=bool(offered(self.app, item)),
             )
         return issues
 

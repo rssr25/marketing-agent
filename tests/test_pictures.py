@@ -10,6 +10,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from marketing_agent.agents.writer import Writer
 from marketing_agent.errors import ConfigError
 from marketing_agent.knowledge import Asset, assets_in
 from marketing_agent.models import ActionKind, CheckReport, Content, ItemStatus, MediaRef
@@ -19,9 +20,11 @@ from marketing_agent.pictures import (
     NoPicture,
     PictureFile,
     add_picture,
+    free_from,
     library_for,
     limits_for,
     look_at,
+    offered,
     refusal,
 )
 from marketing_agent.pipeline import Pipeline
@@ -280,6 +283,43 @@ def test_a_story_may_be_upright(make_app):
 
     assert shape() == ("4:5", "1.91:1")
     assert shape(media_type="STORIES") is None
+
+
+def test_a_picture_rests_before_the_same_people_see_it_again(app):
+    kiln = Asset(id="kiln", url="https://example.org/kiln.jpg", alt="Our kiln")
+    bowl = Asset(id="bowl", url="https://example.org/bowl.jpg", alt="A bowl")
+    app.kb.assets[:] = [kiln, bowl]
+    day = app.clock.now() + timedelta(days=20)
+
+    def seen(picture: Asset, days: int, **where) -> str:
+        content = Content(body="Look", media=[picture.media("en")])
+        return add_item(
+            app, content=content, when=day + timedelta(days=days), **{"channel": "insta", **where}
+        )
+
+    this = seen(kiln, 0)  # its own picture is no reason to take another one
+    assert [a.id for a in offered(app, stored(app, this))] == ["kiln", "bowl"]
+    seen(bowl, -14)
+    seen(bowl, 2, channel="linkedin")
+    seen(bowl, 2, status=ItemStatus.REJECTED)
+    assert [a.id for a in offered(app, stored(app, this))] == ["kiln", "bowl"]
+    assert free_from(app, "insta", "en")["bowl"] == day.date()
+    seen(bowl, 13)  # it waits for an OK, and is planned already
+    assert [a.id for a in offered(app, stored(app, this))] == ["kiln"]
+    assert [a.id for a in library_for(app, "social_post", "insta")] == ["kiln", "bowl"]
+
+
+def test_the_writer_keeps_the_picture_of_the_draft_it_changes(app):
+    kiln = Asset(id="kiln", url="https://example.org/kiln.jpg", alt="Our kiln")
+    app.kb.assets[:] = [kiln]
+    draft = Content(body="Hot", media=[kiln.media("en")])
+    add_item(app, channel="insta", content=draft, when=app.clock.now())
+    this = stored(app, add_item(app, channel="insta", content=draft, when=app.clock.now()))
+    writer, model = Writer(app), app.llm.for_role("writer")
+    writer.draft(this)
+    writer.draft(this, previous=draft)
+    told = [[a["id"] for a in call["context"]["available_assets"]] for call in model.calls[-2:]]
+    assert told == [[], ["kiln"]]
 
 
 def test_only_pictures_that_a_place_takes_are_offered(app):

@@ -283,7 +283,8 @@ not to the writer. Should a number from there turn up in a draft all the same, t
 sentence such as "half of our courses are not full" into `internal/`, never into `docs/` or `facts.yaml`.
 
 Pictures are used from their address on the web, so it has to open for anyone. One that somebody gives a post on the
-dashboard joins `assets.yaml`, and the team can use it again.
+dashboard joins `assets.yaml`, and the team can use it again. After the team has shown a picture on a channel, it lets
+that picture rest there for two weeks. You can pick any of them at any time.
 
 Emails need `organization.address` for the mandatory footer, and `organization.imprint_url` where the law asks
 for an imprint ([compliance](compliance.md#who-sends-it)).
