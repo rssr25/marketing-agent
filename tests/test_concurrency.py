@@ -88,11 +88,12 @@ def test_prepare_drops_the_draft_of_an_item_rejected_meanwhile(app, monkeypatch,
 
 
 def test_writer_failure_keeps_a_rejection_made_meanwhile(app, monkeypatch):
-    item_id = add_item(app, status=ItemStatus.PLANNED, when=T0 - timedelta(minutes=5))
+    item_id = add_item(app, status=ItemStatus.PLANNED, when=T0 + timedelta(minutes=5))
     pipeline = Pipeline(app)
 
     def draft(item, **kwargs):
         _reject_elsewhere(app, item_id)
+        app.clock.advance(minutes=10)  # and its time passes meanwhile
         raise LLMError("model unavailable")
 
     monkeypatch.setattr(pipeline.writer, "draft", draft)

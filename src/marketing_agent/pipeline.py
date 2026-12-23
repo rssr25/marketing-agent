@@ -103,12 +103,19 @@ class Pipeline:
         return self.checker.check(item, content)
 
     def prepare(self, limit: int = 20) -> PrepareRun:
+        """Write what waits for the writer. A first draft is not worth writing once its day has come and gone
+        (nothing was running, say); what a person asked to be changed always is."""
         run = PrepareRun()
+        worth_it = or_(
+            ItemRow.status != ItemStatus.PLANNED.value,
+            ItemRow.scheduled_for > self.app.clock.now(),
+            ItemRow.kind.in_([kind.value for kind in TIMELESS_KINDS]),
+        )
         with self.app.db.session() as session:
             ids = list(
                 session.scalars(
                     select(ItemRow.id)
-                    .where(ItemRow.status.in_([s.value for s in WAITING_FOR_DRAFT]))
+                    .where(ItemRow.status.in_([s.value for s in WAITING_FOR_DRAFT]), worth_it)
                     .order_by(ItemRow.scheduled_for)
                     .limit(limit)
                 )

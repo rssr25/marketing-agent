@@ -248,9 +248,11 @@ def outcome(job: str, status: str, summary: Mapping[str, Any], error: str | None
 
     parts: list[str] = []
     if job == "plan":
-        parts = [f"planned {count(n('created'), 'message')}"]
+        parts = [f"planned {count(n('created'), 'message')}"] if n("created") else []
         parts += [f"dropped {n('skipped')} the rules do not allow"] if n("skipped") else []
         parts += [f"called off {n('cancelled')}"] if n("cancelled") else []
+        parts += [f"let {n('let_go')} go whose day had passed"] if n("let_go") else []
+        parts = parts or ["had nothing to add"]
     elif job == "prepare":
         parts = [f"wrote {count(n('submitted'), 'message')}"] if n("submitted") else []
         parts += [f"{count(n('needs_attention'), 'needs', 'need')} your help"] if n("needs_attention") else []
@@ -263,6 +265,7 @@ def outcome(job: str, status: str, summary: Mapping[str, Any], error: str | None
         parts += [f"{n('failed')} did not go out"] if n("failed") else []
         parts += [f"will try {n('retrying')} again"] if n("retrying") else []
         parts += [f"moved {n('deferred')} to a better time"] if n("deferred") else []
+        parts += [f"gave {n('missed')} back whose day had passed"] if n("missed") else []
         parts += [f"{count(n('flagged'), 'needs', 'need')} a look"] if n("flagged") else []
         parts = parts or ["had nothing to send"]
     elif job == "signals":

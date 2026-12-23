@@ -289,6 +289,19 @@ def test_lock(app):
     assert acquire_lock(app.db, "job:x", "b", timedelta(minutes=5))
 
 
+def test_no_first_draft_for_a_day_that_has_passed(app):
+    def add(status: ItemStatus, when: datetime) -> str:
+        item_id = add_item(app, status=status, when=when)
+        with app.db.session() as session:
+            session.get_one(ItemRow, item_id).content = None
+        return item_id
+
+    add(ItemStatus.PLANNED, T0 - timedelta(hours=1))
+    ahead = add(ItemStatus.PLANNED, T0 + timedelta(hours=1))
+    asked_for = add(ItemStatus.CHECK_FAILED, T0 - timedelta(hours=1))
+    assert set(Pipeline(app).prepare().submitted) == {ahead, asked_for}
+
+
 def test_unknown_job(app):
     with pytest.raises(ValueError):
         Pipeline(app).run_job("nope")

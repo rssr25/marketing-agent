@@ -4,6 +4,10 @@
 
 - **One process:** `marketing-agent serve` runs the dashboard and the scheduler. Behind a reverse proxy,
   bind to `127.0.0.1` and let the proxy terminate TLS.
+- **On your own computer:** the team works while the program runs and the computer is awake. What it missed, such
+  as the nightly planning, it makes up for when the computer is back. A message can only go out while the program
+  runs; one whose day passed meanwhile waits for a new time. For posts that must be punctual, use a machine that
+  is always on.
 - **Separate scheduling:** `marketing-agent serve --no-scheduler` plus cron, systemd timers or Kubernetes
   CronJobs calling `marketing-agent run <job>`. Lease locks prevent overlapping runs.
 - **Docker:** `docker compose up -d --build` with your project in `./project`. Add `--profile postgres` and

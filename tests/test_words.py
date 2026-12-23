@@ -140,10 +140,13 @@ def test_schedules_in_words(cron, expected):
     ("job", "summary", "expected"),
     [
         ("plan", {"created": 3, "skipped": 1}, "planned 3 messages, dropped 1 the rules do not allow"),
+        ("plan", {"created": 0, "let_go": 2}, "let 2 go whose day had passed"),
+        ("plan", {"created": 0}, "had nothing to add"),
         ("prepare", {"submitted": 1, "needs_attention": 2}, "wrote 1 message, 2 need your help"),
         ("prepare", {}, "had nothing to write"),
         ("publish", {"paused": True}, "sent nothing: publishing is paused"),
         ("publish", {"published": 2, "failed": 1}, "sent 2 messages, 1 did not go out"),
+        ("publish", {"missed": 1}, "gave 1 back whose day had passed"),
         ("signals", {"signups": 40, "email_stats": 2}, "collected 42 numbers"),
         ("scout", {"added": 0}, "found nothing new"),
     ],

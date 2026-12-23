@@ -220,7 +220,13 @@ class Views:
             return "out", "is", f"yours to {do}" if who == "You" else f"with {who} to {do}"
         if status == ItemStatus.REJECTED:
             return "off", "", "will not go out"
-        return "off", "was", "called off" if spec else "let go: its day passed without an OK"
+        if spec:
+            return "off", "was", "called off"
+        return (
+            "off",
+            "was",
+            f"let go: its day passed {'without an OK' if item.content else 'before it was written'}",
+        )
 
     def says(self, item: ItemRow, card: Card, *, may_decide: bool) -> str:
         """How a message stands, as the headline of its page."""

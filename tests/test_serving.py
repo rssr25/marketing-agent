@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from html import unescape
 from pathlib import Path
 from typing import Any
 
 import pytest
 import uvicorn
+from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from typer.testing import CliRunner
@@ -21,6 +23,8 @@ from marketing_agent.errors import MarketingAgentError
 from marketing_agent.onboarding.models import ModelChoice, OnboardingState
 from marketing_agent.onboarding.project import create_project
 from marketing_agent.onboarding.store import OnboardingStore
+from marketing_agent.pipeline import Pipeline
+from marketing_agent.scheduler import build_scheduler
 from marketing_agent.serving import Dashboard, FrontDoor
 from tests.onboarding_data import TODAY, csrf_of, make_state
 
@@ -108,6 +112,42 @@ def test_a_dashboard_runs_its_schedule_only_when_asked(make_project):
     quiet.start()
     assert quiet._scheduler is None
     quiet.close()
+
+
+def timetable(app: App) -> tuple[BackgroundScheduler, dict[str, datetime]]:
+    scheduler = build_scheduler(Pipeline(app))
+    scheduler.start(paused=True)
+    return scheduler, {job.id: job.next_run_time for job in scheduler.get_jobs()}
+
+
+def test_a_run_that_was_missed_is_made_up_for(make_app):
+    app, now = make_app(), datetime.now(UTC)
+    scheduler, due = timetable(app)
+    assert min(due.values()) > now  # a new team has missed nothing: it starts at the regular times
+    scheduler.shutdown()
+    with app.db.session() as session:  # then the computer was off for a few nights
+        session.add_all(JobRunRow(job=job, started_at=now - timedelta(days=3)) for job in ("plan", "publish"))
+        session.add(JobRunRow(job="prepare", started_at=now))
+    scheduler, due = timetable(app)
+    assert due["signals"] < due["plan"] < now  # signals never ran, but the team has been at work since then
+    assert due["publish"] < now < due["prepare"]
+    scheduler.shutdown()
+
+
+def test_what_failed_is_tried_again_within_the_hour(make_app, monkeypatch: pytest.MonkeyPatch):
+    later = datetime.now(UTC) + timedelta(days=100)
+    app = make_app({"schedule": {"plan": f"0 0 {later.day} {later.month} *"}})
+
+    def fails(*_: Any) -> None:
+        raise MarketingAgentError("the model does not answer")
+
+    monkeypatch.setattr(Pipeline, "run_job", fails)
+    scheduler, due = timetable(app)
+    assert due["plan"] > datetime.now(UTC) + timedelta(days=98)
+    scheduler.get_job("plan").func("plan")
+    again = scheduler.get_job("plan").next_run_time - datetime.now(UTC)
+    assert timedelta(minutes=55) < again <= timedelta(hours=1)
+    scheduler.shutdown()
 
 
 # --------------------------------------------------------------------------- the commands

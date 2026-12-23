@@ -43,7 +43,7 @@ needs_attention ◀──edit─────┘   draft_only items: approve ─�
   approval. Up to an hour late counts as on time.
 * An item nobody decided on becomes `cancelled` three days after its time, so that it does not bury what can still
   go out. The dashboard lists these, and a person can bring one back. The planner and the weekly report see how
-  many there were.
+  many there were. What was planned but not written before its time is not written any more.
 * `auto` items skip `pending_approval` and are scheduled with a system approval, unless the model review objects to
   something or could not run: then they wait for an OK like the others.
 * `auto_with_veto` items are scheduled with a veto deadline; until then anyone can stop them, which sends
@@ -65,7 +65,9 @@ needs_attention ◀──edit─────┘   draft_only items: approve ─�
 | `analyst` | Monday 08:00 | Weekly report to the dashboard, a Markdown file, and notifiers. |
 | `scout` | off | Search for channel candidates. |
 
-Jobs run in the `serve` process (APScheduler) or from external cron via `marketing-agent run <job>`. A lease
+Jobs run in the `serve` process (APScheduler) or from external cron via `marketing-agent run <job>`. `serve` makes
+up for what it missed: a computer that was off or asleep at 02:30 plans as soon as it is back, and a job that failed
+runs again after an hour. `publish` never waits for the other jobs, which run one after the other. A lease
 lock per job in the database keeps several instances from running the same job at once.
 
 ## Data model
