@@ -33,10 +33,14 @@ wait says what for, and moves on by itself.
    - **Documents:** PDF, DOCX, Markdown, HTML or plain text, up to 25 MB each. Scanned PDFs need text
      recognition first. A document with more than five email addresses is refused as data about people.
    - **Its code**, if it is software: a local folder or a git address (https, ssh, `git@host:path`). Cloning a
-     private repository uses your own git credentials; never put a token into the address. It reads READMEs, docs,
-     package metadata, translations, page templates and data models, up to a size budget. It runs nothing and
-     follows no symbolic links. Folders that usually hold records (`data`, `db`, `exports`, `dumps`, `backups`,
-     `uploads` and similar) are not read, nor is any file with more than five email addresses.
+     private repository uses your own git credentials; never put a token into the address. It reads the README,
+     translations (in English and one more language), docs, package metadata, other texts, page templates and data
+     models, each up to a size budget. It runs nothing and follows no symbolic links. It leaves alone:
+     - folders that usually hold records (`data`, `db`, `exports`, `dumps`, `backups`, `uploads` and similar), and
+       any file with more than five email addresses;
+     - folders called `private`, `internal`, `confidential` or `secrets`;
+     - what is about running the software: `deploy`, `infra`, `runbooks`, `security`, tests, security reviews;
+     - old and unfinished things: `archive`, `legacy`, `drafts` and similar.
 
    "What I have read" on this page lists every source, and what was left out and why.
 
@@ -135,7 +139,8 @@ anyone else uses it, set up sign-in as described in [security.md](security.md).
 
 - Everything read, and every answer, goes to the service of the language model you chose. Leave out what must not
   leave the organisation, and never give it records about people: participant lists, exports, database dumps. The
-  reader skips data folders and files with many email addresses, but it cannot recognise every list of names.
+  reader skips data folders and files with many email addresses, but it cannot recognise every list of names, and
+  it knows a private folder only by its name.
 - `.onboarding/` holds the texts read, uploads and drafts until you delete it. It carries its own `.gitignore`, so
   a project kept in git does not pick it up.
 - The interviewer only talks to the model: it has no adapters and cannot post, send or change anything. What it

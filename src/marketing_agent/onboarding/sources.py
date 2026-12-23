@@ -19,6 +19,7 @@ import re
 import shutil
 import subprocess
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
@@ -31,7 +32,7 @@ import httpx
 
 from marketing_agent.errors import OnboardingError
 from marketing_agent.http import make_client, unreachable
-from marketing_agent.languages import LANGUAGES
+from marketing_agent.languages import LANGUAGES, base
 from marketing_agent.onboarding.look import find_look
 from marketing_agent.onboarding.models import FoundLook
 from marketing_agent.text import fold
@@ -45,6 +46,10 @@ MAX_STYLESHEET_BYTES = 1_500_000
 MAX_TEXT_CHARS = 15_000
 MAX_DOCUMENT_CHARS = 40_000
 MAX_REPO_CHARS = 150_000
+# No kind of file takes the room of the others: a project's notes for developers can fill all of it.
+MAX_KIND_CHARS = 30_000
+# The same text in more languages than this says nothing new.
+MAX_LANGUAGES = 2
 MAX_CODE_CHARS = 30_000
 MAX_CODE_FILE_CHARS = 8_000
 MAX_FILE_BYTES = 1_000_000
@@ -447,12 +452,28 @@ def read_website(
 _REMOTE = re.compile(r"^(https://|ssh://|file://|git@[\w.-]+:)")
 _SKIP_DIRS = {
     "node_modules", "dist", "build", "vendor", "venv", "env", "__pycache__", "coverage", "target", "out",
-    "bower_components", "site-packages", "tmp", "temp", "logs",
+    "bower_components", "site-packages", "tmp", "temp", "logs", "test", "tests", "__tests__", "e2e",
+    "test-results", "playwright-report",
 }  # fmt: skip
-# Folders that usually hold records (and so data about people) rather than describe the product.
-_DATA_DIRS = {
-    "data", "database", "databases", "db", "dump", "dumps", "export", "exports", "backup", "backups",
-    "seed", "seeds", "fixtures", "uploads",
+# Folders that are left alone, and why. Records are data about people. How software is run and checked says
+# little about the product and a lot about where it is weak. Old or unfinished things would be told as true.
+_LEFT_ALONE = {
+    **dict.fromkeys(
+        ("data", "database", "databases", "db", "dump", "dumps", "export", "exports", "backup", "backups",
+         "seed", "seeds", "fixtures", "uploads"),
+        "usually holds data",
+    ),
+    **dict.fromkeys(("private", "internal", "confidential", "secret", "secrets"), "is not meant for others"),
+    **dict.fromkeys(
+        ("deploy", "deployment", "deployments", "infra", "infrastructure", "ops", "devops", "terraform",
+         "ansible", "helm", "k8s", "kubernetes", "runbook", "runbooks", "security", "audit", "audits",
+         "incidents", "postmortems"),
+        "is about running the software",
+    ),
+    **dict.fromkeys(
+        ("archive", "archived", "old", "legacy", "deprecated", "draft", "drafts"),
+        "holds old or unfinished things",
+    ),
 }  # fmt: skip
 _DOC_DIRS = {"docs", "doc", "documentation", "wiki", "handbook", "guide", "guides"}
 _DOC_SUFFIXES = {".md", ".mdx", ".markdown", ".rst", ".txt", ".adoc"}
@@ -485,7 +506,16 @@ _BORING = {
     "security",
     "notice",
     "authors",
+    "robots",
+    "ofl",
 }
+# A review of its weak spots is not about the product, wherever it lies: docs/reviews/security-review.md.
+_INNER_WORDS = {
+    "security", "vulnerability", "vulnerabilities", "pentest", "audit", "incident", "postmortem", "runbook",
+}  # fmt: skip
+
+
+_LANGUAGE_CODE = re.compile(r"[a-z]{2}(?:[-_][a-z]{2,4})?", re.IGNORECASE)
 
 
 def _tier(rel: PurePosixPath) -> int | None:
@@ -495,17 +525,15 @@ def _tier(rel: PurePosixPath) -> int | None:
     suffix = rel.suffix.lower()
     dirs = {part.lower() for part in rel.parts[:-1]}
     if stem == "readme":
-        return 0 if len(rel.parts) == 1 else 1
-    if stem in _BORING:
+        return 0 if len(rel.parts) == 1 else 3
+    if stem in _BORING or _INNER_WORDS & set(re.split(r"[^a-z]+", stem)):
         return None
-    if suffix in _DOC_SUFFIXES and dirs & _DOC_DIRS:
-        return 1
-    if name in _META_FILES and len(rel.parts) <= 2:
-        return 2
     if suffix in _I18N_SUFFIXES and dirs & _I18N_DIRS:
-        return 3
+        return 1
     if suffix in _DOC_SUFFIXES:
-        return 4
+        return 2 if dirs & _DOC_DIRS else 4
+    if name in _META_FILES and len(rel.parts) <= 2:
+        return 3
     if suffix in _MARKUP_SUFFIXES:
         return 5
     if name in _MODEL_FILES or suffix == ".prisma" or (suffix in _CODE_SUFFIXES and dirs & _MODEL_DIRS):
@@ -513,15 +541,16 @@ def _tier(rel: PurePosixPath) -> int | None:
     return None
 
 
-def _walk(root: Path, data_dirs: list[str]) -> Iterator[Path]:
-    """Files under ``root``; folders that usually hold data are not entered and are added to ``data_dirs``."""
+def _walk(root: Path, left_alone: list[str]) -> Iterator[Path]:
+    """Files under ``root``. The folders of ``_LEFT_ALONE`` are not entered; ``left_alone`` hears of them."""
     for current, dirnames, filenames in os.walk(root, followlinks=False):
         kept = []
         for name in sorted(dirnames):
             if name.startswith(".") or name.lower() in _SKIP_DIRS:
                 continue
-            if name.lower() in _DATA_DIRS:
-                data_dirs.append((Path(current) / name).relative_to(root).as_posix())
+            if reason := _LEFT_ALONE.get(name.lower()):
+                folder = (Path(current) / name).relative_to(root).as_posix()
+                left_alone.append(f"{folder}/: a folder that {reason}, so it was not read")
                 continue
             kept.append(name)
         dirnames[:] = kept
@@ -531,22 +560,33 @@ def _walk(root: Path, data_dirs: list[str]) -> Iterator[Path]:
                 yield path
 
 
+def _without_language(rel: str) -> tuple[str, str]:
+    """What a path is in every language, and its own: ("locales/*/app.json", "de") for locales/de/app.json."""
+    parts, language = re.split(r"([/.])", rel), ""
+    for i, part in enumerate(parts):
+        if _LANGUAGE_CODE.fullmatch(part) and base(part) in LANGUAGES:
+            parts[i], language = "*", base(part)
+    return "".join(parts), language
+
+
 def _read_tree(root: Path, tell: Tell) -> ReadResult:
-    ranked: list[tuple[int, int, str, Path]] = []
-    data_dirs: list[str] = []
-    for path in _walk(root, data_dirs):
+    ranked: list[tuple[int, int, str, bool, str, Path]] = []
+    result = ReadResult()
+    for path in _walk(root, result.skipped):
         rel = PurePosixPath(path.relative_to(root).as_posix())
         tier = _tier(rel)
         if tier is not None:
-            ranked.append((tier, len(rel.parts), rel.as_posix(), path))
-    ranked.sort(key=lambda entry: entry[:3])
-    result = ReadResult()
-    result.skipped += [f"{d}/: a folder that usually holds data, so it was not read" for d in data_dirs]
-    total = code_total = 0
+            text, language = _without_language(rel.as_posix())
+            ranked.append((tier, len(rel.parts), text, language != "en", rel.as_posix(), path))
+    ranked.sort(key=lambda entry: entry[:5])
+    used: Counter[int] = Counter()
+    languages: Counter[str] = Counter()
     not_read = 0
-    for tier, _depth, rel_path, path in ranked:
+    for tier, _depth, in_any_language, _foreign, rel_path, path in ranked:
         is_code = tier == 6
-        if total >= MAX_REPO_CHARS or (is_code and code_total >= MAX_CODE_CHARS):
+        if languages[in_any_language] >= MAX_LANGUAGES and in_any_language != rel_path:
+            continue
+        if used.total() >= MAX_REPO_CHARS or used[tier] >= (MAX_CODE_CHARS if is_code else MAX_KIND_CHARS):
             not_read += 1
             continue
         if path.stat().st_size > MAX_FILE_BYTES:
@@ -570,9 +610,8 @@ def _read_tree(root: Path, tell: Tell) -> ReadResult:
         text = clip(text, MAX_CODE_FILE_CHARS if is_code else MAX_TEXT_CHARS)
         result.texts.append(SourceText("repository", rel_path, text, title))
         tell(rel_path)
-        total += len(text)
-        if is_code:
-            code_total += len(text)
+        used[tier] += len(text)
+        languages[in_any_language] += 1
     if not_read:
         result.skipped.append(f"{not_read} more files of the repository not read (size budget)")
     if not result.texts:
@@ -618,8 +657,9 @@ def _clone(url: str, target: Path) -> Path:
 def read_repository(location: str, workdir: Path, *, tell: Tell = _quiet) -> ReadResult:
     """Read a local folder, or clone a git URL (https://, ssh://, git@host:path, file://) into ``workdir``.
 
-    README files, docs, package metadata, translation files, page templates and data-model files are read, in
-    that order, up to a size budget. Symbolic links are never followed.
+    The README is read first, then what users read (translations), docs, package metadata, other texts, page
+    templates and data models, up to a size budget for each kind and for all of them. Symbolic links are never
+    followed.
     """
     location = location.strip()
     if _REMOTE.match(location):

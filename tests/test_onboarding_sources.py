@@ -182,7 +182,7 @@ def test_website_needs_an_http_address():
         read_website("ftp://example.org/")
 
 
-def test_repository_reads_docs_first_and_never_follows_links(tmp_path: Path):
+def test_repository_reads_what_users_read_first_and_never_follows_links(tmp_path: Path):
     repo = tmp_path / "repo"
     for folder in ("docs", "src/locales", "src/models", "node_modules/pkg", ".git", "templates"):
         (repo / folder).mkdir(parents=True)
@@ -203,8 +203,8 @@ def test_repository_reads_docs_first_and_never_follows_links(tmp_path: Path):
     result = read_repository(str(repo), tmp_path / "work")
     assert [t.ref for t in result.texts] == [
         "README.md",
-        "docs/guide.md",
         "src/locales/de.json",
+        "docs/guide.md",
         "templates/index.html",
         "src/models/progress.py",
     ]
@@ -239,6 +239,45 @@ def test_repository_leaves_out_data_folders_and_files_about_people(tmp_path: Pat
         "src/db/: a folder that usually holds data, so it was not read",
         "docs/participants.md: holds 6 email addresses, so it looks like data about people; not read",
     ]
+
+
+def test_repository_leaves_out_what_is_not_meant_for_others(tmp_path: Path):
+    inner = ("docs/private/launch.md", "docs/runbooks/servers.md", "deploy/README.md", "archive/tour.html")
+    boring = ("docs/reviews/security-review-2026.md", "SECURITY.md", "backend/tests/README.md", "robots.txt")
+    for name in ("README.md", "docs/guide.md", *inner, *boring):
+        (tmp_path / "repo" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "repo" / name).write_text(f"This is {name}")
+
+    result = read_repository(str(tmp_path / "repo"), tmp_path / "work")
+    assert [t.ref for t in result.texts] == ["README.md", "docs/guide.md"]
+    assert result.skipped == [
+        "archive/: a folder that holds old or unfinished things, so it was not read",
+        "deploy/: a folder that is about running the software, so it was not read",
+        "docs/private/: a folder that is not meant for others, so it was not read",
+        "docs/runbooks/: a folder that is about running the software, so it was not read",
+    ]
+
+
+def test_repository_no_kind_of_text_takes_the_room_of_the_others(tmp_path: Path):
+    long = "What developers need to know. " * 600
+    texts = {f"docs/{n}.md": long for n in range(5)}
+    for code in ("ar", "de", "en", "pt-BR"):
+        texts[f"locales/{code}/app.json"] = f'{{"hello": "{code}"}}'
+        texts[f"content/tour.{code}.md"] = f"In {code}"
+    for name, text in texts.items():
+        (tmp_path / "repo" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "repo" / name).write_text(text)
+
+    result = read_repository(str(tmp_path / "repo"), tmp_path / "work")
+    assert [t.ref for t in result.texts] == [
+        "locales/en/app.json",  # what users read, in English and one more language
+        "locales/ar/app.json",
+        "docs/0.md",
+        "docs/1.md",
+        "content/tour.en.md",
+        "content/tour.ar.md",
+    ]
+    assert result.skipped == ["3 more files of the repository not read (size budget)"]
 
 
 def test_a_document_about_people_is_refused():
