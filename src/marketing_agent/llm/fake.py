@@ -68,7 +68,7 @@ class FakeProvider(LLMProvider):
         budget = ctx.get("budget_remaining", {})
         today = date.fromisoformat(ctx.get("today", date.today().isoformat()))
         language = (ctx.get("languages") or ["en"])[0]
-        program = ctx.get("program", "our program")
+        product = ctx.get("product", "our product")
         allowed = set(ctx.get("phase", {}).get("channels") or [])
         proposed: set[str] = set()
         for channel in ctx.get("channels", []):
@@ -83,7 +83,7 @@ class FakeProvider(LLMProvider):
                 "channel": channel["name"],
                 "language": channel.get("language") or language,
                 "scheduled_for": when.isoformat(),
-                "intent": f"Share what makes {program} worth joining",
+                "intent": f"Share what makes {product} worth trying",
                 "angle": "one concrete detail from the facts",
                 "reason": "weekly budget for this phase is not used up yet",
                 "cta_link": next(iter(ctx.get("links", {})), None),
@@ -103,16 +103,16 @@ class FakeProvider(LLMProvider):
         brief = item.get("brief", {})
         intent = brief.get("intent", "An update")
         url = item.get("cta_url") or ""
-        program = ctx.get("program", "")
+        product = ctx.get("product", "")
         if item.get("kind") == "email_campaign":
             # The call to action is a button: the link is not repeated in the text.
             body = f"{intent}.\n\n{brief.get('angle', '')}".strip()
             return {
-                "subject": f"{program}: {intent}"[:80],
+                "subject": f"{product}: {intent}"[:80],
                 "preheader": intent[:90],
                 "headline": intent[:60],
                 "body_markdown": body,
-                "cta_label": f"Open {program}"[:40] if url else "",
+                "cta_label": f"Open {product}"[:40] if url else "",
             }
         if item.get("kind") == "retention_message":
             template = ctx.get("template", {})
@@ -131,8 +131,8 @@ class FakeProvider(LLMProvider):
                 "preheader": "",
                 "headline": str(template.get("program_name", "")) if email else "",
                 "body": text[:limit],
-                "cta_label": f"Open {program}"[:40] if button else "",
-                "footer_note": f"You get this email because you use {program}." if email else "",
+                "cta_label": f"Open {product}"[:40] if button else "",
+                "footer_note": f"You get this email because you use {product}." if email else "",
             }
         if item.get("kind") == "outreach":
             return {
@@ -220,6 +220,7 @@ class FakeProvider(LLMProvider):
                 "sends_already": [{"what": "sign-up confirmation", "to": "users", "channel": "email"}],
                 "events": [{"name": "signed up", "details": "when"}],
             },
+            "result": "sign-ups",
             "voice": "Friendly and plain.",
             "open_questions": [
                 {
@@ -236,7 +237,7 @@ class FakeProvider(LLMProvider):
                 },
                 {
                     "id": "data",
-                    "question": "Which numbers can you export, such as registrations by source?",
+                    "question": "Which numbers can you export, such as sign-ups by source?",
                     "why": "Without them the plan cannot learn what works.",
                     "priority": 2,
                 },
@@ -310,7 +311,7 @@ class FakeProvider(LLMProvider):
                  "why": "The first post sets what people remember.", "channels": ["linkedin"],
                  "cta_link": link},
             ],
-            "metrics": [{"name": "sign-ups by source", "how": "registrations export, by referral source"}],
+            "metrics": [{"name": "sign-ups by source", "how": "export of the sign-ups, by referral source"}],
             "needs": [
                 {"what": "Photos of the product in use", "why": "Posts with real pictures get noticed.",
                  "impact": "medium", "category": "content"},

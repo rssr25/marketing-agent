@@ -43,7 +43,7 @@ def test_full_cycle_offline(app):
     files = sorted(p.name for p in outbox.iterdir())
     assert any(f.endswith(".eml") for f in files) and any(f.endswith(".json") for f in files)
     handed = [json.loads(p.read_text()) for p in outbox.glob("product-*.json")]
-    assert [h["template"] for h in handed] == ["first-puzzle/day-3/en"]
+    assert [h["template"] for h in handed] == ["first-invoice/day-3/en"]
     assert "{{ first_name }}" in handed[0]["body"] and "utm_" not in handed[0]["body"]
     with app.db.session() as session:
         for item_id in ids:
@@ -139,7 +139,7 @@ def test_moments_are_created_once(app):
             title="Launch",
             brief="We launch",
             channels=["linkedin", "bluesky"],
-            cta_link="register",
+            cta_link="signup",
         )
     )
     pipeline = Pipeline(app)
@@ -157,21 +157,21 @@ def test_moments_are_created_once(app):
 def test_trigger_fires_on_signal(app):
     with app.db.session() as session:
         upsert_points(
-            session, "test", [SignalPoint("registrations", date(2027, 3, 1), 2, {"referral_source": "x"})]
+            session, "test", [SignalPoint("signups", date(2027, 3, 1), 2, {"referral_source": "x"})]
         )
     result = Pipeline(app).planner.run()
     with app.db.session() as session:
         rows = list(session.scalars(select(ItemRow).where(ItemRow.dedupe_key.like("trigger:slow-week:%"))))
     assert len(rows) == 1
-    assert "registrations = 2" in rows[0].brief["reason"]
+    assert "signups = 2" in rows[0].brief["reason"]
     assert result.created
 
 
 def test_signals_import_from_csv(app):
     counts = Pipeline(app).pull_signals()
-    assert counts == {"registrations": 0}  # sample data is from Dec 2026, outside the 28-day lookback
+    assert counts == {"signups": 0}  # sample data is from Dec 2026, outside the 28-day lookback
     app.clock.set(datetime(2026, 12, 10, 9, tzinfo=UTC))
-    assert Pipeline(app).pull_signals() == {"registrations": 4}
+    assert Pipeline(app).pull_signals() == {"signups": 4}
 
 
 def test_failed_checks_end_in_needs_attention(make_app):
@@ -196,7 +196,7 @@ def test_a_problem_only_a_person_can_fix_is_not_rewritten(app):
         app,
         kind=ActionKind.EMAIL_CAMPAIGN,
         channel="newsletter",
-        audience="teachers",
+        audience="customers",
         status=ItemStatus.PLANNED,
         when=T0 + timedelta(days=1),
     )
@@ -229,7 +229,7 @@ def test_send_test_email(app):
         app,
         kind=ActionKind.EMAIL_CAMPAIGN,
         channel="newsletter",
-        audience="teachers",
+        audience="customers",
         content=Content(subject="Hi", body="Hello https://example.org/"),
     )
     Pipeline(app).publisher.send_test(item_id, ["me@example.org"], "me@example.org")

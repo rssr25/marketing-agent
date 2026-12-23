@@ -28,7 +28,7 @@ class Sourced(BaseModel):
 
 
 class DatedFact(BaseModel):
-    key: str = Field(description="snake_case name, e.g. registration_opens_2027")
+    key: str = Field(description="snake_case name, e.g. launch_2027")
     date: dt.date
     what: str = ""
     source: str = ""
@@ -44,7 +44,7 @@ class Organization(BaseModel):
 
 
 class Audience(BaseModel):
-    key: str = Field(description="snake_case id, e.g. teachers")
+    key: str = Field(description="snake_case id, e.g. customers")
     name: str
     who: str = ""
     role: Literal["user", "buyer", "influencer", "gatekeeper", "partner", "press"] = "user"
@@ -118,7 +118,7 @@ class ProductUsage(BaseModel):
         "seasonally, once",
     )
     lifespan: str = Field(
-        default="", description="How long people typically keep using it, e.g. 'December only' or 'years'"
+        default="", description="How long people typically keep using it, e.g. 'one season' or 'years'"
     )
     success: str = Field(
         default="",
@@ -144,7 +144,7 @@ class ProductProfile(BaseModel):
     timezone: str = Field(default="", description="IANA timezone of the audiences, e.g. Europe/Berlin")
     links: dict[str, str] = Field(
         default_factory=dict,
-        description="key -> absolute URL that appears in the sources (home, register, ...)",
+        description="key -> absolute URL that appears in the sources (home, signup, ...)",
     )
     dates: list[DatedFact] = Field(default_factory=list)
     facts: list[Sourced] = Field(default_factory=list)
@@ -152,7 +152,12 @@ class ProductProfile(BaseModel):
     journey: str = Field(default="", description="How people find the product and join")
     usage: ProductUsage = Field(default_factory=ProductUsage)
     data_available: list[str] = Field(
-        default_factory=list, description="Numbers the team has or can export, e.g. registrations by source"
+        default_factory=list, description="Numbers the team has or can export, e.g. orders by source"
+    )
+    result: str = Field(
+        default="",
+        description="What the team counts when marketing works, in one or two English words in the plural: "
+        "sign-ups, orders, bookings, downloads, donations, enquiries",
     )
     goals: list[str] = Field(
         default_factory=list, description="What the team wants to achieve, in their words"

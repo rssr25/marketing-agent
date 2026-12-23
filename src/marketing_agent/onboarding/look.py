@@ -17,7 +17,7 @@ from typing import Any
 from urllib.parse import parse_qs, urljoin, urlsplit
 
 from marketing_agent.config import BrandConfig
-from marketing_agent.knowledge import Facts, KnowledgeBase, Organization, Program
+from marketing_agent.knowledge import Facts, KnowledgeBase, Organization, Product
 from marketing_agent.models import Content
 from marketing_agent.onboarding.models import BrandKit, FoundLook, ProductProfile
 from marketing_agent.rendering import RenderedEmail, render_email
@@ -300,7 +300,7 @@ def sample_email(profile: ProductProfile, kit: BrandKit) -> RenderedEmail:
             privacy_url=org.privacy_url or None,
             address=org.address or None,
         ),
-        program=Program(name=name),
+        product=Product(name=name),
     )
     said = re.split(r"(?<=[.!?])\s+", " ".join(profile.description.split()))
     body = " ".join(said[:3])

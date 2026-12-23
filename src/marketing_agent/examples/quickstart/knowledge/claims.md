@@ -1,4 +1,4 @@
 # Approved claims
 
-- "Free to take part."
-- "About 15 minutes a day."
+- "Five invoices a month are free."
+- "An invoice in about two minutes."

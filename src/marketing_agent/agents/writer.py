@@ -91,7 +91,7 @@ class Writer:
             "writer",
             kind=kind.value,
             kind_label=KIND_LABELS.get(kind, kind.value),
-            program=kb.facts.program.name,
+            product=kb.facts.product.name,
             org=kb.facts.organization.name,
             language=item.language,
             language_name=language_name(item.language),
@@ -109,7 +109,7 @@ class Writer:
             knowledge=kb.prompt_context(),
         )
         context: dict[str, object] = {
-            "program": kb.facts.program.name,
+            "product": kb.facts.product.name,
             "item": {
                 "kind": kind.value,
                 "channel": item.channel,
@@ -167,7 +167,7 @@ class Writer:
                 cta_label=(t.cta_label.strip() or None) if button else None,
                 cta_url=cta_url if button else None,
                 footer_note=(t.footer_note.strip() or None) if email else None,
-            )  # no UTM tags: retention is measured against the comparison group, not by sign-ups
+            )  # no UTM tags: retention is measured against the comparison group, not by conversions
         elif kind == ActionKind.OUTREACH:
             o = complete_json(llm, system=system, user=user, schema=OutreachDraft)
             content = Content(

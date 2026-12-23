@@ -44,7 +44,7 @@ def test_year_inferred_near_reference():
 
 
 def test_clean_post_passes(app):
-    report = check(app, Content(body="Register your class: https://example.org/register?utm_source=x"))
+    report = check(app, Content(body="Write your first invoice: https://example.org/signup?utm_source=x"))
     assert report.passed, report.issues
 
 
@@ -89,7 +89,7 @@ def test_banned_phrase_warning(app):
 def test_email_needs_subject_and_footer_facts(make_app):
     app = make_app()
     report = check(
-        app, Content(body="Hello"), kind=ActionKind.EMAIL_CAMPAIGN, channel="newsletter", audience="teachers"
+        app, Content(body="Hello"), kind=ActionKind.EMAIL_CAMPAIGN, channel="newsletter", audience="customers"
     )
     assert "subject_missing" in codes(report)
     app.kb.facts.organization.imprint_url = None
@@ -98,7 +98,7 @@ def test_email_needs_subject_and_footer_facts(make_app):
         Content(subject="Hi", body="Hello"),
         kind=ActionKind.EMAIL_CAMPAIGN,
         channel="newsletter",
-        audience="teachers",
+        audience="customers",
     )
     assert "footer_facts" in codes(report)
 

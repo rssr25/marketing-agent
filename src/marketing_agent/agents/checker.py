@@ -434,7 +434,7 @@ class Checker:
     def llm_review(self, item: ItemRow, content: Content) -> list[Issue]:
         system = render_prompt(
             "checker",
-            program=self.app.kb.facts.program.name,
+            product=self.app.kb.facts.product.name,
             language_name=language_name(item.language),
             voice=self.app.kb.voice_for(item.language),
             knowledge=self.app.kb.prompt_context(),

@@ -32,6 +32,7 @@ from marketing_agent.app import App
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ContactRow, ItemRow, JobRunRow, ReportRow, utcnow
 from marketing_agent.errors import ApprovalError, MarketingAgentError, NotFoundError
+from marketing_agent.measurement import metric_name
 from marketing_agent.models import WAITING_FOR_DRAFT, ActionKind, Content, ItemStatus, MediaRef
 from marketing_agent.pipeline import JOBS, Pipeline
 from marketing_agent.rendering import EmailLook, footer_text, page_markdown_to_html
@@ -145,11 +146,12 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
     templates.env.filters["post"] = post_html
     templates.env.filters["plain"] = words.plain
     templates.env.filters["sentence"] = words.sentence
+    templates.env.filters["metric"] = metric_name
     templates.env.globals.update(
         project=cfg.project,
         version=__version__,
         assets_stamp=assets_stamp(),
-        look=EmailLook.of(cfg.brand, app.kb.facts.program.name),
+        look=EmailLook.of(cfg.brand, app.kb.facts.product.name),
         rooms=ROOMS,
         words=words,
         cfg=cfg,

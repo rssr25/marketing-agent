@@ -73,8 +73,8 @@ class Scout:
         kb = self.app.kb
         system = render_prompt(
             "scout",
-            program=kb.facts.program.name,
-            audience=kb.facts.program.audience or "the program's audience",
+            product=kb.facts.product.name,
+            audience=kb.facts.product.audience or "the people it is for",
             knowledge=kb.prompt_context(include_docs=False),
         )
         for start in range(0, len(results), BATCH):

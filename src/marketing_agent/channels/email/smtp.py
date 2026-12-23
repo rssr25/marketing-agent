@@ -7,7 +7,7 @@ unsubscribe link (RFC 8058) served by the dashboard at ``/unsubscribe/<token>``.
 log means a retried campaign never mails the same person twice.
 
 Statistics: only the number of messages the server accepted (from the delivery log). An SMTP server does not
-report opens, clicks or bounces back; sign-ups through the tagged links still count per campaign.
+report opens, clicks or bounces back; results through the tagged links still count per campaign.
 """
 
 from __future__ import annotations

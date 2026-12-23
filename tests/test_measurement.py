@@ -28,7 +28,7 @@ def published(
     *,
     kind: ActionKind = ActionKind.EMAIL_CAMPAIGN,
     channel: str = "newsletter",
-    audience: str | None = "teachers",
+    audience: str | None = "customers",
     ref: str | None = None,
     when: datetime = SENT,
     external_id: str | None = "campaign-1",
@@ -48,15 +48,15 @@ def published(
             external_id=external_id,
             campaign="quickstart",
         )
-        set_content(item, Content(subject=intent, body="Register: https://example.org/register"))
+        set_content(item, Content(subject=intent, body="Try it: https://example.org/signup"))
         session.add(item)
         session.flush()
         return item.id
 
 
-def signups(app, day: date, value: float, **dims: str) -> None:
+def counted(app, day: date, value: float, **dims: str) -> None:
     with app.db.session() as session:
-        upsert_points(session, "platform", [SignalPoint("registrations", day, value, dims)])
+        upsert_points(session, "platform", [SignalPoint("signups", day, value, dims)])
 
 
 @pytest.fixture
@@ -87,7 +87,7 @@ def test_report_reads_the_tags_the_writer_set(app):
     item_id = published(app, kind=ActionKind.SOCIAL_POST, channel="linkedin", audience=None, ref="Door 1!")
     with app.db.session() as session:
         item = session.get(ItemRow, item_id)
-        body = Writer(app).tag(item, Content(body="Join: https://example.org/register")).body
+        body = Writer(app).tag(item, Content(body="Try it: https://example.org/signup")).body
         tags = tags_for(app.cfg, item, app.season.campaign)
     (url,) = find_urls(body)
     assert f"utm_source={tags.source}" in url
@@ -118,7 +118,7 @@ def test_email_statistics_are_imported_and_refreshed(app, stats):
         assert row.dims == {
             "item": item_id,
             "channel": "newsletter",
-            "audience": "teachers",
+            "audience": "customers",
             "campaign": "quickstart",
             "utm_content": item_id[:8],
         }
@@ -169,11 +169,11 @@ def test_a_failing_source_does_not_stop_the_others(make_app, stats):
         Pipeline(app).pull_signals()
     with app.db.session() as session:
         sources = set(session.scalars(select(SignalRow.source)))
-    assert sources == {"registrations", STATS_SOURCE}  # the CSV and the email statistics still went in
+    assert sources == {"signups", STATS_SOURCE}  # the CSV and the email statistics still went in
 
 
 def test_signals_job_runs_for_email_statistics_without_sources(make_app):
-    app = make_app({"signals": {"sources": {"registrations": {"enabled": False}}}})
+    app = make_app({"signals": {"sources": {"signups": {"enabled": False}}}})
     assert app.cfg.imports_signals()
     assert Pipeline(app).cycle()["signals"] == {}
     assert build_scheduler(Pipeline(app)).get_job("signals") is not None
@@ -200,7 +200,7 @@ def test_smtp_reports_what_its_delivery_log_knows(make_app):
     item_id = published(app)
     with app.db.session() as session:
         contacts = [
-            ContactRow(email=f"t{i}@example.org", audience="teachers", consent_at=SENT) for i in range(3)
+            ContactRow(email=f"t{i}@example.org", audience="customers", consent_at=SENT) for i in range(3)
         ]
         session.add_all(contacts)
         session.flush()
@@ -218,12 +218,12 @@ def test_signups_are_attributed_to_channels_and_items(app):
         app, kind=ActionKind.SOCIAL_POST, channel="linkedin", audience=None, ref="door-1", intent="Door 1"
     )
     day = date(2027, 2, 25)
-    signups(app, day, 5, utm_source="newsletter", utm_campaign="quickstart", utm_content="spring-update")
-    signups(app, day, 3, utm_source="linkedin", utm_content="door-1")  # campaign not recorded: still unique
-    signups(app, day, 2, utm_source="linkedin")  # the product kept the source only
-    signups(app, day, 4)  # no tags at all
-    signups(app, day, 1, utm_source="linkedin", utm_content="from-last-year")
-    signups(app, date(2027, 2, 18), 6, utm_source="newsletter")  # the period before
+    counted(app, day, 5, utm_source="newsletter", utm_campaign="quickstart", utm_content="spring-update")
+    counted(app, day, 3, utm_source="linkedin", utm_content="door-1")  # campaign not recorded: still unique
+    counted(app, day, 2, utm_source="linkedin")  # the product kept the source only
+    counted(app, day, 4)  # no tags at all
+    counted(app, day, 1, utm_source="linkedin", utm_content="from-last-year")
+    counted(app, date(2027, 2, 18), 6, utm_source="newsletter")  # the period before
     with app.db.session() as session:
         data = results(session, app.cfg, app.tz, "quickstart", start=date(2027, 2, 22), end=date(2027, 2, 28))
     assert data.total == 15
@@ -231,10 +231,10 @@ def test_signups_are_attributed_to_channels_and_items(app):
     assert data.by_channel == {"linkedin": 6, "newsletter": 5}
     assert data.untagged == 4
     assert data.unmatched == 1
-    by_item = {tuple(link.items): link.signups for link in data.links}
+    by_item = {tuple(link.items): link.conversions for link in data.links}
     assert by_item == {(email,): 5, (post,): 3}
     (sent,) = data.emails
-    assert (sent.item_id, sent.signups, sent.title) == (email, 5, "Spring update")
+    assert (sent.item_id, sent.conversions, sent.title) == (email, 5, "Spring update")
 
 
 def test_the_same_tags_on_two_campaigns_are_not_guessed(app):
@@ -253,14 +253,14 @@ def test_the_same_tags_on_two_campaigns_are_not_guessed(app):
             campaign="other-campaign",
         )
         session.add(other)
-    signups(app, date(2027, 2, 25), 2, utm_source="linkedin", utm_content="door-1")
-    signups(
+    counted(app, date(2027, 2, 25), 2, utm_source="linkedin", utm_content="door-1")
+    counted(
         app, date(2027, 2, 25), 1, utm_source="linkedin", utm_content="door-1", utm_campaign="other-campaign"
     )
     with app.db.session() as session:
         data = results(session, app.cfg, app.tz, "quickstart", start=date(2027, 2, 22), end=date(2027, 2, 28))
     assert data.unmatched == 2  # without a campaign tag the two items cannot be told apart
-    assert sorted(link.signups for link in data.links) == [0, 1]
+    assert sorted(link.conversions for link in data.links) == [0, 1]
 
 
 def test_email_rates_use_delivered_messages(app, stats):
@@ -281,11 +281,11 @@ def test_weekly_report_shows_results(app, stats):
     published(app, ref="spring-update")
     stats["campaign-1"] = EmailStats(sent=120, delivered=118, opens=40, clicks=9, unsubscribes=1, bounces=2)
     Pipeline(app).publisher.collect_stats()
-    signups(app, date(2027, 2, 25), 5, utm_source="newsletter", utm_content="spring-update")
-    signups(app, date(2027, 2, 26), 2)
+    counted(app, date(2027, 2, 25), 5, utm_source="newsletter", utm_content="spring-update")
+    counted(app, date(2027, 2, 26), 2)
     report = Analyst(app).run()
     body = report.body_markdown
-    assert "## Registrations by channel" in body
+    assert "## Sign-ups by channel" in body
     assert "| newsletter | 5 |" in body
     assert "Without a source tag: 2." in body
     assert "| newsletter | Spring update | 5 |" in body
@@ -299,13 +299,13 @@ def test_weekly_report_shows_results(app, stats):
 
 def test_report_without_measurements_has_no_empty_sections(app):
     body = Analyst(app).run().body_markdown
-    assert "## Registrations by channel" not in body
+    assert "## Sign-ups by channel" not in body
     assert "## Email campaigns" not in body
 
 
 def test_planner_sees_the_results(app, monkeypatch):
     published(app, ref="spring-update")
-    signups(app, date(2027, 2, 25), 5, utm_source="newsletter", utm_content="spring-update")
+    counted(app, date(2027, 2, 25), 5, utm_source="newsletter", utm_content="spring-update")
     seen: list[str] = []
     original = planner_module.complete_json
 
@@ -321,7 +321,7 @@ def test_planner_sees_the_results(app, monkeypatch):
 
 
 def test_table_cells_are_escaped(app):
-    data = Results("registrations", total=3, has_conversions=True, by_channel={"news|letter": 3})
+    data = Results("signups", total=3, has_conversions=True, by_channel={"news|letter": 3})
     text = "\n".join(markdown(data))
     assert "| news\\|letter | 3 |" in text
     assert "<td>news|letter</td>" in page_markdown_to_html(text)

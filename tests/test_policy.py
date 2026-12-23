@@ -78,7 +78,7 @@ def test_audience_cooldown(app):
         app,
         kind=ActionKind.EMAIL_CAMPAIGN,
         channel="newsletter",
-        audience="teachers",
+        audience="customers",
         status=ItemStatus.PUBLISHED,
         when=app.clock.now() - timedelta(days=2),
     )
@@ -87,7 +87,7 @@ def test_audience_cooldown(app):
             session,
             kind=ActionKind.EMAIL_CAMPAIGN,
             channel="newsletter",
-            audience="teachers",
+            audience="customers",
             when=app.clock.now() + timedelta(days=8),
         )
         assert decision.allowed  # outside 7-day cooldown but also outside 7-day cap window
@@ -95,11 +95,11 @@ def test_audience_cooldown(app):
             session,
             kind=ActionKind.EMAIL_CAMPAIGN,
             channel="newsletter",
-            audience="teachers",
+            audience="customers",
             when=app.clock.now() + timedelta(days=1),
         )
         assert not blocked.allowed
-        assert any("audience 'teachers'" in r for r in blocked.reasons)
+        assert any("audience 'customers'" in r for r in blocked.reasons)
 
 
 def test_rejected_items_do_not_count(app):

@@ -22,7 +22,7 @@ from marketing_agent.app import App
 from marketing_agent.channels.base import channel_max_length
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ItemRow, JobRunRow, ReportRow
-from marketing_agent.measurement import STATS_SOURCE, Results, results
+from marketing_agent.measurement import STATS_SOURCE, Results, metric_name, results
 from marketing_agent.models import ActionKind, Autonomy, Content, ItemStatus
 from marketing_agent.rendering import RenderedEmail, markdown_to_text, render_email
 from marketing_agent.repository import content_of, list_items, report_of, status_counts
@@ -158,7 +158,7 @@ class Views:
         return words.moment(value, self.app.tz, self.now) if value else ""
 
     def product(self) -> str:
-        return self.cfg.brand.name or self.app.kb.facts.program.name
+        return self.cfg.brand.name or self.app.kb.facts.product.name
 
     def is_trial(self, channel: str) -> bool:
         """Whether a channel only writes to the outbox folder instead of reaching anyone."""
@@ -690,7 +690,7 @@ class Views:
                     else f"{reaches}, through {provider}",
                 }
             )
-        metric = self.cfg.signals.conversion_metric.replace("_", " ")
+        metric = metric_name(self.cfg.signals.conversion_metric)
         sources = [name for name, s in self.cfg.signals.sources.items() if s.enabled]
         out.append(
             {

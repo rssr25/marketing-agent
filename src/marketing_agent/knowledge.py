@@ -2,7 +2,7 @@
 
 Layout of the knowledge directory::
 
-    facts.yaml        required: organisation, program, links, dates, key facts
+    facts.yaml        required: organisation, product, links, dates, key facts
     voice.md          optional tone guide (voice.<lang>.md overrides per language)
     faq.md            optional
     claims.md         optional list of approved claims
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from marketing_agent.errors import ConfigError
 from marketing_agent.utm import find_urls
@@ -40,7 +40,7 @@ class Organization(BaseModel):
     address: str | None = None
 
 
-class Program(BaseModel):
+class Product(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     name: str
@@ -52,11 +52,19 @@ class Facts(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     organization: Organization
-    program: Program
+    product: Product
     links: dict[str, str] = Field(default_factory=dict)
     dates: dict[str, date] = Field(default_factory=dict)
     facts: list[str] = Field(default_factory=list)
     hashtags: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _program(cls, data: Any) -> Any:
+        """``program`` is what this file called the product at first."""
+        if isinstance(data, dict) and "program" in data and "product" not in data:
+            return {("product" if key == "program" else key): value for key, value in data.items()}
+        return data
 
     @field_validator("links")
     @classmethod

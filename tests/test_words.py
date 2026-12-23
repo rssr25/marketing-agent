@@ -144,7 +144,7 @@ def test_schedules_in_words(cron, expected):
         ("prepare", {}, "had nothing to write"),
         ("publish", {"paused": True}, "sent nothing: publishing is paused"),
         ("publish", {"published": 2, "failed": 1}, "sent 2 messages, 1 did not go out"),
-        ("signals", {"registrations": 40, "email_stats": 2}, "collected 42 numbers"),
+        ("signals", {"signups": 40, "email_stats": 2}, "collected 42 numbers"),
         ("scout", {"added": 0}, "found nothing new"),
     ],
 )

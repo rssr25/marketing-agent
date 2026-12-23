@@ -23,6 +23,7 @@ from marketing_agent.channels.base import NETWORK_MAX_LENGTH
 from marketing_agent.config import RESERVED_CHANNELS, load_config
 from marketing_agent.errors import ConfigError, OnboardingError
 from marketing_agent.knowledge import NO_CLAIMS, load_knowledge
+from marketing_agent.measurement import metric_name
 from marketing_agent.onboarding.agent import PLAN_MONTHS, slug, unique
 from marketing_agent.onboarding.look import brand_settings
 from marketing_agent.onboarding.models import (
@@ -37,7 +38,7 @@ from marketing_agent.onboarding.models import (
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.retention import BUTTON_CHANNELS, DIRECT_CHANNELS, load_retention
 from marketing_agent.season import load_season
-from marketing_agent.web.words import PRODUCT_MESSAGES, join, places
+from marketing_agent.web.words import PRODUCT_MESSAGES, join, places, sentence
 
 # The agents' replies are shorter than the interview's, but a reasoning model still needs minutes for some.
 PROJECT_TIMEOUT_SECONDS = 600
@@ -342,6 +343,7 @@ def _config(
         },
         "checks": {"allowed_link_domains": _link_domains(profile), "verify_links": True},
         "utm": {"enabled": True},
+        "signals": {"conversion_metric": _result_metric(profile)},
         "brand": brand_settings(state.brand, profile.name or "My product"),
     }
     if product_channel:
@@ -361,6 +363,12 @@ def _config(
         "# read docs/security.md before giving anyone else access.\n\n"
     )
     return header + yaml.safe_dump(config, sort_keys=False, allow_unicode=True, width=110)
+
+
+def _result_metric(profile: ProductProfile) -> str:
+    """The name under which the product exports what the team counts: orders, sign-ups, bookings."""
+    name = slug(profile.result, fallback="signups")
+    return "signups" if name == "sign_ups" else name
 
 
 # --------------------------------------------------------------------------- knowledge base
@@ -396,7 +404,7 @@ def _facts(profile: ProductProfile, today: dt.date) -> str:
     audience = "; ".join(a.name for a in profile.audiences)
     lines += [
         "",
-        "program:",
+        "product:",
         f"  name: {_q(profile.name or 'fill in')}",
         f"  description: {_q(_oneline(profile.description or profile.one_liner))}",
         f"  audience: {_q(audience)}",
@@ -843,9 +851,10 @@ def checklist(
             "people",
         )
     )
+    counted = sentence(metric_name(_result_metric(profile)))
     items.append(
         ChecklistItem(
-            "Sign-ups per day, with the tags of the links they came from",
+            f"{counted} per day, with the tags of the links they came from",
             "Only that shows which post or email brings people. A database view, an address or a CSV file "
             "will do (docs/measurement.md).",
             "high",

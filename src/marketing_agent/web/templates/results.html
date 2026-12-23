@@ -8,7 +8,7 @@
 {%- endmacro %}
 {% block content %}
 {% set m = measured %}
-{% set thing = m.conversion_metric | replace('_', ' ') %}
+{% set thing = m.conversion_metric | metric %}
 <section class="desk">
   {% if m.has_conversions or m.previous_total %}
   <h1 class="say">{{ n(m.total) }} {{ thing }}<br>in {{ days }} days</h1>
@@ -30,18 +30,18 @@
   <p class="fine">Filled: through your messages. Outlined: other ways, or a link without a tag, so nobody can tell.</p>
   {% endif %}
 
-  {% set brought = m.links | selectattr('signups') | list %}
+  {% set brought = m.links | selectattr('conversions') | list %}
   {% if brought or m.emails %}
   <div class="halves">
     {% if brought %}
     <div><h2>What brought them</h2>
-      <ul class="lines">{% for link in brought %}<li><a href="{{ at }}/items/{{ link['items'][0] }}">{{ link.titles | join('; ') | truncate(100) }}</a> <span>{{ n(link.signups) }} {{ thing }}, through {{ words.NETWORKS.get(link.source, link.source) }}</span></li>{% endfor %}</ul>
+      <ul class="lines">{% for link in brought %}<li><a href="{{ at }}/items/{{ link['items'][0] }}">{{ link.titles | join('; ') | truncate(100) }}</a> <span>{{ n(link.conversions) }} {{ thing }}, through {{ words.NETWORKS.get(link.source, link.source) }}</span></li>{% endfor %}</ul>
       {% if m.unmatched %}<p class="fine">{{ n(m.unmatched) }} more came with a tag that no single message of yours has.</p>{% endif %}</div>
     {% endif %}
     {% if m.emails %}
     <div><h2>How the emails did</h2>
       <ul class="lines">{% for e in m.emails %}<li><a href="{{ at }}/items/{{ e.item_id }}">{{ e.title | truncate(90) }}</a>
-        <span>{{ e.when }}{% if e.stats.get('sent') is not none %}, to {{ n(e.stats['sent']) }}{% endif %}{% if e.open_rate is not none %} · {{ e.open_rate }}% opened{% endif %}{% if e.click_rate is not none %} · {{ e.click_rate }}% clicked{% endif %}{% if e.stats.get('unsubscribes') %} · {{ n(e.stats['unsubscribes']) }} unsubscribed{% endif %}{% if e.signups %} · {{ n(e.signups) }} {{ thing }}{% endif %}</span></li>{% endfor %}</ul>
+        <span>{{ e.when }}{% if e.stats.get('sent') is not none %}, to {{ n(e.stats['sent']) }}{% endif %}{% if e.open_rate is not none %} · {{ e.open_rate }}% opened{% endif %}{% if e.click_rate is not none %} · {{ e.click_rate }}% clicked{% endif %}{% if e.stats.get('unsubscribes') %} · {{ n(e.stats['unsubscribes']) }} unsubscribed{% endif %}{% if e.conversions %} · {{ n(e.conversions) }} {{ thing }}{% endif %}</span></li>{% endfor %}</ul>
       <p class="fine">Many mail programs open emails on their own, so trust the clicks more.</p></div>
     {% endif %}
   </div>
@@ -60,7 +60,7 @@
 
   {% if numbers %}
   <h2 class="then">Everything else that is counted</h2>
-  <ul class="lines">{% for name, v in numbers.items() %}<li><b>{{ n(v.this_period) }} {{ name | replace('_', ' ') }}</b> <span>{{ against(v.this_period, v.previous_period) }}</span>
+  <ul class="lines">{% for name, v in numbers.items() %}<li><b>{{ n(v.this_period) }} {{ name | metric }}</b> <span>{{ against(v.this_period, v.previous_period) }}</span>
     {% if v.by_dimension | length > 1 %}<details class="plain"><summary>In detail</summary><dl class="facts">{% for k, x in v.by_dimension.items() %}<dt>{{ k }}</dt><dd>{{ n(x) }}</dd>{% endfor %}</dl></details>{% endif %}</li>{% endfor %}</ul>
   {% endif %}
 </section>

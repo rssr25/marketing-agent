@@ -246,7 +246,7 @@ def render_email(
     """
     org = kb.facts.organization
     t = footer_text(language)
-    look = EmailLook.of(brand or BrandConfig(), kb.facts.program.name)
+    look = EmailLook.of(brand or BrandConfig(), kb.facts.product.name)
     note = content.footer_note or (f"{t['why']}: {audience_note}" if audience_note else "")
     cta_label = (content.cta_label or "").strip() if content.cta_url else ""
     html = _env.get_template("email_base.html.j2").render(

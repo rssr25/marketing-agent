@@ -1,4 +1,4 @@
-"""Signals: the numbers agents look at (registrations by day and referral source, daily activity, ...).
+"""Signals: the numbers agents look at (sign-ups or orders by day and referral source, daily activity, ...).
 
 Each source returns ``SignalPoint(metric, day, value, dims)``; the importer upserts them into ``signals``.
 """

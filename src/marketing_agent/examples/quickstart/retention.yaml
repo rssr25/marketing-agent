@@ -6,39 +6,36 @@
 hand_off: product
 
 audiences:
-  teachers:
-    name: Teachers
-    minors: false
-    description: Registered their class; agreed at registration to hear about their class's progress.
-  students:
-    name: Students
-    minors: true
+  customers:
+    name: Customers
+    minors: false # true for an audience with children under 16: no email, push or SMS goes to them
+    description: Have an account; agreed at sign-up to hear how to use it.
 
 programs:
-  - id: first-puzzle
-    name: First puzzle
+  - id: first-invoice
+    name: First invoice
     active: true
-    audience: teachers
+    audience: customers
     channel: email
-    stage: registered a class, no puzzle solved yet
-    need: To see how to start the first puzzle with the class in a lesson.
-    trigger: 3 days after a teacher registered a class, if no student of that class has solved a puzzle
-    events: [class registered, puzzle solved]
-    limits: once per class; not on weekends; never after a puzzle was solved
-    consent: a service message about the class the teacher registered
-    hypothesis: If teachers see how a first lesson with a puzzle goes, more classes solve one within a week,
-      because the first step is the hardest to plan.
-    metric: share of registered classes with a solved puzzle within 7 days of registering
+    stage: signed up, no invoice sent yet
+    need: To see how quickly the first invoice is written.
+    trigger: 3 days after someone signed up, if they have not sent an invoice
+    events: [signed up, invoice sent]
+    limits: once per person; not on weekends; never after an invoice was sent
+    consent: a service message about the account the person opened
+    hypothesis: If people see that the first invoice takes two minutes, more of them send one within a week,
+      because the first one is the one they put off.
+    metric: share of new accounts that send an invoice within 7 days of signing up
     holdout_percent: 10
-    cta_link: teachers
+    cta_link: first_invoice
     variables:
       - name: first_name
-        means: the first name the teacher gave at registration
+        means: the first name the person gave at sign-up
         example: Sam
-      - name: class_name
-        means: the class name the teacher gave at registration
-        example: 8b
+      - name: business_name
+        means: the name of their business, as it stands on their invoices
+        example: Vale Studio
     messages:
       - id: day-3
-        when: 3 days after registering
-        says: How to run the first puzzle with the class in one lesson, and that it takes about 15 minutes.
+        when: 3 days after signing up
+        says: How to write and send the first invoice from the sample, and that it takes about two minutes.

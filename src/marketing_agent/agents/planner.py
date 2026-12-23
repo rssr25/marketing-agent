@@ -27,7 +27,7 @@ from marketing_agent.channels.base import channel_network
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.llm import complete_json
-from marketing_agent.measurement import STATS_SOURCE, results
+from marketing_agent.measurement import STATS_SOURCE, metric_name, results
 from marketing_agent.models import ACTIVE_STATUSES, COMMITTED_STATUSES, ActionKind, Brief, ItemStatus
 from marketing_agent.repository import transition
 from marketing_agent.retention import spec_for
@@ -36,7 +36,7 @@ from marketing_agent.signals import metric_value, summarize
 
 log = logging.getLogger(__name__)
 
-RESULTS_DAYS = 28  # how far back the planner looks at what brought sign-ups
+RESULTS_DAYS = 28  # how far back the planner looks at what brought results
 
 
 class PlannedAction(BaseModel):
@@ -405,7 +405,7 @@ class Planner:
             "horizon": {"start": today.isoformat(), "end": horizon_end.isoformat()},
             "timezone": self.cfg.project.timezone,
             "languages": self.cfg.project.languages,
-            "program": kb.facts.program.name,
+            "product": kb.facts.product.name,
             "phase": phase.model_dump(mode="json"),
             "budget_remaining": budget,
             "channels": channels,
@@ -416,7 +416,8 @@ class Planner:
         }
         system = render_prompt(
             "planner",
-            program=kb.facts.program.name,
+            product=kb.facts.product.name,
+            result=metric_name(self.cfg.signals.conversion_metric),
             org=kb.facts.organization.name,
             timezone=self.cfg.project.timezone,
             knowledge=kb.prompt_context(include_docs=False),

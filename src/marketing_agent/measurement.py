@@ -5,12 +5,12 @@ Two kinds of numbers meet here:
 * **Email statistics** per sent campaign (sent, delivered, opens, clicks, unsubscribes, bounces, complaints).
   The publisher imports them from the provider as signals of source ``email_stats``: lifetime totals of the
   campaign, stored on the day it was sent and refreshed for ``signals.stats_days`` days.
-* **Sign-ups by UTM tag**, the ``signals.conversion_metric`` (``registrations`` by default), which the product
-  exports through a signal source with the dimensions ``utm_source``, ``utm_medium``, ``utm_campaign`` and
-  ``utm_content`` (docs/measurement.md).
+* **Conversions by UTM tag**: what counts as a result for this product (sign-ups, orders, bookings), named by
+  ``signals.conversion_metric``. The product exports it through a signal source with the dimensions
+  ``utm_source``, ``utm_medium``, ``utm_campaign`` and ``utm_content`` (docs/measurement.md).
 
-Sign-ups are matched to published items through the UTM tags the writer put on the items' links
-(:func:`marketing_agent.utm.item_tags`). Nothing is guessed: a sign-up without tags, or with tags that no
+Conversions are matched to published items through the UTM tags the writer put on the items' links
+(:func:`marketing_agent.utm.item_tags`). Nothing is guessed: a conversion without tags, or with tags that no
 published item carries, is counted as such.
 """
 
@@ -38,6 +38,12 @@ _DIM_NAMES = {
     "campaign": ("utm_campaign", "campaign"),
     "content": ("utm_content", "content"),
 }
+
+
+def metric_name(metric: str) -> str:
+    """What people call a counted number: ``new_customers`` reads "new customers"."""
+    name = " ".join(metric.replace("_", " ").split())
+    return "sign-ups" if name.replace(" ", "") == "signups" else name
 
 
 def tags_for(cfg: AppConfig, item: ItemRow, fallback_campaign: str) -> UTMTags:
@@ -80,14 +86,14 @@ def _rate(part: int | None, whole: int | None) -> float | None:
 
 @dataclass
 class LinkResult:
-    """Sign-ups through the links of one set of published items that share their tags."""
+    """Conversions through the links of one set of published items that share their tags."""
 
     source: str
     campaign: str
     content: str
     items: list[str]
     titles: list[str]
-    signups: float = 0.0
+    conversions: float = 0.0
 
 
 @dataclass
@@ -100,7 +106,7 @@ class EmailResult:
     stats: dict[str, int]
     open_rate: float | None
     click_rate: float | None
-    signups: float
+    conversions: float
 
 
 @dataclass
@@ -122,9 +128,9 @@ class Results:
             "conversions_previous_period": self.previous_total,
             "conversions_by_channel": self.by_channel,
             "conversions_by_item": [
-                {"channel": link.source, "items": link.titles, "conversions": link.signups}
+                {"channel": link.source, "items": link.titles, "conversions": link.conversions}
                 for link in self.links
-                if link.signups
+                if link.conversions
             ],
             "conversions_without_tags": self.untagged,
             "conversions_with_tags_of_no_single_item": self.unmatched,
@@ -137,7 +143,7 @@ class Results:
                     **e.stats,
                     "open_rate_percent": e.open_rate,
                     "click_rate_percent": e.click_rate,
-                    "conversions": e.signups,
+                    "conversions": e.conversions,
                 }
                 for e in self.emails
             ],
@@ -147,7 +153,7 @@ class Results:
 def results(
     session: Session, cfg: AppConfig, tz: ZoneInfo, campaign: str, *, start: date, end: date
 ) -> Results:
-    """Sign-ups in ``start..end`` (local days) by channel and by item, and the emails sent in that period."""
+    """Conversions in ``start..end`` (local days) by channel and by item, and the emails sent then."""
     metric = cfg.signals.conversion_metric
     out = Results(conversion_metric=metric)
     end_utc = local_to_utc(datetime.combine(end + timedelta(days=1), datetime.min.time()), tz)
@@ -209,11 +215,11 @@ def results(
             and (not row_campaign or slug(row_campaign) == link_campaign)
         ]
         if len(matches) == 1:
-            matches[0].signups += row.value
+            matches[0].conversions += row.value
         else:  # no published item has these tags, or more than one does: not guessed
             out.unmatched += row.value
     out.by_channel = dict(sorted(by_channel.items(), key=lambda kv: (-kv[1], kv[0])))
-    out.links = sorted(links.values(), key=lambda link: (-link.signups, link.source, link.content))
+    out.links = sorted(links.values(), key=lambda link: (-link.conversions, link.source, link.content))
 
     stats: dict[str, dict[str, int]] = defaultdict(dict)
     stat_rows = session.scalars(
@@ -240,7 +246,7 @@ def results(
                 stats=numbers,
                 open_rate=_rate(numbers.get("opens"), base),
                 click_rate=_rate(numbers.get("clicks"), base),
-                signups=item_link[item.id].signups,
+                conversions=item_link[item.id].conversions,
             )
         )
     return out
@@ -249,22 +255,23 @@ def results(
 def markdown(data: Results) -> list[str]:
     """The report's measurement sections, built from the numbers alone."""
     lines: list[str] = []
-    name = data.conversion_metric
+    name = metric_name(data.conversion_metric)
+    title = name[:1].upper() + name[1:]
     if data.has_conversions or data.previous_total:
-        lines += [f"## {name.capitalize()} by channel", ""]
+        lines += [f"## {title} by channel", ""]
         if data.by_channel:
-            lines += ["| Source | " + name.capitalize() + " |", "| --- | ---: |"]
+            lines += [f"| Source | {title} |", "| --- | ---: |"]
             lines += [f"| {_cell(source)} | {_n(value)} |" for source, value in data.by_channel.items()]
         if data.untagged:
             lines += ["", f"Without a source tag: {_n(data.untagged)}."]
         lines.append("")
-        attributed = [link for link in data.links if link.signups]
+        attributed = [link for link in data.links if link.conversions]
         if attributed:
-            lines += [f"## {name.capitalize()} by post or email", ""]
-            lines += ["| Channel | What | " + name.capitalize() + " |", "| --- | --- | ---: |"]
+            lines += [f"## {title} by post or email", ""]
+            lines += [f"| Channel | What | {title} |", "| --- | --- | ---: |"]
             for link in attributed:
                 lines.append(
-                    f"| {_cell(link.source)} | {_cell('; '.join(link.titles))} | {_n(link.signups)} |"
+                    f"| {_cell(link.source)} | {_cell('; '.join(link.titles))} | {_n(link.conversions)} |"
                 )
             lines.append("")
         if data.unmatched:
@@ -275,7 +282,7 @@ def markdown(data: Results) -> list[str]:
             ]
     if data.emails:
         header = "| When | Channel | Subject | Sent | Delivered | Opened | Clicked | Unsubscribed | Bounced |"
-        lines += ["## Email campaigns", "", f"{header} {name.capitalize()} |"]
+        lines += ["## Email campaigns", "", f"{header} {title} |"]
         lines.append("| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         for e in data.emails:
             s = e.stats
@@ -283,12 +290,12 @@ def markdown(data: Results) -> list[str]:
             lines.append(
                 f"| {e.when} | {where} | {_cell(e.title)} | {_n(s.get('sent'))} | {_n(s.get('delivered'))} | "
                 f"{_with_rate(s.get('opens'), e.open_rate)} | {_with_rate(s.get('clicks'), e.click_rate)} | "
-                f"{_n(s.get('unsubscribes'))} | {_n(s.get('bounces'))} | {_n(e.signups)} |"
+                f"{_n(s.get('unsubscribes'))} | {_n(s.get('bounces'))} | {_n(e.conversions)} |"
             )
         lines += [
             "",
             "Rates are of delivered messages, or of sent ones where the provider does not report deliveries. "
-            "Opens are a rough number: many mail apps load images on their own. Clicks and sign-ups are more "
+            f"Opens are a rough number: many mail apps load images on their own. Clicks and {name} are more "
             "reliable. An empty cell means the provider did not report it.",
             "",
         ]

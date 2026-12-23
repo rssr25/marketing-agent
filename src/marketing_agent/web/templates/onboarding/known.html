@@ -14,6 +14,7 @@
         {% else %}<li>I do not know yet.</li>{% endfor %}</ul>
       <h2>What you want to reach</h2>
       {% if p.goals %}<ul>{% for g in p.goals %}<li>{{ g }}</li>{% endfor %}</ul>{% else %}<p>I do not know yet{{ ', so I ask' if state.to_ask() }}.</p>{% endif %}
+      {% if p.result %}<p>Whether it works I see by the number of <b>{{ p.result | plain }}</b>.</p>{% endif %}
       {% if told %}
       <h2>What you told me</h2>
       <ul class="lines">{% for a in told %}<li><b>{{ a.question }}</b> <span>{{ a.answer }}</span></li>{% endfor %}</ul>

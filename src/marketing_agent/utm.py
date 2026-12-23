@@ -1,5 +1,5 @@
 """Link handling: find URLs in text and tag your own links with UTM parameters, so the Analyst can tell which
-channel and campaign brought each registration."""
+channel and campaign brought each result."""
 
 from __future__ import annotations
 
@@ -87,7 +87,7 @@ def item_tags(
     cfg: AppConfig, *, kind: str, channel: str, campaign: str, item_id: str, ref: str | None
 ) -> UTMTags:
     """The UTM tags on an item's own links. The writer sets them; the report uses the same function to tell
-    which item a sign-up came from, so the two cannot drift apart."""
+    which item a conversion came from, so the two cannot drift apart."""
     if kind == "outreach":
         source, medium = "outreach", "referral"
     else:

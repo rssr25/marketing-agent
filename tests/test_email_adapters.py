@@ -18,12 +18,12 @@ from marketing_agent.rendering import RenderedEmail
 EMAIL = RenderedEmail(
     subject="Hello", preheader="Pre", html="<p>Hi UNSUB</p>", text="Hi UNSUB", language="de"
 )
-AUD = AudienceConfig(list_id="123", description="teachers")
+AUD = AudienceConfig(list_id="123", description="customers")
 
 
 def channel(app, type_: str, settings: dict, audiences: dict | None = None):
     app.cfg.channels["mail"] = app.cfg.channels["newsletter"].model_copy(
-        update={"type": type_, "settings": settings, "audiences": audiences or {"teachers": AUD}}
+        update={"type": type_, "settings": settings, "audiences": audiences or {"customers": AUD}}
     )
     return build_channel(app.cfg, "mail", app.adapter_ctx)
 
@@ -43,7 +43,7 @@ def test_mailjet_campaign_flow(app, respx_mock):
     )
     assert ch.unsubscribe_placeholder("de") == "[[UNSUB_LINK_DE]]"
     assert ch.unsubscribe_placeholder("pt") == "[[UNSUB_LINK_EN]]"
-    result = ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="abcdef123")
+    result = ch.send_campaign(EMAIL, audience_key="customers", audience=AUD, item_id="abcdef123")
     assert result.external_id == "42"
     body = json.loads(create.calls[0].request.content)
     assert body["ContactsListID"] == 123 and body["Locale"] == "de_DE" and body["SenderEmail"] == "a@b.de"
@@ -61,7 +61,7 @@ def test_mailjet_send_is_not_retried(app, respx_mock, monkeypatch):
         app, "mailjet", {"api_key": "k", "api_secret": "s", "sender_name": "T", "sender_email": "a@b.de"}
     )
     with pytest.raises(TransientAdapterError):
-        ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="x")
+        ch.send_campaign(EMAIL, audience_key="customers", audience=AUD, item_id="x")
     assert send.call_count == 1
 
 
@@ -89,7 +89,7 @@ def test_sendgrid_single_send(app, respx_mock):
             "sender_email": "a@b.de",
         },
     )
-    assert ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="x").external_id == "ss1"
+    assert ch.send_campaign(EMAIL, audience_key="customers", audience=AUD, item_id="x").external_id == "ss1"
     body = json.loads(create.calls[0].request.content)
     assert body["send_to"] == {"list_ids": ["123"]}
     assert body["email_config"]["suppression_group_id"] == 9 and body["email_config"]["sender_id"] == 7
@@ -111,7 +111,7 @@ def test_brevo_campaign(app, respx_mock):
     send = respx_mock.post("https://api.brevo.com/v3/emailCampaigns/5/sendNow").respond(204)
     ch = channel(app, "brevo", {"api_key": "xkeysib", "sender_name": "T", "sender_email": "a@b.de"})
     assert ch.unsubscribe_placeholder("de") == "{{ unsubscribe }}"
-    assert ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="x").external_id == "5"
+    assert ch.send_campaign(EMAIL, audience_key="customers", audience=AUD, item_id="x").external_id == "5"
     body = json.loads(create.calls[0].request.content)
     assert body["recipients"] == {"listIds": [123]} and body["previewText"] == "Pre"
     assert create.calls[0].request.headers["api-key"] == "xkeysib"
@@ -127,7 +127,7 @@ def test_mailchimp_campaign_and_test(app, respx_mock):
     delete = respx_mock.delete(f"{base}/campaigns/c1").respond(204)
     ch = channel(app, "mailchimp", {"api_key": "abc-us21", "sender_name": "T", "sender_email": "a@b.de"})
     assert ch.unsubscribe_placeholder("en") == "*|UNSUB|*"
-    ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="x")
+    ch.send_campaign(EMAIL, audience_key="customers", audience=AUD, item_id="x")
     assert json.loads(create.calls[0].request.content)["recipients"] == {"list_id": "123"}
     assert json.loads(content.calls[0].request.content)["plain_text"] == "Hi UNSUB"
     assert send.called
@@ -169,10 +169,10 @@ def test_smtp_sends_only_to_consenting_contacts_and_resumes(app, monkeypatch):
         now = datetime(2027, 1, 1, tzinfo=UTC)
         session.add_all(
             [
-                ContactRow(email="a@x.org", audience="teachers", consent_at=now, consent_source="form"),
-                ContactRow(email="fail@x.org", audience="teachers", consent_at=now, consent_source="form"),
-                ContactRow(email="noconsent@x.org", audience="teachers"),
-                ContactRow(email="gone@x.org", audience="teachers", consent_at=now, unsubscribed_at=now),
+                ContactRow(email="a@x.org", audience="customers", consent_at=now, consent_source="form"),
+                ContactRow(email="fail@x.org", audience="customers", consent_at=now, consent_source="form"),
+                ContactRow(email="noconsent@x.org", audience="customers"),
+                ContactRow(email="gone@x.org", audience="customers", consent_at=now, unsubscribed_at=now),
                 ContactRow(email="other@x.org", audience="parents", consent_at=now),
             ]
         )
@@ -191,7 +191,7 @@ def test_smtp_sends_only_to_consenting_contacts_and_resumes(app, monkeypatch):
         language="en",
     )
     with pytest.raises(TransientAdapterError, match="after 1 message"):
-        ch.send_campaign(email, audience_key="teachers", audience=AUD, item_id=item_id)
+        ch.send_campaign(email, audience_key="customers", audience=AUD, item_id=item_id)
     assert [m["To"] for m in FakeSMTP.sent] == ["a@x.org"]
     msg = FakeSMTP.sent[0]
     assert msg["List-Unsubscribe-Post"] == "List-Unsubscribe=One-Click"
@@ -200,7 +200,7 @@ def test_smtp_sends_only_to_consenting_contacts_and_resumes(app, monkeypatch):
     # the failing address recovers; a retry must not mail a@x.org again
     with app.db.session() as session:
         session.query(ContactRow).filter_by(email="fail@x.org").update({"email": "b@x.org"})
-    result = ch.send_campaign(email, audience_key="teachers", audience=AUD, item_id=item_id)
+    result = ch.send_campaign(email, audience_key="customers", audience=AUD, item_id=item_id)
     assert [m["To"] for m in FakeSMTP.sent] == ["a@x.org", "b@x.org"]
     assert result.details == {"sent": 1, "previously_sent": 1}
 
@@ -221,7 +221,7 @@ def test_http_errors_are_classified(app, respx_mock, monkeypatch):
     ]
     ch = channel(app, "brevo", {"api_key": "k", "sender_name": "T", "sender_email": "a@b.de"})
     with pytest.raises(PermanentAdapterError, match="HTTP 400"):
-        ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="x")
+        ch.send_campaign(EMAIL, audience_key="customers", audience=AUD, item_id="x")
     assert route.call_count == 2
 
 
@@ -232,7 +232,7 @@ def test_a_long_retry_after_is_not_waited_out(app, respx_mock, monkeypatch):
     route.side_effect = [httpx.Response(429, headers={"retry-after": "24017"}, text="daily limit reached")]
     ch = channel(app, "brevo", {"api_key": "k", "sender_name": "T", "sender_email": "a@b.de"})
     with pytest.raises(TransientAdapterError, match=r"limit reached \(the service asks to wait 6 h 40 min"):
-        ch.send_campaign(EMAIL, audience_key="teachers", audience=AUD, item_id="x")
+        ch.send_campaign(EMAIL, audience_key="customers", audience=AUD, item_id="x")
     assert route.call_count == 1 and slept == []
 
 

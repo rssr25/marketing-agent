@@ -99,7 +99,7 @@ def add_item(
             brief=Brief(intent="Test intent", source=source).model_dump(mode="json"),  # type: ignore[arg-type]
             scheduled_for=when or app.clock.now(),
         )
-        set_content(item, content or Content(body="Join the challenge: https://example.org/register"))
+        set_content(item, content or Content(body="Try it: https://example.org/signup"))
         session.add(item)
         session.flush()
         return item.id

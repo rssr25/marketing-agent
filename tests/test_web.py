@@ -154,7 +154,7 @@ def test_an_ok_from_the_dashboard_can_be_taken_back(client, web_app):
     assert response.status_code == 303 and response.headers["location"] == "/"
     assert stored(web_app, item_id).status == ItemStatus.SCHEDULED.value
     told, undo = said(client)
-    assert told == "OK. \u201cJoin the challenge\u201d goes out today, 11:00."  # the link is left out
+    assert told == "OK. \u201cTry it\u201d goes out today, 11:00."  # the link is left out
     assert undo == f"/items/{item_id}/withdraw"
     assert "Nothing needs you now" in client.get("/").text
     assert "This LinkedIn post goes out today, 11:00" in client.get(f"/items/{item_id}").text
@@ -214,7 +214,7 @@ def test_a_message_being_written_shows_it_and_follows_along(client, web_app):
 
 def test_what_a_person_confirms_joins_the_facts(client, web_app):
     login(client)
-    body = "Data Privacy Day is on 28 January 2028. https://example.org/register"
+    body = "Data Privacy Day is on 28 January 2028. https://example.org/signup"
     item_id = add_item(web_app, when=T0 + timedelta(hours=1))
     press(client, item_id, "edit", body=body)
     assert stored(web_app, item_id).status == ItemStatus.NEEDS_ATTENTION.value
@@ -223,7 +223,9 @@ def test_what_a_person_confirms_joins_the_facts(client, web_app):
     press(client, item_id, "remember", fact="Data Privacy Day is on\n28 January 2028.")
     assert stored(web_app, item_id).status == ItemStatus.PENDING_APPROVAL.value
     claims = (web_app.cfg.knowledge_dir / "claims.md").read_text(encoding="utf-8")
-    assert claims.endswith('- "About 15 minutes a day."\n- Data Privacy Day is on 28 January 2028.\n')
+    assert claims.endswith(
+        '- "An invoice in about two minutes."\n- Data Privacy Day is on 28 January 2028.\n'
+    )
     assert "added to your facts: Data Privacy Day is on 28 January 2028." in client.get("/log").text
 
 
@@ -290,7 +292,7 @@ def test_edit_reruns_checks(client, web_app):
     assert any(i["code"] == "unknown_link" for i in row.check_report["issues"])
     client.post(
         f"/items/{item_id}/edit",
-        data={"body": "Register: https://example.org/register", "csrf": csrf_of(page.text)},
+        data={"body": "Try it: https://example.org/signup", "csrf": csrf_of(page.text)},
     )
     with web_app.db.session() as session:
         row = get_item(session, item_id)
@@ -420,7 +422,7 @@ def test_unsubscribe(client, web_app):
         session.add(
             ContactRow(
                 email="t@x.org",
-                audience="teachers",
+                audience="customers",
                 language="de",
                 consent_at=datetime(2027, 1, 1, tzinfo=UTC),
                 unsubscribe_token="tok123",

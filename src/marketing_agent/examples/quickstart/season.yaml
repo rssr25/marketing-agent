@@ -4,7 +4,7 @@ phases:
   - name: always-on
     start: 2026-01-01
     end: 2030-12-31
-    goal: Keep teachers aware of the program and bring in class registrations.
+    goal: Make freelancers aware of the app and bring in sign-ups.
     channels: [newsletter, linkedin, bluesky]
     weekly_budget:
       social_post: 3
@@ -14,11 +14,11 @@ moments: []
 
 triggers:
   - id: slow-week
-    metric: registrations
+    metric: signups
     condition: {op: "<", value: 5, window_days: 7, aggregate: sum}
     action:
       channel: linkedin
-      intent: Remind teachers that classes can still register, with one concrete reason to join now.
-      cta_link: register
+      intent: Remind freelancers that five invoices a month are free, with one concrete reason to try it now.
+      cta_link: signup
       send_time: "10:00"
     cooldown_days: 7

@@ -118,13 +118,13 @@ def test_analyst_writes_report(app):
             session,
             "t",
             [
-                SignalPoint("registrations", date(2027, 2, 25), 10, {"referral_source": "newsletter"}),
-                SignalPoint("registrations", date(2027, 2, 18), 4, {"referral_source": "newsletter"}),
+                SignalPoint("signups", date(2027, 2, 25), 10, {"referral_source": "newsletter"}),
+                SignalPoint("signups", date(2027, 2, 18), 4, {"referral_source": "newsletter"}),
             ],
         )
     report = Analyst(app).run()
-    assert "registrations" in report.body_markdown
-    assert "| registrations | 10 | 4 |" in report.body_markdown
+    assert "sign-ups" in report.body_markdown
+    assert "| sign-ups | 10 | 4 |" in report.body_markdown
     assert (app.cfg.data_dir / "reports" / f"report-{report.period_end.isoformat()}.md").exists()
 
 

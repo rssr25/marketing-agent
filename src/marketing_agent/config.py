@@ -293,8 +293,8 @@ class SignalsConfig(_Strict):
     lookback_days: int = Field(default=28, ge=1)
     conversion_metric: str = Field(
         default="registrations",
-        description="The metric that counts sign-ups; the report attributes it to channels and items by "
-        "UTM tags",
+        description="The metric that counts what the marketing is for, such as signups, orders or bookings; "
+        "the reports attribute it to channels and items by UTM tags",
     )
     stats_days: int = Field(
         default=30, ge=1, le=365, description="How long after sending the email statistics are refreshed"

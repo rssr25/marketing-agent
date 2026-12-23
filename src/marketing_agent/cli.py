@@ -438,9 +438,7 @@ def contacts_import(
     ctx: typer.Context,
     csv_file: Path,
     audience: Annotated[str, typer.Option(help="Audience key in the SMTP channel's audiences")],
-    consent_source: Annotated[
-        str, typer.Option(help="Where consent was given, e.g. 'registration form 2027'")
-    ],
+    consent_source: Annotated[str, typer.Option(help="Where consent was given, e.g. 'newsletter form 2027'")],
     email_column: str = "email",
     name_column: str = "name",
     language_column: str = "language",

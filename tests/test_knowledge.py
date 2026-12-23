@@ -46,13 +46,20 @@ def test_jobs_read_changed_files_again(app):
     before = app.kb
     app.refresh()
     assert app.kb is before  # nothing changed, nothing read
-    facts.write_text(facts.read_text().replace("Taking part is free.", "Taking part costs nothing."))
+    facts.write_text(facts.read_text().replace("Five invoices a month", "Ten invoices a month"))
     app.refresh()
-    assert "Taking part costs nothing." in app.kb.facts.facts
+    assert "Ten invoices a month are free. More cost 9 euros a month." in app.kb.facts.facts
     voice = app.cfg.knowledge_dir / "voice.nl.md"
     voice.write_text("Kort en vriendelijk.")
     Pipeline(app).run_job("prepare")
     assert app.kb.voice_for("nl") == "Kort en vriendelijk."
+
+
+def test_the_product_may_still_be_called_program(app):
+    facts = app.cfg.knowledge_dir / "facts.yaml"
+    facts.write_text(facts.read_text().replace("\nproduct:\n", "\nprogram:\n"))
+    app.refresh()
+    assert app.kb.facts.product.name == "Example Invoices"
 
 
 def test_a_broken_file_stops_the_job_and_keeps_what_was_read(app):

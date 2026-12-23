@@ -3,7 +3,7 @@
 # See docs/configuration.md for every option.
 
 project:
-  name: Example Science Outreach
+  name: Example Invoices
   timezone: Europe/Berlin
   languages: [en, de]
   public_base_url: http://localhost:8765
@@ -42,10 +42,10 @@ channels:
   newsletter:
     kind: email
     type: console
-    description: Newsletter for teachers who opted in
+    description: News for people who asked for it
     audiences:
-      teachers:
-        description: teachers who asked to hear about new programs
+      customers:
+        description: people who asked for news about Example Invoices
         language: en
         basis: consent
   linkedin:
@@ -108,12 +108,13 @@ utm:
   enabled: true
 
 signals:
+  conversion_metric: signups # what counts as a result: signups, orders, bookings, ...
   sources:
-    registrations:
+    signups:
       type: csv
       settings:
         path: ./signals.csv
-        metric: registrations
+        metric: signups
         date_field: date
         value_field: count
         dimension_fields: [referral_source]

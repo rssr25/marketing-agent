@@ -1,5 +1,5 @@
 """The Analyst writes a weekly report from the signals and the publishing history: which channels and
-campaigns brought registrations (via referral source and UTM dimensions), and what to change next."""
+campaigns brought results (via referral source and UTM dimensions), and what to change next."""
 
 from __future__ import annotations
 
@@ -15,7 +15,15 @@ from marketing_agent.app import App
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import ItemRow, ReportRow
 from marketing_agent.llm import complete_json
-from marketing_agent.measurement import STATS_SOURCE, Results, markdown, number, results, tags_for
+from marketing_agent.measurement import (
+    STATS_SOURCE,
+    Results,
+    markdown,
+    metric_name,
+    number,
+    results,
+    tags_for,
+)
 from marketing_agent.models import ItemStatus
 from marketing_agent.signals import summarize
 
@@ -90,7 +98,11 @@ class Analyst:
             "campaign": self.app.season.campaign,
             "phase": (p.name if (p := self.app.season.phase_at(today)) else None),
         }
-        system = render_prompt("analyst", program=self.app.kb.facts.program.name)
+        system = render_prompt(
+            "analyst",
+            product=self.app.kb.facts.product.name,
+            result=metric_name(self.app.cfg.signals.conversion_metric),
+        )
         output = complete_json(
             self.app.llm.for_role("analyst"), system=system, user=context_block(context), schema=AnalystOutput
         )
@@ -136,7 +148,8 @@ class Analyst:
             lines += ["## Numbers", "", "| Metric | This period | Previous period |", "| --- | ---: | ---: |"]
             for metric, values in signals.items():
                 lines.append(
-                    f"| {metric} | {number(values['this_period'])} | {number(values['previous_period'])} |"
+                    f"| {metric_name(metric)} | {number(values['this_period'])} | "
+                    f"{number(values['previous_period'])} |"
                 )
             lines.append("")
             for metric, values in signals.items():
@@ -144,7 +157,7 @@ class Analyst:
                     continue  # broken down by channel and item below
                 breakdown = values.get("by_dimension") or {}
                 if isinstance(breakdown, dict) and len(breakdown) > 1:
-                    lines += [f"**{metric} by dimension**", ""]
+                    lines += [f"**{metric_name(metric)} by dimension**", ""]
                     lines += [f"- {k}: {v}" for k, v in breakdown.items()]
                     lines.append("")
         lines += markdown(measured)

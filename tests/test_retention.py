@@ -50,13 +50,13 @@ def open_app(clock):
 
 def program(**changes: Any) -> dict[str, Any]:
     base: dict[str, Any] = {
-        "id": "first-puzzle",
-        "name": "First puzzle",
-        "audience": "teachers",
+        "id": "first-invoice",
+        "name": "First invoice",
+        "audience": "customers",
         "channel": "email",
-        "trigger": "3 days after registering a class, no puzzle solved",
+        "trigger": "3 days after signing up, no invoice sent",
         "variables": [{"name": "first_name", "means": "the first name they gave", "example": "Sam"}],
-        "messages": [{"id": "day-3", "when": "day 3", "says": "How to run the first puzzle"}],
+        "messages": [{"id": "day-3", "when": "day 3", "says": "How to send the first invoice"}],
     }
     return {**base, **changes}
 
@@ -65,7 +65,7 @@ def write_plan(config: Path, *programs: dict[str, Any], **top: Any) -> Path:
     path = config.parent / "retention.yaml"
     data = {
         "hand_off": "product",
-        "audiences": {"teachers": {"minors": False}, "students": {"minors": True}},
+        "audiences": {"customers": {"minors": False}, "children": {"minors": True}},
         "programs": list(programs),
         **top,
     }
@@ -147,20 +147,20 @@ def template_item(
 
 
 def test_the_quickstart_programs_load(app):
-    assert [p.id for p in app.retention.active()] == ["first-puzzle"]
+    assert [p.id for p in app.retention.active()] == ["first-invoice"]
     assert app.retention.hand_off == "product"
 
 
 def test_email_push_or_sms_never_go_to_children(make_project):
-    path = write_plan(make_project(), program(audience="students", channel="push"))
+    path = write_plan(make_project(), program(audience="children", channel="push"))
     with pytest.raises(ConfigError, match="children under 16; only in_app"):
         load(path)
-    path = write_plan(make_project(), program(audience="students", channel="in_app"))
+    path = write_plan(make_project(), program(audience="children", channel="in_app"))
     assert load(path).programs[0].channel == "in_app"
 
 
 def test_every_audience_says_whether_it_includes_children(make_project):
-    path = write_plan(make_project(), program(), audiences={"teachers": {"name": "Teachers"}})
+    path = write_plan(make_project(), program(), audiences={"customers": {"name": "Customers"}})
     with pytest.raises(ConfigError, match="minors"):
         load(path)
 
@@ -173,7 +173,7 @@ def test_every_audience_says_whether_it_includes_children(make_project):
         ({}, {"hand_off": None}, {}, "hand_off must name the product channel"),
         ({"languages": ["fr"]}, {}, {}, r"languages \['fr'\] are not in project.languages"),
         ({"cta_link": "nowhere"}, {}, {"links": ["home"]}, "cta_link 'nowhere' is not in facts.links"),
-        ({"id": "First Puzzle"}, {}, {}, "must be lowercase letters"),
+        ({"id": "First Invoice"}, {}, {}, "must be lowercase letters"),
         ({"messages": []}, {}, {}, "at least 1 item"),
         (
             {"variables": [{"name": "First-Name", "means": "x", "example": "y"}]},
@@ -211,25 +211,27 @@ def test_each_message_and_language_becomes_one_template(make_project, open_app):
     write_plan(
         config,
         program(languages=["en", "de"]),
-        program(id="class-done", messages=[{"id": "done", "when": "after door 24", "says": "Thanks"}]),
+        program(
+            id="tenth-invoice", messages=[{"id": "done", "when": "after ten invoices", "says": "Thanks"}]
+        ),
     )
     app = open_app(config)
     planner = Pipeline(app).planner
     planner.run()
     rows = items(app)
     assert sorted(r.dedupe_key.rsplit(":", 1)[0] for r in rows if r.dedupe_key) == [
-        "retention:class-done:done:en",
-        "retention:first-puzzle:day-3:de",
-        "retention:first-puzzle:day-3:en",
+        "retention:first-invoice:day-3:de",
+        "retention:first-invoice:day-3:en",
+        "retention:tenth-invoice:done:en",
     ]
     row = next(r for r in rows if r.language == "de")
     assert (row.channel, row.audience, row.autonomy, row.status) == (
         "product",
-        "teachers",
+        "customers",
         "one_tap",
         "planned",
     )
-    assert row.brief["source"] == "retention" and row.brief["ref"] == "first-puzzle/day-3"
+    assert row.brief["source"] == "retention" and row.brief["ref"] == "first-invoice/day-3"
     assert row.brief["template"]["variables"][0]["name"] == "first_name"
     assert planner.run().created == []  # nothing new
     assert len(items(app)) == 3
@@ -291,7 +293,7 @@ def test_the_writer_keeps_variables_and_adds_no_utm_tags(app):
     assert row.status == ItemStatus.PENDING_APPROVAL.value, row.check_report
     assert row.content and "{{ first_name }}" in row.content["body"]
     # An email's call to action is its button, and a template's link carries no UTM tags.
-    assert row.content["cta_url"] == "https://example.org/teachers" and row.content["cta_label"]
+    assert row.content["cta_url"] == "https://example.org/first-invoice" and row.content["cta_label"]
     assert "utm_" not in row.content["body"] and row.content["footer_note"]
 
 
@@ -306,9 +308,9 @@ def check(app, item_id: str) -> list[str]:
 
 
 def test_variables_the_product_cannot_fill_are_errors(app):
-    found = check(app, template_item(app, body="Hi {{ first_name }}, class {{ class_name }} [insert link]"))
+    found = check(app, template_item(app, body="Hi {{ first_name }}, {{ business_name }} [insert link]"))
     assert any(
-        "unknown_variable:Your product cannot fill in class_name. It fills in only first_name." in f
+        "unknown_variable:Your product cannot fill in business_name. It fills in only first_name." in f
         for f in found
     )
     assert any(f.startswith("error:placeholder") for f in found)  # the bracket is caught as before
@@ -394,7 +396,7 @@ def test_the_webhook_hands_off_a_signed_template(make_app, respx_mock):
     payload = json.loads(request.content)
     assert request.headers["idempotency-key"] == f"{item_id}:{payload['version']}"
     assert payload["event"] == "retention_template.approved" and payload["schema"] == 1
-    assert payload["template"] == "first-puzzle/day-3/en"
+    assert payload["template"] == "first-invoice/day-3/en"
     assert payload["body"] == "Hi {{ first_name }}" and payload["body_format"] == "markdown"
     assert payload["program"]["holdout_percent"] == 10
     assert [v["name"] for v in payload["variables"]] == ["first_name", "unsubscribe_url"]
@@ -423,7 +425,7 @@ def test_the_file_channel_replaces_the_previous_version(make_app, tmp_path):
     app = make_app({"channels": {"product": {"type": "file", "settings": {"path": str(folder)}}}})
     first = approved(app, body="Hi {{ first_name }}")
     Pipeline(app).publisher.run()
-    target = folder / "first-puzzle" / "day-3.en.json"
+    target = folder / "first-invoice" / "day-3.en.json"
     assert json.loads(target.read_text())["body"] == "Hi {{ first_name }}"
     second = approved(app, body="Hello {{ first_name }}")
     Pipeline(app).publisher.run()
@@ -477,7 +479,7 @@ def test_notifications_say_the_template_went_to_the_product():
         id="i",
         kind="retention_message",
         channel="product",
-        audience="teachers",
+        audience="customers",
         language="en",
         when_local="Tue 02 Mar 2027 10:00",
         autonomy="one_tap",
@@ -491,7 +493,7 @@ def test_notifications_say_the_template_went_to_the_product():
     )
     assert (
         headline("published", summary)
-        == "Handed to the product: retention message template on product / teachers"
+        == "Handed to the product: retention message template on product / customers"
     )
 
 
@@ -521,7 +523,7 @@ def test_a_failed_hand_off_can_be_tried_again(make_app, respx_mock):
 
 def test_push_templates_carry_no_link(make_project, open_app):
     config = make_project()
-    write_plan(config, program(channel="push", cta_link="teachers"))
+    write_plan(config, program(channel="push", cta_link="first_invoice"))
     app = open_app(config)
     Pipeline(app).planner.run()
     (row,) = items(app)
@@ -552,20 +554,20 @@ def test_an_email_template_goes_to_the_product_as_a_finished_email(make_app, tmp
     app = make_app({"channels": {"product": {"type": "file", "settings": {"path": str(folder)}}}})
     approved(
         app,
-        body="Hi {{ first_name }},\n\nyour class can start today.",
-        headline="Your first puzzle",
-        cta_label="Open the first puzzle",
-        cta_url="https://example.org/teachers",
-        footer_note="You get this email because you registered as a teacher.",
+        body="Hi {{ first_name }},\n\nyour first invoice is almost written.",
+        headline="Your first invoice",
+        cta_label="Write the first invoice",
+        cta_url="https://example.org/first-invoice",
+        footer_note="You get this email because you opened an account.",
     )
     Pipeline(app).publisher.run()
-    payload = json.loads((folder / "first-puzzle" / "day-3.en.json").read_text())
-    assert payload["cta"] == {"label": "Open the first puzzle", "url": "https://example.org/teachers"}
+    payload = json.loads((folder / "first-invoice" / "day-3.en.json").read_text())
+    assert payload["cta"] == {"label": "Write the first invoice", "url": "https://example.org/first-invoice"}
     html = payload["html"]
-    assert ">Your first puzzle</h1>" in html and "Hi {{ first_name }}," in html
-    assert 'href="https://example.org/teachers"' in html and "Open the first puzzle</a>" in html
-    assert "You get this email because you registered as a teacher." in html
-    assert "Open the first puzzle: https://example.org/teachers" in payload["text"]
+    assert ">Your first invoice</h1>" in html and "Hi {{ first_name }}," in html
+    assert 'href="https://example.org/first-invoice"' in html and "Write the first invoice</a>" in html
+    assert "You get this email because you opened an account." in html
+    assert "Write the first invoice: https://example.org/first-invoice" in payload["text"]
 
 
 def test_the_item_page_shows_an_email_template_as_it_lands(app):
@@ -574,8 +576,8 @@ def test_the_item_page_shows_an_email_template_as_it_lands(app):
         subject="A plan for {{ first_name }}",
         body="Hi {{ first_name }}",
         headline="Start today",
-        cta_label="Open the puzzle",
-        cta_url="https://example.org/teachers",
+        cta_label="Write the invoice",
+        cta_url="https://example.org/first-invoice",
     )
     client = TestClient(create_app(app), base_url="http://127.0.0.1:8765")
     page = client.get(f"/items/{item_id}").text
@@ -585,13 +587,15 @@ def test_the_item_page_shows_an_email_template_as_it_lands(app):
     assert (
         frame
         and "Hi Sam" in html.unescape(frame.group(1))
-        and "Open the puzzle" in html.unescape(frame.group(1))
+        and "Write the invoice" in html.unescape(frame.group(1))
     )
     assert "The same email as plain text" in page
     form = client.get(f"/items/{item_id}?edit=1").text
-    assert 'name="cta_label" value="Open the puzzle"' in form and 'name="footer_note"' in form
+    assert 'name="cta_label" value="Write the invoice"' in form and 'name="footer_note"' in form
 
 
 def test_a_button_needs_a_label(app):
-    found = check(app, template_item(app, body="Hi {{ first_name }}", cta_url="https://example.org/teachers"))
+    found = check(
+        app, template_item(app, body="Hi {{ first_name }}", cta_url="https://example.org/first-invoice")
+    )
     assert any(f.startswith("warning:button_label") for f in found)
