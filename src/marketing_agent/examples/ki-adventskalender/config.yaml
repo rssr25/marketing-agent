@@ -143,6 +143,7 @@ style:
     - ./skills/antialgorithm
 
 signals:
+  conversion_metric: registrations
   sources: {}
   # Registrations per day by UTM tag from the calendar platform (docs/measurement.md says what to export).
   # The platform keeps the utm_* parameters of the visit with each registration. Read-only SQL, for example:

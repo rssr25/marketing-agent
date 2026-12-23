@@ -310,7 +310,7 @@ class SignalsConfig(_Strict):
     sources: dict[str, SourceConfig] = Field(default_factory=dict)
     lookback_days: int = Field(default=28, ge=1)
     conversion_metric: str = Field(
-        default="registrations",
+        default="signups",
         description="The metric that counts what the marketing is for, such as signups, orders or bookings; "
         "the reports attribute it to channels and items by UTM tags",
     )

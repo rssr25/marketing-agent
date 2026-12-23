@@ -44,29 +44,29 @@ hand_off: product                 # the product channel in config.yaml
 limits:                           # optional: the product's own limits, in characters
   push: {title: 40, body: 120}
 audiences:
-  teachers: {name: Teachers, minors: false, description: Registered a class}
-  students: {name: Students, minors: true}
+  customers: {name: Customers, minors: false, description: Have an account}
+  children: {name: Children, minors: true}
 programs:
-  - id: first-puzzle              # lowercase letters, digits, - and _
-    name: First puzzle
+  - id: first-invoice             # lowercase letters, digits, - and _
+    name: First invoice
     active: true
-    audience: teachers            # a key of audiences
+    audience: customers           # a key of audiences
     channel: email                # email, in_app, push or sms
     languages: [en, de]           # optional; the project's default language otherwise
-    stage: registered a class, no puzzle solved yet
-    need: To see how to start the first puzzle with the class.
-    trigger: 3 days after a teacher registered a class, if no student of that class has solved a puzzle
-    events: [class registered, puzzle solved]
-    limits: once per class; not on weekends; never after a puzzle was solved
-    consent: a service message about the class the teacher registered
-    hypothesis: If teachers see how a first lesson goes, more classes solve a puzzle within a week.
-    metric: share of registered classes with a solved puzzle within 7 days
+    stage: signed up, no invoice sent yet
+    need: To see how quickly the first invoice is written.
+    trigger: 3 days after someone signed up, if they have not sent an invoice
+    events: [signed up, invoice sent]
+    limits: once per person; not on weekends; never after an invoice was sent
+    consent: a service message about the account the person opened
+    hypothesis: If people see that the first invoice takes two minutes, more of them send one within a week.
+    metric: share of new accounts that send an invoice within 7 days
     holdout_percent: 10           # 0 to 50; the share of those who qualify who get nothing
-    cta_link: teachers            # optional; a key of facts.links (not for push: a tap opens the product)
+    cta_link: first_invoice       # optional; a key of facts.links (not for push: a tap opens the product)
     variables:
-      - {name: first_name, means: the first name the teacher gave, example: Sam}
+      - {name: first_name, means: the first name the person gave at sign-up, example: Sam}
     messages:
-      - {id: day-3, when: 3 days after registering, says: How to run the first puzzle in one lesson}
+      - {id: day-3, when: 3 days after signing up, says: How to write the first invoice from the sample}
 ```
 
 | Field | Meaning |
@@ -105,7 +105,7 @@ The button leads to the program's `cta_link`. An email template also goes to the
 address and a `{{ unsubscribe_url }}` the product fills in with the person's own unsubscribe link. Products
 that render their own emails can use the parts instead. SMS templates carry no opt-out text: the product adds
 what the law requires. Templates carry no UTM tags, because a retention program is measured against its
-comparison group, not by sign-ups.
+comparison group, not by the results its links bring.
 
 ## Product channels
 
@@ -129,28 +129,28 @@ channels:
 {
   "event": "retention_template.approved",
   "schema": 1,
-  "template": "first-puzzle/day-3/en",
+  "template": "first-invoice/day-3/en",
   "version": "8b193ed5…",
   "item_id": "2433f687-…",
   "program": {
-    "id": "first-puzzle", "name": "First puzzle", "audience": "teachers",
-    "stage": "…", "trigger": "…", "events": ["class registered", "puzzle solved"],
+    "id": "first-invoice", "name": "First invoice", "audience": "customers",
+    "stage": "…", "trigger": "…", "events": ["signed up", "invoice sent"],
     "limits": "…", "consent": "…", "hypothesis": "…", "metric": "…", "holdout_percent": 10
   },
-  "message": {"id": "day-3", "when": "3 days after registering"},
+  "message": {"id": "day-3", "when": "3 days after signing up"},
   "channel": "email",
   "language": "en",
-  "title": "Your first puzzle with {{ class_name }}",
+  "title": "{{ first_name }}, your first invoice",
   "preheader": "…",
   "headline": "…",
   "body": "Hi {{ first_name }}, …",
   "body_format": "markdown",
-  "cta": {"label": "Open the first puzzle", "url": "https://example.org/teachers"},
-  "footer_note": "You get this email because you registered your class.",
+  "cta": {"label": "Write the first invoice", "url": "https://example.org/first-invoice"},
+  "footer_note": "You get this email because you opened an account.",
   "html": "<!DOCTYPE html>…",
   "text": "…",
   "variables": [
-    {"name": "first_name", "means": "the first name the teacher gave", "example": "Sam"},
+    {"name": "first_name", "means": "the first name the person gave at sign-up", "example": "Sam"},
     {"name": "unsubscribe_url", "means": "the person's own link to stop these emails, from the product",
      "example": "https://example.org/unsubscribe/…"}
   ],

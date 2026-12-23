@@ -72,8 +72,8 @@ channels:
                sender_name: Team, sender_email: news@example.org}
     test_recipients: [team@example.org]
     audiences:
-      teachers: {list_id: "12345", language: de, basis: consent,
-                 description: teachers who subscribed to updates}
+      customers: {list_id: "12345", language: de, basis: consent,
+                  description: people who asked for our news at checkout}
   linkedin:
     kind: social
     type: postiz
@@ -159,30 +159,38 @@ style:
 ## `brand`
 
 How emails look. Campaigns and retention email templates share one layout: a logo or the product's name at the
-top, a white card with the headline, the text and one button, and a footer with the unsubscribe link, imprint,
-privacy notice and the sender's address. It is built from tables with inline styles, so it holds in Gmail,
+top, a white card with the headline, the text and one button, and a footer with the unsubscribe link, legal
+notice, privacy notice and the sender's address. It is built from tables with inline styles, so it holds in Gmail,
 Apple Mail and Outlook, and it narrows to one column on a phone. Each email also has a plain-text part.
 
 ```yaml
 brand:
-  name: KI-Adventskalender          # at the top when there is no logo; defaults to the program's name
+  name: Example Invoices            # at the top when there is no logo; defaults to the product's name
   logo_url: https://example.org/logo.png   # https, where mail clients can load it; PNG or JPG, not SVG
   logo_width: 140                   # pixels
   color: "#1d4ed8"                  # buttons, links and the line above the card
   text_color: "#1f2937"
   background: "#f3f4f6"             # around the card
   font: Inter                       # mail clients without it use the system font
+  footer:                           # optional: your own words for the footer, per language
+    de: {unsubscribe: Abbestellen}
 ```
 
 The text on the button is white or near-black, whichever reads better on `color`. Links take `color` only
 where it reads on white; otherwise they take `text_color`. Onboarding fills this section from the brand kit.
+
+The footer and the page behind its unsubscribe link are built in for English, German, French, Spanish,
+Portuguese, Italian, Dutch, Polish, Turkish, Swedish, Danish, Norwegian, Finnish and Czech
+([`languages.yaml`](../src/marketing_agent/languages.yaml)). For another language, give all of its words under
+`footer`: `unsubscribe`, `imprint`, `privacy`, `why`, `stop`, `stop_text`, `stopped` and `stopped_text`. The
+Checker holds back an email in a language that has none.
 
 ## `signals`, `scout`, `schedule`
 
 ```yaml
 signals:
   lookback_days: 28                     # how far back sources are imported each night
-  conversion_metric: registrations      # the metric that counts sign-ups (see docs/measurement.md)
+  conversion_metric: signups            # what counts as a result: signups, orders, bookings, ...
   stats_days: 30                        # how long after sending email statistics are refreshed
   sources:
     platform:
@@ -190,13 +198,13 @@ signals:
       settings:
         url: "${PLATFORM_DB_URL}"
         query: |
-          SELECT date(created_at) AS day, 'registrations' AS metric, count(*) AS value,
+          SELECT date(created_at) AS day, 'signups' AS metric, count(*) AS value,
                  utm_source, utm_medium, utm_campaign, utm_content
-          FROM registrations WHERE created_at >= :since GROUP BY 1, 4, 5, 6, 7
+          FROM accounts WHERE created_at >= :since GROUP BY 1, 4, 5, 6, 7
 scout:
   enabled: true
   search: {type: brave, settings: {api_key: "${BRAVE_API_KEY}", country: DE}}
-  queries: ["MINT Wettbewerbe Schule Übersicht"]
+  queries: ["freelancer newsletter directory", "tools for small businesses list"]
 schedule:          # cron expressions in project.timezone; null disables
   analyst: "0 8 * * mon"
   scout: "0 9 1 * *"
@@ -208,20 +216,21 @@ Signal sources: `csv` (`path`, `date_field`, `value_field`, `metric` or `metric_
 
 The signals job also imports the statistics of recent email campaigns from the providers, so it runs
 whenever there is a signal source or an enabled email channel. [Measurement](measurement.md) explains what
-the product should export so the reports can tell which channel, post or email brought each sign-up.
+the product should export so the reports can tell which channel, post or email brought each result.
 
 ## Knowledge base
 
 ```
 knowledge/
-  facts.yaml       organization (name, imprint_url, privacy_url, contact_email, address), program,
+  facts.yaml       organization (name, imprint_url, privacy_url, contact_email, address), product,
                    links (named URLs usable as CTAs), dates (named dates the Checker accepts), facts, hashtags
   voice.md         tone guide; voice.de.md etc. override per language
   faq.md, claims.md, docs/*.md
   assets.yaml      [{id, url, alt (text or per language), tags, channels, ai_generated}]
 ```
 
-Emails need `organization.imprint_url` and `organization.address` for the mandatory footer.
+Emails need `organization.address` for the mandatory footer, and `organization.imprint_url` where the law asks
+for an imprint ([compliance](compliance.md#who-sends-it)).
 
 ## Season plan
 
@@ -231,14 +240,14 @@ phases:
   - {name: announce, start: 2027-09-01, end: 2027-11-30, goal: "...", why: "...",
      channels: [linkedin, newsletter], weekly_budget: {social_post: 3, email_campaign: 1}}
 moments:
-  - {id: door-1, date: 2027-12-01, time: "07:30", title: "Door 1", brief: "...", why: "...",
+  - {id: launch, date: 2027-10-05, time: "09:30", title: "Launch day", brief: "...", why: "...",
      channels: [instagram], languages: [de, en], cta_link: home}
 triggers:
   - id: slow-week
-    metric: registrations
+    metric: signups
     filter: {country: DE}
     condition: {op: "<", value: 50, window_days: 7, aggregate: sum}
-    action: {channel: newsletter, audience: teachers, intent: "...", send_time: "09:00"}
+    action: {channel: newsletter, audience: customers, intent: "...", send_time: "09:00"}
     cooldown_days: 7
     phases: [announce]
 ```

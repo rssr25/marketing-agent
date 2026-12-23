@@ -45,9 +45,9 @@ which is included as an example.
   template with variables the product fills in for each person, checks it, has a person approve it, and hands
   it to the product, which sends it and leaves out a comparison group. No record about a person ever reaches
   it or a model ([docs/retention.md](docs/retention.md)).
-- **Measures** what each channel, post and email brought: every own link gets UTM tags, the product exports
-  sign-ups by tag, and the email providers' opens, clicks and unsubscribes come in each night. The weekly
-  report shows the results and the planner uses them.
+- **Measures** what each channel, post and email brought, in what counts for you: sign-ups, orders, bookings.
+  Every own link gets UTM tags, the product exports the daily counts by tag, and the email providers' opens,
+  clicks and unsubscribes come in each night. The weekly report shows the results and the planner uses them.
 - **Scouts** for listings, associations, newsletters, events and partners where your audience is, for people
   to follow up on.
 
@@ -69,7 +69,7 @@ Four pages, each with one question:
 | Email campaigns always need a person's approval | Code ceiling (`MAX_AUTONOMY`), not config |
 | Retention message templates always need a person's approval | Code ceiling |
 | No email, push or SMS from a retention program to an audience with children under 16 | Refused when `retention.yaml` loads, again by the Checker and the Publisher |
-| Outreach to ministries, partners or creators is draft-only; a person sends it | Code ceiling |
+| Outreach to partners, media or creators is draft-only; a person sends it | Code ceiling |
 | An approval only covers the exact content that was reviewed | SHA-256 of the content, re-checked before sending |
 | Nothing is sent twice | Atomic state transitions; interrupted sends are flagged, not retried |
 | Approval links cannot be triggered by link scanners | Links open a confirmation page; deciding needs a POST |

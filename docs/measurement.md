@@ -1,8 +1,11 @@
 # Measurement
 
-Measurement answers two questions: which channels, posts and emails bring people to sign up, and how each
-email did. The weekly report shows the answers, and the planner uses them when it proposes the next posts
-and emails.
+Measurement answers two questions: which channels, posts and emails bring results, and how each email did. The
+weekly report shows the answers, and the planner uses them when it proposes the next posts and emails.
+
+You decide what counts as a result: sign-ups, orders, bookings, downloads, donations. `signals.conversion_metric`
+names it, and onboarding fills it in. Pages and reports use your word; `signups` reads "sign-ups" there, and
+`new_customers` "new customers". This page uses sign-ups as its example.
 
 Two kinds of numbers go into it:
 
@@ -24,8 +27,8 @@ The writer adds UTM parameters to every link that points at your own domains (`u
 | `utm_campaign` | The season plan's `campaign`, as a slug. |
 | `utm_content` | The item's reference: the moment id for moments, the trigger id for triggers. Without one, the first 8 characters of the item id. |
 
-For example, a newsletter for the moment `door-1` links to
-`https://example.org/register?utm_source=newsletter&utm_medium=email&utm_campaign=my-campaign-2027&utm_content=door-1`.
+For example, a newsletter for the moment `launch` links to
+`https://example.org/signup?utm_source=newsletter&utm_medium=email&utm_campaign=my-campaign-2027&utm_content=launch`.
 
 The report works out the same tags again from each published item, using the same code as the writer. That
 is how a sign-up's tags lead back to the post or email it came from.
@@ -35,23 +38,22 @@ is how a sign-up's tags lead back to the post or email it came from.
 The product needs to do two things.
 
 **Keep the tags until the person signs up.** Read the `utm_*` parameters from the address of the page where
-the visit starts, carry them to the registration (for example in a hidden form field or the server-side
-session), and store them with the registration. Ask your data protection officer whether the way you keep
-them needs consent.
+the visit starts, carry them to the sign-up (for example in a hidden form field or the server-side session),
+and store them with it. Ask your data protection officer whether the way you keep them needs consent.
 
-The product decides which visit a sign-up counts for. Storing the tags of the visit that ended in the
-registration is the simplest choice.
+The product decides which visit a sign-up counts for. Storing the tags of the visit that ended in the sign-up is
+the simplest choice.
 
 **Export daily counts, not people.** Export one row per day and tag combination, with these columns:
 
 | Column | Content |
 | --- | --- |
 | `day` | The date, as `YYYY-MM-DD`. |
-| `metric` | `registrations`, or whatever `signals.conversion_metric` is set to. |
+| `metric` | The name in `signals.conversion_metric`, such as `signups` or `orders`. |
 | `value` | The number of sign-ups. |
 | `utm_source`, `utm_medium`, `utm_campaign`, `utm_content` | The stored tags. Leave a value empty when the sign-up had no such tag. |
 
-Leave out names, email addresses, schools and ids. marketing-agent needs only the counts.
+Leave out names, email addresses and ids. marketing-agent needs only the counts.
 
 Any of the three signal sources can read the export. A read-only SQL view or query is the simplest:
 
@@ -63,32 +65,32 @@ signals:
       settings:
         url: "${PLATFORM_DB_URL}"          # a database user that can only read this view
         query: |
-          SELECT date(created_at) AS day, 'registrations' AS metric, count(*) AS value,
+          SELECT date(created_at) AS day, 'signups' AS metric, count(*) AS value,
                  utm_source, utm_medium, utm_campaign, utm_content
-          FROM registrations WHERE created_at >= :since
+          FROM accounts WHERE created_at >= :since
           GROUP BY 1, 4, 5, 6, 7
 ```
 
-The same numbers as JSON over HTTP, for example from `GET /stats/registrations?since=2027-02-01` returning
+The same numbers as JSON over HTTP, for example from `GET /stats/signups?since=2027-02-01` returning
 `{"rows": [{"day": "2027-02-24", "count": 5, "utm_source": "newsletter", ...}]}`:
 
 ```yaml
     platform:
       type: http_json
       settings:
-        url: https://example.org/stats/registrations
+        url: https://example.org/stats/signups
         bearer_token: "${PLATFORM_STATS_TOKEN}"
         since_param: since
         items_path: rows
         date_field: day
         value_field: count
-        metric: registrations
+        metric: signups
         dimension_fields: [utm_source, utm_medium, utm_campaign, utm_content]
 ```
 
 A CSV file takes `path` and the same column settings (`date_field`, `value_field`, `metric`,
-`dimension_fields`). The signals job imports every source each night (`schedule.signals`) for the last `signals.lookback_days` days. It replaces numbers it
-already has, so a corrected export simply overwrites them.
+`dimension_fields`). The signals job imports every source each night (`schedule.signals`) for the last
+`signals.lookback_days` days. It replaces numbers it already has, so a corrected export simply overwrites them.
 
 Older exports that call the source column `referral_source` or `source` also work. In that case sign-ups
 count per channel, but not per post or email.
@@ -155,7 +157,7 @@ Only totals per campaign are imported, never who opened or clicked.
 
 ```yaml
 signals:
-  conversion_metric: registrations   # the metric that counts sign-ups
+  conversion_metric: signups   # the metric that counts sign-ups
   stats_days: 30                     # how long after sending the email statistics are refreshed
   lookback_days: 28                  # how far back signal sources are imported each night
 ```

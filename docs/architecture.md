@@ -8,8 +8,8 @@
 | Knowledge base | `knowledge.py` | Facts, voice, FAQ, claims, assets. Read-only for agents; people edit it, ideally in git. |
 | Season plan | `season.py` | Phases with goals and weekly budgets, dated moments, metric triggers. |
 | Retention programs | `retention.py` | Messages the product sends to people who already use it (`retention.yaml`); each becomes a template item. |
-| Signals | `signals/` | Imports metrics (registrations, activity, ...) from CSV, HTTP or SQL into `signals`. |
-| Measurement | `measurement.py` | Matches sign-ups to channels, posts and emails by their UTM tags; email statistics as signals. |
+| Signals | `signals/` | Imports metrics (sign-ups, orders, activity, ...) from CSV, HTTP or SQL into `signals`. |
+| Measurement | `measurement.py` | Matches results (sign-ups, orders, ...) to channels, posts and emails by their UTM tags; email statistics as signals. |
 | Planner | `agents/planner.py` | Moments, triggers and retention templates deterministically, then model proposals within the remaining budget. |
 | Writer | `agents/writer.py` | Drafts per channel and language; tags own links with UTM parameters. Retention templates use the variables the product fills in. |
 | Checker | `agents/checker.py` | Rule checks, then a model review. Errors block; warnings inform. |
