@@ -55,7 +55,7 @@
   {% set tones = road | map(attribute='cards') | sum(start=[]) | map(attribute='tone') | list %}
   {% if 'going' in tones and tones | reject('equalto', 'going') | list %}<p class="key"><span class="ticket going">You said OK</span> <span class="ticket waiting">Not yet: needs you, or is being written</span></p>{% endif %}
 
-  {% if standing or sent %}
+  {% if standing or sent or let_go %}
   <div class="halves">
     {% if standing %}
     <div><h2>Sent by your product, whenever someone qualifies</h2>
@@ -64,6 +64,10 @@
     {% if sent %}
     <div><h2>Sent lately</h2>
       <ul class="lines">{% for c in sent %}<li><a href="{{ at }}/items/{{ c.id }}">{{ c.title | truncate(80) }}</a> <span>{{ c.what }}, {{ c.state }}{% if c.trial %} (trial run){% endif %}{% if c.url %} · <a href="{{ c.url }}" rel="noopener noreferrer" target="_blank">see it</a>{% endif %}</span></li>{% endfor %}</ul></div>
+    {% endif %}
+    {% if let_go %}
+    <div><h2>Let go: their day passed without an OK</h2>
+      <ul class="lines">{% for c in let_go %}<li><a href="{{ at }}/items/{{ c.id }}">{{ c.title | truncate(80) }}</a> <span>{{ c.what }}, planned for {{ c.when }}</span></li>{% endfor %}</ul></div>
     {% endif %}
   </div>
   {% endif %}

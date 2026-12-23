@@ -26,6 +26,7 @@ from marketing_agent.languages import language_name
 from marketing_agent.measurement import STATS_SOURCE, Results, metric_name, results
 from marketing_agent.models import (
     SENT_STATUSES,
+    TIMELESS_KINDS,
     TROUBLE_STATUSES,
     ActionKind,
     Autonomy,
@@ -33,6 +34,7 @@ from marketing_agent.models import (
     ItemStatus,
 )
 from marketing_agent.pictures import library_for
+from marketing_agent.policy import ON_TIME
 from marketing_agent.rendering import RenderedEmail, markdown_to_text, render_email
 from marketing_agent.repository import content_of, list_items, report_of, status_counts
 from marketing_agent.retention import TemplateSpec, fill_content, spec_of
@@ -218,7 +220,7 @@ class Views:
             return "out", "is", f"yours to {do}" if who == "You" else f"with {who} to {do}"
         if status == ItemStatus.REJECTED:
             return "off", "", "will not go out"
-        return "off", "was", "called off"
+        return "off", "was", "called off" if spec else "let go: its day passed without an OK"
 
     def says(self, item: ItemRow, card: Card, *, may_decide: bool) -> str:
         """How a message stands, as the headline of its page."""
@@ -326,7 +328,9 @@ class Views:
         if status == ItemStatus.PENDING_APPROVAL and not out.problems:
             out.overrule = bool(report and report.doubts)
             personal = item.autonomy == Autonomy.DRAFT_ONLY.value
-            out.late = not spec and not personal and item.scheduled_for < self.now - timedelta(minutes=59)
+            # A minute early, so that the page asks for a new time before the OK is refused.
+            missed = item.scheduled_for < self.now - ON_TIME + timedelta(minutes=1)
+            out.late = missed and not spec and not personal
             out.ok = (
                 f"OK, I'll {'post' if out.pic.view == 'post' else 'send'} it myself"
                 if personal
@@ -353,8 +357,8 @@ class Views:
             return (content.recipient if content else "") or (item.brief or {}).get("notes") or ""
         conf = self.cfg.channels.get(item.channel)
         if conf and item.audience in conf.audiences:
-            return conf.audiences[item.audience].description or item.audience
-        return item.audience or ""
+            return conf.audiences[item.audience].description or words.plain(item.audience)
+        return ""  # a post is for everyone who sees it there
 
     def _next_slot(self, session: Session, item: ItemRow) -> str:
         """The next time the rules allow at the planned time of day, for the time picker."""
@@ -383,17 +387,18 @@ class Views:
     def desk(self, session: Session) -> list[ItemRow]:
         """What needs a person: messages that failed to go out, then those that only wait for an OK, then
         those that need more work. Among the ones that wait, what goes out within a day comes first, then
-        the templates for the product, which have no time of their own."""
+        the templates for the product, which have no time of their own. What missed its time comes last."""
         soon = self.now + timedelta(days=1)
 
         def turn(item: ItemRow) -> tuple[int, datetime]:
             if item.kind == ActionKind.RETENTION_MESSAGE.value:
                 return 1, item.scheduled_for
-            return (0 if item.scheduled_for < soon else 2), item.scheduled_for
+            missed = item.scheduled_for < self.now - ON_TIME
+            return (3 if missed else 0 if item.scheduled_for < soon else 2), item.scheduled_for
 
         failed = list_items(session, statuses=[ItemStatus.FAILED])
         waiting = sorted(list_items(session, statuses=[ItemStatus.PENDING_APPROVAL]), key=turn)
-        return failed + waiting + list_items(session, statuses=[ItemStatus.NEEDS_ATTENTION])
+        return failed + waiting + sorted(list_items(session, statuses=[ItemStatus.NEEDS_ATTENTION]), key=turn)
 
     def statement(self, session: Session, desk: list[ItemRow], *, may_decide: bool) -> tuple[list[str], str]:
         """Today's headline, line by line, and the sentence under it."""
@@ -483,6 +488,20 @@ class Views:
                 ItemRow.kind != ActionKind.RETENTION_MESSAGE.value,
             )
             .order_by(func.coalesce(ItemRow.published_at, ItemRow.updated_at).desc())
+            .limit(limit)
+        )
+        return [self.card(item) for item in rows]
+
+    def let_go(self, session: Session, limit: int = 6) -> list[Card]:
+        """What was called off lately because nobody decided on it in time."""
+        rows = session.scalars(
+            select(ItemRow)
+            .where(
+                ItemRow.status == ItemStatus.CANCELLED.value,
+                ItemRow.kind.not_in([kind.value for kind in TIMELESS_KINDS]),
+                ItemRow.scheduled_for >= self.now - timedelta(days=14),
+            )
+            .order_by(ItemRow.scheduled_for.desc())
             .limit(limit)
         )
         return [self.card(item) for item in rows]

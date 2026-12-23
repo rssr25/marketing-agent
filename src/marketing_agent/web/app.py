@@ -315,6 +315,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
                 "columns": views.road_columns(road),
                 "standing": standing,
                 "sent": sent,
+                "let_go": views.let_go(session),
                 "anything_out": bool(standing or sent or any(d.cards for d in road)),
                 "working": views.working(session),
                 "stamp": _digest(views.stamp(session)),
@@ -455,8 +456,12 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
         check_csrf(request, csrf)
         user = require_role(request, *DECIDERS)
         with app.db.session() as session:
-            new_when = app.approvals.reschedule(session, item_id, user.email, _local_time(when))
-        return back(request, f"/items/{item_id}", f"Moved to {views.moment(new_when)}.")
+            before = get_item(session, item_id).scheduled_for
+            after = app.approvals.reschedule(session, item_id, user.email, _local_time(when))
+        told = f"Moved to {views.moment(after)}."
+        if to_local(before, app.tz).date() != to_local(after, app.tz).date():
+            told += f" It was written for {before.astimezone(app.tz):%A}: do its words still fit?"
+        return back(request, f"/items/{item_id}", told)
 
     def _local_time(value: str) -> datetime:
         try:

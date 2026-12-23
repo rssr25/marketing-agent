@@ -36,7 +36,7 @@ from marketing_agent.models import (
     Content,
     ItemStatus,
 )
-from marketing_agent.policy import PolicyEngine
+from marketing_agent.policy import ON_TIME, PolicyEngine
 from marketing_agent.repository import content_of, content_values, get_item, report_of, transition
 
 Purpose = Literal["approve", "reject"]
@@ -204,8 +204,7 @@ class ApprovalService:
         self._require_read(item, content_hash)
         now = self.clock.now()
         timeless = ActionKind(item.kind) in TIMELESS_KINDS  # goes out as soon as it is approved
-        late = item.scheduled_for < now - timedelta(hours=1)
-        if late and not timeless:
+        if item.scheduled_for < now - ON_TIME and not timeless:
             raise ApprovalError("its planned time has passed; pick a new time first")
         decision = self.policy.evaluate(
             session,
@@ -307,6 +306,19 @@ class ApprovalService:
             raise ApprovalError("too late: it is going out right now")
         audit.record(session, actor, action, item_id, reason=reason)
 
+    def take_back_missed(self, session: Session, item_id: str) -> None:
+        """For the publisher, which holds the item: its day passed before it could go out, so the OK it had
+        for that day no longer counts. It waits for a new time and a new OK."""
+        transition(
+            session,
+            item_id,
+            {ItemStatus.PUBLISHING},
+            ItemStatus.PENDING_APPROVAL,
+            publish_attempts=ItemRow.publish_attempts - 1,  # it was never tried
+            **_NO_APPROVAL,
+        )
+        audit.record(session, "agent:publisher", "item.missed", item_id)
+
     def ask_for_change(self, session: Session, item_id: str, actor: str, wish: str) -> None:
         """Send a draft back to the writer with what a person wants to be different. Any OK it had is gone;
         the new version is checked and waits for an OK like every other."""
@@ -338,14 +350,17 @@ class ApprovalService:
         audit.record(session, actor, "item.change_asked", item_id, reason=wish)
 
     def restore(self, session: Session, item_id: str, actor: str) -> ItemStatus:
-        """Bring back an item a person rejected. Nothing is approved by this: it waits for an OK as before,
-        for a person's help if its checks had failed, or for the writer if it had no text yet."""
+        """Bring back an item a person rejected, or one that was let go because nobody decided in time.
+        Nothing is approved by this: it waits for an OK as before, for a person's help if its checks had
+        failed, or for the writer if it had no text yet."""
         self._require_decider(actor)
         item = get_item(session, item_id)
-        if item.status != ItemStatus.REJECTED.value:
+        observed = ItemStatus(item.status)
+        let_go = observed == ItemStatus.CANCELLED and ActionKind(item.kind) not in TIMELESS_KINDS
+        if observed != ItemStatus.REJECTED and not let_go:
             raise ApprovalError(f"{_standing(item)}, so there is nothing to bring back")
         target = _undecided(item)
-        if not transition(session, item_id, {ItemStatus.REJECTED}, target, error=None, **_NO_APPROVAL):
+        if not transition(session, item_id, {observed}, target, error=None, **_NO_APPROVAL):
             raise ApprovalError(_CHANGED)
         audit.record(session, actor, "item.restored", item_id, status=target.value)
         return target

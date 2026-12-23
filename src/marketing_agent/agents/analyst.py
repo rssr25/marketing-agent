@@ -24,7 +24,7 @@ from marketing_agent.measurement import (
     results,
     tags_for,
 )
-from marketing_agent.models import SENT_STATUSES, TROUBLE_STATUSES, ItemStatus
+from marketing_agent.models import SENT_STATUSES, TIMELESS_KINDS, TROUBLE_STATUSES, ItemStatus
 from marketing_agent.signals import summarize
 
 
@@ -69,6 +69,14 @@ class Analyst:
                     .order_by(ItemRow.scheduled_for)
                 )
             )
+            let_go = session.scalars(
+                select(ItemRow.id).where(
+                    ItemRow.status == ItemStatus.CANCELLED.value,
+                    ItemRow.kind.not_in([kind.value for kind in TIMELESS_KINDS]),
+                    ItemRow.scheduled_for >= start_utc,
+                    ItemRow.scheduled_for < end_utc,
+                )
+            ).all()
             failed = session.scalars(
                 select(ItemRow.id).where(ItemRow.status.in_([s.value for s in TROUBLE_STATUSES]))
             ).all()
@@ -91,6 +99,7 @@ class Analyst:
             "results": measured.for_prompt(),
             "published": dict(by_channel),
             "published_items": published_list,
+            "let_go_without_an_ok": len(let_go),
             "open_problems": len(failed),
             "upcoming": len(upcoming),
             "campaign": self.app.season.campaign,
@@ -105,7 +114,9 @@ class Analyst:
             self.app.llm.for_role("analyst"), system=system, user=context_block(context), schema=AnalystOutput
         )
         title = f"Marketing report {start:%d %b} to {end:%d %b %Y}"
-        body = self._markdown(title, output, signals, measured, published_list, upcoming, len(failed))
+        body = self._markdown(
+            title, output, signals, measured, published_list, len(let_go), upcoming, len(failed)
+        )
         with self.app.db.session() as session:
             report = ReportRow(
                 period_start=start,
@@ -136,6 +147,7 @@ class Analyst:
         signals: dict[str, dict[str, object]],
         measured: Results,
         published: list[dict[str, object]],
+        let_go: int,
         upcoming: list[ItemRow],
         problems: int,
     ) -> str:
@@ -163,6 +175,8 @@ class Analyst:
         lines += [f"- {p['when']} · {p['channel']} · {p['intent']}" for p in published] or [
             "- nothing published"
         ]
+        if let_go:
+            lines += ["", f"Let go because nobody said OK in time: {let_go}."]
         lines.append("")
         if output.recommendations:
             lines += (

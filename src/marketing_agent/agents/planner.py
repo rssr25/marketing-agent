@@ -31,7 +31,14 @@ from marketing_agent.db import ItemRow
 from marketing_agent.languages import language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.measurement import STATS_SOURCE, metric_name, results
-from marketing_agent.models import COMMITTED_STATUSES, OPEN_STATUSES, ActionKind, Brief, ItemStatus
+from marketing_agent.models import (
+    COMMITTED_STATUSES,
+    OPEN_STATUSES,
+    TIMELESS_KINDS,
+    ActionKind,
+    Brief,
+    ItemStatus,
+)
 from marketing_agent.repository import transition
 from marketing_agent.retention import spec_for
 from marketing_agent.season import Phase
@@ -40,6 +47,9 @@ from marketing_agent.signals import metric_value, summarize
 log = logging.getLogger(__name__)
 
 RESULTS_DAYS = 28  # how far back the planner looks at what brought results
+LET_GO_AFTER = timedelta(days=3)  # how long past its time a message still waits for someone to decide
+LET_GO = "nobody said OK in time"
+CALLED_OFF = {ItemStatus.REJECTED.value, ItemStatus.CANCELLED.value}
 
 
 class PlannedAction(BaseModel):
@@ -74,6 +84,7 @@ class PlanResult:
     created: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
     cancelled: list[str] = field(default_factory=list)
+    let_go: list[str] = field(default_factory=list)
 
 
 class Planner:
@@ -88,6 +99,7 @@ class Planner:
         now = self.app.clock.now()
         today = to_local(now, self.app.tz).date()
         horizon_end = today + timedelta(days=self.cfg.project.horizon_days)
+        self._let_go(result, now)
         self._moments(result, now, today, horizon_end)
         self._triggers(result, now, today)
         self._retention(result, now)
@@ -179,6 +191,24 @@ class Planner:
             )
             result.created.append(item.id)
             return True
+
+    def _let_go(self, result: PlanResult, now: datetime) -> None:
+        """Call off what nobody decided on, days after it should have gone out. It would only bury what can
+        still go out. What failed on its way out stays, for someone to look into."""
+        undecided = OPEN_STATUSES - {ItemStatus.SCHEDULED, ItemStatus.PUBLISHING}
+        with self.app.db.session() as session:
+            overdue = session.execute(
+                select(ItemRow.id, ItemRow.status).where(
+                    ItemRow.kind.not_in([kind.value for kind in TIMELESS_KINDS]),
+                    ItemRow.status.in_([s.value for s in undecided]),
+                    ItemRow.scheduled_for < now - LET_GO_AFTER,
+                    ItemRow.publish_attempts == 0,
+                )
+            ).all()
+            for item_id, status in overdue:
+                if transition(session, item_id, {ItemStatus(status)}, ItemStatus.CANCELLED, error=LET_GO):
+                    audit.record(session, "agent:planner", "item.let_go", item_id)
+                    result.let_go.append(item_id)
 
     # ------------------------------------------------------------------ 1. moments
 
@@ -349,7 +379,8 @@ class Planner:
         once all of it is in sight, so that it is planned as a whole."""
         this_monday = today - timedelta(days=today.weekday())
         start = local_to_utc(datetime.combine(this_monday, datetime.min.time()), self.app.tz)
-        statuses = [s.value for s in OPEN_STATUSES | COMMITTED_STATUSES]
+        # What was let go keeps its place: a team that cannot keep up does not get more to read.
+        statuses = [s.value for s in OPEN_STATUSES | COMMITTED_STATUSES | {ItemStatus.CANCELLED}]
         with self.app.db.session() as session:
             taken = [
                 (kind, to_local(when, self.app.tz).date())
@@ -419,11 +450,7 @@ class Planner:
                     "status": r.status,
                     "when": f"{to_local(r.scheduled_for, self.app.tz):%Y-%m-%d %H:%M}",
                     "intent": (r.brief or {}).get("intent", ""),
-                    **(
-                        {"rejected_because": r.error}
-                        if r.error and r.status == ItemStatus.REJECTED.value
-                        else {}
-                    ),
+                    **({f"{r.status}_because": r.error} if r.error and r.status in CALLED_OFF else {}),
                 }
                 for r in recent
             ]

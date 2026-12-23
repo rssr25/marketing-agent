@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from marketing_agent import audit
 from marketing_agent.app import App
@@ -23,6 +24,7 @@ from marketing_agent.db import ItemRow, utcnow
 from marketing_agent.errors import AdapterError, ConfigError, MarketingAgentError
 from marketing_agent.measurement import STATS_SOURCE, email_points
 from marketing_agent.models import ActionKind, Content, ItemStatus, PublishResult
+from marketing_agent.policy import ON_TIME
 from marketing_agent.rendering import RenderedEmail, render_email, render_social
 from marketing_agent.repository import content_of, due_items, get_item, is_paused, transition
 from marketing_agent.retention import DIRECT_CHANNELS, UNSUBSCRIBE_VARIABLE, hand_off_payload, spec_of
@@ -40,6 +42,7 @@ class PublishRun:
     failed: list[str] = field(default_factory=list)
     retrying: list[str] = field(default_factory=list)
     deferred: list[str] = field(default_factory=list)
+    missed: list[str] = field(default_factory=list)  # their day passed first; they need a new time
     flagged: list[str] = field(default_factory=list)
 
 
@@ -114,7 +117,9 @@ class Publisher:
             if problem == "deferred":
                 run.deferred.append(item_id)
                 return
-            if problem:
+            if problem == "missed":
+                run.missed.append(item_id)
+            elif problem:
                 transition(
                     session, item_id, {ItemStatus.PUBLISHING}, ItemStatus.NEEDS_ATTENTION, error=problem
                 )
@@ -126,7 +131,8 @@ class Publisher:
             brief, approved_at = dict(item.brief or {}), item.approved_at
         if problem or content is None:
             with self.app.db.session() as session:
-                self.app.notify_item("needs_attention", get_item(session, item_id))
+                event = "pending_approval" if problem == "missed" else "needs_attention"
+                self.app.notify_item(event, get_item(session, item_id))
             return
 
         kind, channel, audience, language, attempts = snapshot
@@ -199,7 +205,9 @@ class Publisher:
             run.published.append(item_id)
             self.app.notify_item("published", item)
 
-    def _preflight(self, session: object, item: ItemRow) -> str | None:
+    def _preflight(self, session: Session, item: ItemRow) -> str | None:
+        """Why it cannot go out now, or None. What is "deferred" goes out later the same day; what "missed"
+        its day is back with whoever decides."""
         if item.kind in (ActionKind.OUTREACH.value, ActionKind.REPORT.value):
             return f"{item.kind} items are never published automatically"
         if not item.content or not item.content_hash:
@@ -223,24 +231,28 @@ class Publisher:
                     "drafts it again"
                 )
             return None  # not sent to people at a set time: timing and volume rules are the product's
-        when = self.app.policy.next_allowed_time(ActionKind(item.kind), self.app.clock.now())
-        if when > self.app.clock.now() + timedelta(minutes=1):
+        now, planned = self.app.clock.now(), item.scheduled_for
+        when = self.app.policy.time_to_send(ActionKind(item.kind), planned, now)
+        if when is None:
+            self.app.approvals.take_back_missed(session, item.id)
+            return "missed"
+        if when > now:
             transition(  # a deferral is not a failed attempt
-                session,  # type: ignore[arg-type]
+                session,
                 item.id,
                 {ItemStatus.PUBLISHING},
                 ItemStatus.SCHEDULED,
                 scheduled_for=when,
                 publish_attempts=ItemRow.publish_attempts - 1,
             )
-            audit.record(session, "agent:publisher", "publish.deferred", item.id, until=when)  # type: ignore[arg-type]
+            audit.record(session, "agent:publisher", "publish.deferred", item.id, until=when)
             return "deferred"
         decision = self.app.policy.evaluate(
-            session,  # type: ignore[arg-type]
+            session,
             kind=ActionKind(item.kind),
             channel=item.channel,
             audience=item.audience,
-            when=self.app.clock.now(),
+            when=planned if now - planned <= ON_TIME else now,
             exclude_id=item.id,
             include_pending=False,
             enforce_volume=(item.brief or {}).get("source") != "moment",

@@ -128,3 +128,27 @@ def test_a_week_counts_what_is_in_it_already(app, eager):
     with app.db.session() as session:
         sources = Counter(session.get_one(ItemRow, item).brief["source"] for item in created)
     assert sources == {"moment": 1, "planner": 1, "retention": 1}
+
+
+def test_what_nobody_decided_on_is_let_go(app, eager):
+    plan_of(app, phase(date(2027, 1, 1), date(2027, 12, 31), social_post=1))
+    old = T0 - timedelta(days=5)
+    overdue = add_item(app, when=old)
+    without_picture = add_item(app, status=ItemStatus.NEEDS_ATTENTION, when=old)
+    kept = [
+        add_item(app, when=T0 - timedelta(days=2)),
+        add_item(app, status=ItemStatus.SCHEDULED, when=old),  # approved: the publisher asks for a new time
+        add_item(app, kind=ActionKind.RETENTION_MESSAGE, channel="product", when=old),  # has no day
+        add_item(app, status=ItemStatus.FAILED, when=old),
+    ]
+    with app.db.session() as session:
+        session.get_one(ItemRow, kept[-1]).publish_attempts = 3
+        before = [session.get_one(ItemRow, item).status for item in kept[:2] + kept[3:]]
+    result = Pipeline(app).planner.run()
+    assert set(result.let_go) == {overdue, without_picture}
+    with app.db.session() as session:
+        assert [session.get_one(ItemRow, item).status for item in kept[:2] + kept[3:]] == before
+        told = [item.get("cancelled_because") for item in eager[0]["recent_items"]]
+        assert told.count("nobody said OK in time") == 2
+        app.approvals.restore(session, overdue, "me")
+        assert session.get_one(ItemRow, overdue).status == ItemStatus.PENDING_APPROVAL.value

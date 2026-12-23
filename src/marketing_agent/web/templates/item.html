@@ -31,7 +31,8 @@
         <dt>1. First</dt><dd>numbered steps</dd>
         <dt>- **When:** Friday</dt><dd>a table of details; with longer texts, points with small headings</dd>
         <dt>&gt; Not to be missed</dt><dd>a coloured box</dd>
-        <dt>&gt; **40%** less waste</dt><dd>a box with the number in large</dd></dl></details>{% endif %}
+        <dt>&gt; **40%** less waste</dt><dd>a box with the number in large</dd>
+        <dt>``` above and below</dt><dd>a command or code, with every space kept</dd></dl></details>{% endif %}
       {% if c.cta_url %}<label for="cta_label">Button</label><input type="text" id="cta_label" name="cta_label" value="{{ c.cta_label or '' }}"><p class="hint">It leads to {{ c.cta_url | truncate(90) }}</p>{% endif %}
       {% if email %}<label for="sign_off">Closing words, below the button</label><textarea id="sign_off" name="sign_off" rows="2">{{ c.sign_off or '' }}</textarea>
       <label for="footer_note">Why they get this email, at the bottom</label><input type="text" id="footer_note" name="footer_note" value="{{ c.footer_note or '' }}">{% endif %}

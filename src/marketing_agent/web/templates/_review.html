@@ -42,12 +42,13 @@
         {% if r.late %}
         <label for="when-{{ r.card.id }}">Its time, {{ r.card.when }}, has passed. Send it on</label>
         <input type="datetime-local" id="when-{{ r.card.id }}" name="when" value="{{ r.suggested }}" required>
+        <p class="fine">It was written for that day. Do its words still fit?</p>
         {% endif %}
         <button class="ok">{{ r.ok }}</button>
       </form>
       {% elif tone == 'going' and r.item.status == 'scheduled' %}
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/withdraw">{{ hidden() }}<button class="big">{{ 'Stop it' if r.item.approved_by == 'policy:auto_with_veto' else 'Take the OK back' }}</button></form>
-      {% elif r.item.status == 'rejected' %}
+      {% elif tone == 'off' and not r.spec or r.item.status == 'rejected' %}
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/restore">{{ hidden() }}<button class="big">Bring it back</button></form>
       {% elif r.item.status == 'failed' and r.spec and r.item.approved_hash == r.item.content_hash %}
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/retry">{{ hidden() }}<button class="big">Try again</button></form>

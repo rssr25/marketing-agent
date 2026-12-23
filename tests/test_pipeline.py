@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import pytest
 from sqlalchemy import select
 
 from marketing_agent import audit
+from marketing_agent.config import QuietHours
 from marketing_agent.db import AuditRow, ItemRow
-from marketing_agent.errors import TransientAdapterError
+from marketing_agent.errors import ApprovalError, TransientAdapterError
 from marketing_agent.models import ActionKind, CheckReport, Content, ItemStatus, SignalPoint
 from marketing_agent.pipeline import Pipeline, acquire_lock, release_lock
 from marketing_agent.repository import PAUSE_KEY, get_item, set_content, set_setting
@@ -308,14 +309,47 @@ def test_send_test_email(app):
     assert "[TEST] Hi" in raw and "/unsubscribe/preview" in raw
 
 
-def test_quiet_hours_defer_without_using_an_attempt(app):
-    item_id = add_item(app, status=ItemStatus.PENDING_APPROVAL, when=T0)
+def approved(app, when: datetime) -> str:
+    item_id = add_item(app, when=when)
     with app.db.session() as session:
         app.approvals.approve(session, item_id, "me", get_item(session, item_id).content_hash or "")
-    app.clock.set(datetime(2027, 3, 2, 21, 0, tzinfo=UTC))  # 22:00 Berlin, quiet hours
+    return item_id
+
+
+def test_quiet_hours_defer_without_using_an_attempt(app):
+    item_id = approved(app, T0)  # 10:00 in Berlin
+    app.cfg.policy.quiet_hours = QuietHours(start=time(12), end=time(14))
+    app.clock.set(datetime(2027, 3, 2, 11, 30, tzinfo=UTC))  # 12:30
     run = Pipeline(app).publisher.run()
     assert run.deferred == [item_id]
     with app.db.session() as session:
         row = get_item(session, item_id)
         assert row.status == ItemStatus.SCHEDULED.value and row.publish_attempts == 0
-        assert row.scheduled_for.astimezone(app.tz).hour == 7
+        assert row.scheduled_for.astimezone(app.tz).hour == 14
+
+
+def test_a_few_minutes_late_is_on_time(app):
+    last_minute = datetime(2027, 3, 2, 19, 58, tzinfo=UTC)  # 20:58 in Berlin, and quiet from 21:00 on
+    item_id = approved(app, last_minute)
+    app.clock.set(last_minute + timedelta(minutes=5))
+    assert Pipeline(app).publisher.run().published == [item_id]
+
+
+@pytest.mark.parametrize("now", [T0 + timedelta(days=2), T0 + timedelta(hours=12)], ids=["days", "night"])
+def test_what_misses_its_day_waits_for_a_new_time(app, now):
+    item_id = approved(app, T0 + timedelta(minutes=5))
+    app.clock.set(now)  # the computer was off, or sending was paused
+    publisher = Pipeline(app).publisher
+    run = publisher.run()
+    assert run.missed == [item_id] and not run.published and not run.flagged
+    with app.db.session() as session:
+        row = get_item(session, item_id)
+        assert row.status == ItemStatus.PENDING_APPROVAL.value
+        assert row.approved_by is None and row.publish_attempts == 0
+        content_hash = row.content_hash or ""
+        with pytest.raises(ApprovalError, match="pick a new time"):
+            app.approvals.approve(session, item_id, "me", content_hash)
+        app.approvals.reschedule(session, item_id, "me", T0 + timedelta(days=3))
+        app.approvals.approve(session, item_id, "me", content_hash)
+    app.clock.set(T0 + timedelta(days=3))
+    assert publisher.run().published == [item_id]

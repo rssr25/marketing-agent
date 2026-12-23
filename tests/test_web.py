@@ -18,6 +18,7 @@ from marketing_agent.app import App
 from marketing_agent.db import ContactRow, JobRunRow
 from marketing_agent.knowledge import Asset
 from marketing_agent.models import ActionKind, Content, ItemStatus
+from marketing_agent.pipeline import Pipeline
 from marketing_agent.repository import get_item
 from marketing_agent.web.app import create_app
 from marketing_agent.web.auth import hash_password, verify_password
@@ -169,14 +170,44 @@ def test_an_ok_from_the_dashboard_can_be_taken_back(client, web_app):
     assert told == "This message is waiting for an OK, so there is no OK to take back"
 
 
+def test_a_post_names_no_audience_key(client, web_app):
+    login(client)
+    item_id = add_item(web_app, audience="backend_teams", when=T0 + timedelta(hours=1))
+    assert "backend_teams" not in client.get(f"/items/{item_id}").text
+
+
 def test_what_goes_out_next_is_decided_first(web_app):
     later = add_item(web_app, when=T0 + timedelta(days=3))
     template = add_item(web_app, kind=ActionKind.RETENTION_MESSAGE, channel="product", when=T0)
     today = add_item(web_app, when=T0 + timedelta(hours=5))
+    missed = add_item(web_app, when=T0 - timedelta(days=1))
     broken = add_item(web_app, when=T0 + timedelta(hours=1), status=ItemStatus.NEEDS_ATTENTION)
     with web_app.db.session() as session:
         desk = Views(web_app).desk(session)
-    assert [item.id for item in desk] == [today, template, later, broken]
+    assert [item.id for item in desk] == [today, template, later, missed, broken]
+
+
+def test_what_was_let_go_is_listed_and_can_come_back(client, web_app):
+    login(client)
+    item_id = add_item(web_app, when=T0 - timedelta(days=4))
+    add_item(web_app, when=T0 + timedelta(days=1), status=ItemStatus.SCHEDULED)
+    Pipeline(web_app).planner.run()
+    _, let_go = client.get("/").text.split("Let go: their day passed without an OK")
+    assert f'href="/items/{item_id}"' in let_go
+    page = client.get(f"/items/{item_id}").text
+    assert "This LinkedIn post was let go: its day passed without an OK" in page and "Bring it back" in page
+    press(client, item_id, "restore")
+    assert "has passed. Send it on" in client.get(f"/items/{item_id}").text
+
+
+def test_a_message_that_moves_to_another_day_is_read_again(client, web_app):
+    login(client)
+    item_id = add_item(web_app, when=T0 + timedelta(hours=1))
+    press(client, item_id, "reschedule", when="2027-03-02T15:00")
+    assert said(client, f"/items/{item_id}")[0] == "Moved to today, 15:00."
+    press(client, item_id, "reschedule", when="2027-03-04T15:00")
+    told = "Moved to Thu 4 Mar, 15:00. It was written for Tuesday: do its words still fit?"
+    assert said(client, f"/items/{item_id}")[0] == told
 
 
 def test_a_post_the_team_cannot_put_up_goes_to_a_person(make_app):

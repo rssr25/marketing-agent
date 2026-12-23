@@ -63,3 +63,7 @@ marketing-agent doctor
 
 `marketing-agent pause` (or "Pause everything" in the dashboard) stops the Publisher immediately. Scheduled
 items stay scheduled; nothing is lost. An admin resumes with `marketing-agent resume`.
+
+A message goes out on the day it was written and approved for, or not at all. When that day passes because
+sending was paused, or the computer was off, the message comes back to Today and waits for a new time and a new
+OK. So neither a pause nor a closed laptop ends in a Christmas greeting in January.

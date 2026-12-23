@@ -27,6 +27,7 @@ from marketing_agent.models import (
 from marketing_agent.repository import count_items
 
 OUTBOUND_KINDS = {ActionKind.EMAIL_CAMPAIGN, ActionKind.SOCIAL_POST}
+ON_TIME = timedelta(hours=1)  # up to this late, a message still goes out as planned
 
 
 @dataclass
@@ -112,6 +113,15 @@ class PolicyEngine:
                 continue
             return local.astimezone(ensure_utc(when).tzinfo)
         raise ValueError("no allowed time found within 120 days; check blackout dates and blocked weekdays")
+
+    def time_to_send(self, kind: ActionKind, planned: datetime, now: datetime) -> datetime | None:
+        """When a message planned for ``planned`` goes out at the earliest, seen from ``now``. None if that
+        would be on another day, because nothing was running or sending was paused: its words, and the OK
+        they got, were for that day."""
+        planned, now = ensure_utc(planned), ensure_utc(now)
+        when = self.next_allowed_time(kind, planned if now - planned <= ON_TIME else now)
+        another_day = when.astimezone(self.tz).date() != planned.astimezone(self.tz).date()
+        return None if when > planned and another_day else when
 
     # ------------------------------------------------------------------ volume
 
