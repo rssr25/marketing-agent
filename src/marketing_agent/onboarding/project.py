@@ -356,9 +356,10 @@ def llm_block(choice: ModelChoice) -> dict[str, Any]:
     block: dict[str, Any] = {
         "type": choice.provider,
         "model": choice.model,
-        "max_tokens": choice.max_tokens,
         "timeout_seconds": PROJECT_TIMEOUT_SECONDS,
     }
+    if choice.provider != "claude_code":  # it settles the length of a reply itself
+        block["max_tokens"] = choice.max_tokens
     if choice.base_url:
         block["base_url"] = choice.base_url
     if choice.key_variable:

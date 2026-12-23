@@ -40,7 +40,7 @@ def _retry_after(response: httpx.Response) -> float | None:
         return None  # an HTTP date: fall back to the usual backoff
 
 
-def _duration(seconds: float) -> str:
+def duration(seconds: float) -> str:
     minutes = round(seconds / 60)
     if minutes < 2:
         return f"{seconds:.0f} seconds"
@@ -82,7 +82,7 @@ def request(
             wait = _retry_after(response)
             if wait is not None and wait > MAX_RETRY_WAIT:
                 raise TransientAdapterError(
-                    f"{message} (the service asks to wait {_duration(wait)} before trying again)",
+                    f"{message} (the service asks to wait {duration(wait)} before trying again)",
                     status=response.status_code,
                 )
             error = TransientAdapterError(message, status=response.status_code)

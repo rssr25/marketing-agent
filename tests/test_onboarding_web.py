@@ -19,6 +19,7 @@ from marketing_agent.app import App
 from marketing_agent.config import LLMProviderConfig, load_config
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import LLMError, ReplyCutOff
+from marketing_agent.llm.claude_code import Account
 from marketing_agent.llm.fake import FakeProvider
 from marketing_agent.onboarding.models import (
     Answer,
@@ -28,7 +29,7 @@ from marketing_agent.onboarding.models import (
     OnboardingState,
     Question,
 )
-from marketing_agent.onboarding.project import render_project
+from marketing_agent.onboarding.project import llm_block, render_project
 from marketing_agent.onboarding.store import OnboardingStore, env_values
 from marketing_agent.onboarding.web import _address, create_onboarding_app
 from marketing_agent.pipeline import Pipeline
@@ -46,7 +47,12 @@ class Browser:
         if state is not None:
             self.store.save(state)
         self.provider = FakeProvider("fake", LLMProviderConfig(type="fake"))
-        options = {"provider_factory": lambda choice, key: self.provider, "patience": 10.0, **options}
+        options = {
+            "provider_factory": lambda choice, key: self.provider,
+            "claude_code": Account,  # not on this computer
+            "patience": 10.0,
+            **options,
+        }
         self.web = create_onboarding_app(root, today=lambda: TODAY, **options)
         self.client = TestClient(self.web, base_url="http://127.0.0.1", follow_redirects=False)
         self.token = csrf_of(self.client.get("/product?change=1").text)
@@ -394,6 +400,24 @@ def test_what_is_no_address_is_said_where_it_was_typed(browser):
         form = {"provider": "openai_compatible", "openai_compatible_url": typed}
         assert "is not a web address" in b.send("/model", 400, **form)
         assert "starts with https://." in b.send("/look", 400, logo="other", other_logo=typed)
+
+
+def test_claude_code_needs_no_key(browser):
+    b = browser(claude_code=lambda: Account(True, True, "team", "me@example.org"))
+    page = b.see("/model")
+    assert 'value="claude_code" checked' in page and "Signed in with a Team plan." in page
+    assert "me@example.org" not in page
+    b.send("/model", provider="claude_code", claude_code_model="sonnet")
+    assert llm_block(b.state.model) == {"type": "claude_code", "model": "sonnet", "timeout_seconds": 600}
+    page = b.see("/model")
+    assert "Thinks with Claude Code (Sonnet)." in page and '<option value="sonnet" selected>' in page
+
+
+def test_claude_code_says_what_is_missing(browser):
+    page = browser().see("/model")
+    assert 'value="openrouter" checked' in page and "It is not on this computer. <a" in page
+    page = browser(claude_code=lambda: Account(installed=True)).see("/model")
+    assert 'value="openrouter" checked' in page and "Nobody is signed in there yet." in page
 
 
 def test_a_service_that_needs_a_key_says_so(browser):

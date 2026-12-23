@@ -33,7 +33,8 @@ llm:
     scout: local
 ```
 
-Types: `anthropic`, `openai`, `openrouter` (`model` is an OpenRouter model id), `openai_compatible`, `fake`. Common keys: `model`, `api_key`, `base_url`,
+Types: `anthropic`, `openai`, `openrouter` (`model` is an OpenRouter model id), `openai_compatible`,
+[`claude_code`](#claude-code), `fake`. Common keys: `model`, `api_key`, `base_url`,
 `max_tokens`, `temperature`, `timeout_seconds`, `options`. For `openai_compatible`, `options` takes
 `token_param`, `auth_header` (`bearer` or `api-key`), `headers`, `query`, `body`.
 
@@ -60,6 +61,28 @@ request first:
 Every agent asks for a JSON reply. A model that sometimes answers in prose costs a retry each time; servers
 that support it can be told to answer in JSON only with `body: {response_format: {type: json_object}}`, next
 to any other `body` fields.
+
+### Claude Code
+
+Someone who has a Claude plan (Pro, Max, Team, ...) can let the team think with it, without a key:
+
+```yaml
+    claude: {type: claude_code, model: opus, timeout_seconds: 600}
+```
+
+[Install Claude Code](https://code.claude.com/docs/en/quickstart), type `claude` in a terminal and sign in there.
+Each request then starts the installed program once, and counts towards the limits of the plan, next to
+everything else you do with Claude. When a limit is reached, the jobs stop with an error that says so and are
+tried again later.
+
+- `model`: `opus`, `sonnet` or `haiku` (each the newest of its kind), or a full model name.
+- `options`: `effort` (`low` to `max`) sets how long the model thinks; `env` names more environment variables
+  that Claude Code may see, if it is signed in through them, for example `[CLAUDE_CODE_USE_BEDROCK, AWS_PROFILE]`.
+- `max_tokens` has no effect; `api_key`, `base_url` and `temperature` are refused. With a key, use `anthropic`.
+- It only writes: it gets no tools, no MCP servers, none of your settings, an empty folder to work in, and none
+  of the project's keys.
+- It is meant for your own use on your own computer. Anthropic wants everyone to use Claude Code with a sign-in of
+  their own ([terms](https://code.claude.com/docs/en/legal-and-compliance)), so a team or a server takes a key.
 
 ## `channels`
 

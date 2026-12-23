@@ -17,7 +17,7 @@ import secrets
 from collections.abc import Callable
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, get_args
 from urllib.parse import urlsplit
 
 import httpx
@@ -34,6 +34,7 @@ from marketing_agent.errors import MarketingAgentError, OnboardingError
 from marketing_agent.languages import language_name
 from marketing_agent.llm import LLMProvider
 from marketing_agent.llm.anthropic import DEFAULT_MODEL as CLAUDE
+from marketing_agent.llm.claude_code import Account, account
 from marketing_agent.onboarding.agent import (
     KEY_VARIABLES,
     Onboarder,
@@ -49,6 +50,7 @@ from marketing_agent.onboarding.models import (
     FoundLook,
     Job,
     ModelChoice,
+    ModelProvider,
     OnboardingState,
     Step,
 )
@@ -134,16 +136,18 @@ class ModelForm:
         openrouter_model: str = Form(""),
         anthropic_key: str = Form(""),
         anthropic_model: str = Form(""),
+        claude_code_model: str = Form(""),
         openai_compatible_url: str = Form(""),
         openai_compatible_key: str = Form(""),
         openai_compatible_model: str = Form(""),
         max_tokens: int = Form(24_000, ge=1_000, le=200_000),
     ) -> None:
-        if provider not in ("offline", *KEY_VARIABLES):
+        if provider not in get_args(ModelProvider):
             raise HTTPException(400, "there is no such service")
         fields = {
             "openrouter": (openrouter_key, openrouter_model),
             "anthropic": (anthropic_key, anthropic_model),
+            "claude_code": ("", claude_code_model),
             "openai_compatible": (openai_compatible_key, openai_compatible_model),
         }
         key, model = fields.get(provider, ("", ""))
@@ -230,6 +234,7 @@ def create_onboarding_app(
     root: Path,
     *,
     provider_factory: ProviderFactory | None = None,
+    claude_code: Callable[[], Account] = account,
     http_client: httpx.Client | None = None,
     today: Callable[[], date] = date.today,
     allowed_hosts: tuple[str, ...] = LOCAL_HOSTS,
@@ -472,6 +477,7 @@ def create_onboarding_app(
             choice=choice or state.model,
             has_key={p: bool(typed_keys.get(v) or saved.get(v)) for p, v in KEY_VARIABLES.items()},
             claude=CLAUDE,
+            here=claude_code(),
             problem=words.full(problem),
             offered=offered or [],
         )
@@ -878,7 +884,10 @@ def _mind(state: OnboardingState) -> str:
     """The model the team thinks with, by the short name people use."""
     if state.model is None:
         return ""
-    return "placeholders" if state.model.provider == "offline" else state.model.model.rsplit("/", 1)[-1]
+    if state.model.provider == "offline":
+        return "placeholders"
+    name = state.model.model.rsplit("/", 1)[-1]
+    return f"Claude Code ({name.capitalize()})" if state.model.provider == "claude_code" else name
 
 
 def _known_look(state: OnboardingState) -> BrandKit:

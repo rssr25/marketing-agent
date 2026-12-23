@@ -456,7 +456,7 @@ class FactCheck(BaseModel):
 
 # --------------------------------------------------------------------------- interview state
 
-ModelProvider = Literal["openrouter", "anthropic", "openai_compatible", "offline"]
+ModelProvider = Literal["openrouter", "anthropic", "claude_code", "openai_compatible", "offline"]
 
 
 class ModelChoice(BaseModel):

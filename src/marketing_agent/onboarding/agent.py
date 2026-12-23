@@ -137,7 +137,7 @@ def provider_config(choice: ModelChoice, api_key: str | None) -> LLMProviderConf
         return LLMProviderConfig(type="fake")
     if not choice.model:
         raise OnboardingError("choose a model")
-    if choice.provider != "openai_compatible" and not api_key:
+    if choice.provider in ("openrouter", "anthropic") and not api_key:
         raise OnboardingError(f"{choice.provider} needs an API key")
     return LLMProviderConfig(
         type=choice.provider,

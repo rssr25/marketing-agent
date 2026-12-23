@@ -1,5 +1,5 @@
 {% extends "onboarding/base.html" %}
-{% set chosen = choice.provider if choice else 'openrouter' %}
+{% set chosen = choice.provider if choice else 'claude_code' if here.signed_in else 'openrouter' %}
 {% block title %}Who does the thinking?{% endblock %}
 {% macro service(id, name, what) %}<input type="radio" name="provider" id="{{ id }}" value="{{ id }}"{% if id == chosen %} checked{% endif %}>
     <label for="{{ id }}"><b>{{ name }}</b> {{ what }}</label>{% endmacro %}
@@ -25,6 +25,13 @@
       <div class="fields">{{ key('anthropic') }}
       <p class="hint"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key</a></p>
       {{ model('anthropic', (choice.model if chosen == 'anthropic' and choice else '') or claude, 'This one is a good choice. Empty the field to see the others.') }}</div></div>
+    <div class="mind">{{ service('claude_code', 'Claude Code', 'The one on this computer, with your own Claude plan instead of a key.') }}
+      <div class="fields">{% if here.installed %}
+      <p class="hint">{% if not here.signed_in %}Nobody is signed in there yet. Type <code>claude</code> in a terminal, sign in, and come back.{% elif here.plan %}Signed in with a {{ here.plan | capitalize }} plan.{% else %}Signed in.{% endif %}</p>
+      <label for="claude_code_model">Model</label>
+      <select id="claude_code_model" name="claude_code_model">{% for id, what in (('opus', 'Opus: writes best'), ('sonnet', 'Sonnet: quicker, and uses less of your plan'), ('haiku', 'Haiku: only to try things out')) %}<option value="{{ id }}"{% if chosen == 'claude_code' and choice and choice.model == id %} selected{% endif %}>{{ what }}</option>{% endfor %}</select>
+      <p class="hint">What your team does counts towards the limits of your plan, like everything else you do with Claude. This is for your own use: for a team or a server, take a key.</p>
+      {% else %}<p class="hint">It is not on this computer. <a href="https://code.claude.com/docs/en/quickstart" target="_blank" rel="noopener noreferrer">Install it</a>, type <code>claude</code> in a terminal, sign in, and open this page again.</p>{% endif %}</div></div>
     <div class="mind">{{ service('openai_compatible', 'Another service, or your own server', 'Your university, your company, or a model on this computer (Ollama, vLLM, LM Studio).') }}
       <div class="fields"><label for="openai_compatible_url">Its address</label>
       <input type="text" inputmode="url" id="openai_compatible_url" name="openai_compatible_url" value="{{ choice.base_url if chosen == 'openai_compatible' and choice else '' }}" placeholder="https://models.example.org/v1" autocapitalize="none" spellcheck="false">

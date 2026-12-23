@@ -45,8 +45,9 @@ wait says what for, and moves on by itself.
    "What I have read" on this page lists every source, and what was left out and why.
 
    Before it reads, it asks **who does the thinking**: OpenRouter (one account for nearly every model), Anthropic,
+   the [Claude Code](configuration.md#claude-code) on this computer (with your own Claude plan, so it needs no key),
    any service with the same interface as OpenAI's (Azure OpenAI, Ollama, vLLM, LM Studio, ...), or none yet, with
-   placeholders instead of real texts. Leave the model empty to choose from what the service offers. The key is
+   placeholders instead of real texts. Leave the model empty to choose from what the service offers. A key is
    tried first, then saved in `my-product/.env`, readable only by you. "Change" at the top of each page leads back
    here.
 2. **Questions.** First it says what it understood: what people get from the product, who it is for, what you want
@@ -101,7 +102,7 @@ thinking against it.
 | `knowledge/internal/strategy.md` | The plan in prose, with its themes and the reason for every channel, phase and moment |
 | `knowledge/internal/retention.md` | How the product keeps people: stages, programs, messages decided against, what the product should fix, what is not known |
 | `NEXT-STEPS.md` | What the team needs from you: accounts, lists with consent, legal details, who says OK, numbers, pictures, a way for the product to receive approved templates, and for each program what the product has to record, fill in, send and report |
-| `.env` | `MA_SECRET_KEY` and the model's key |
+| `.env` | `MA_SECRET_KEY` and the model's key, if it has one |
 
 Nothing is published at first: every channel uses the `console` adapter, which writes posts and emails to
 `./data/outbox`. Press, print and outreach become personal emails that a person sends. On a network no adapter posts

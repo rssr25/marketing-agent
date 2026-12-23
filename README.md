@@ -89,7 +89,7 @@ Four pages, each with one question:
 | Social | Postiz (30+ networks), LinkedIn, Instagram, Bluesky, Mastodon, webhook (Zapier, Make, n8n, ...), console (dry run) |
 | Product (retention templates) | Signed webhook, folder, console (dry run) |
 | Approvals and notifications | Dashboard, Slack (interactive buttons), Microsoft Teams, email, webhook (Mattermost and others), log |
-| Language models | Anthropic, OpenAI, OpenRouter, any OpenAI-compatible endpoint (Azure OpenAI, Ollama, vLLM, ...), offline fake |
+| Language models | Anthropic, OpenAI, OpenRouter, any OpenAI-compatible endpoint (Azure OpenAI, Ollama, vLLM, ...), the Claude Code on your computer with your own Claude plan, offline fake |
 | Signals | CSV, JSON over HTTP, SQL; email statistics from Brevo, Mailjet, Mailchimp, SendGrid |
 | Web search (Scout) | Brave, Tavily, static list |
 

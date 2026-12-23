@@ -25,6 +25,7 @@ AdapterKind = Literal["llm", "email", "social", "product", "notifier", "signals"
 
 BUILTINS: dict[tuple[str, str], str] = {
     ("llm", "anthropic"): "marketing_agent.llm.anthropic:AnthropicProvider",
+    ("llm", "claude_code"): "marketing_agent.llm.claude_code:ClaudeCodeProvider",
     ("llm", "openai"): "marketing_agent.llm.openai:OpenAIProvider",
     ("llm", "openai_compatible"): "marketing_agent.llm.openai:OpenAICompatibleProvider",
     ("llm", "openrouter"): "marketing_agent.llm.openai:OpenRouterProvider",
