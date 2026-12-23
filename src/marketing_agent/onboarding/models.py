@@ -210,6 +210,12 @@ class PlannedChannel(BaseModel):
         description="for kind email: true only if each audience has a mailing list of its own and gets its "
         "own emails; otherwise one list gets everything",
     )
+    days_apart: int | None = Field(
+        default=None,
+        ge=1,
+        le=366,
+        description="for kind email: the fewest days between two emails to the same people, e.g. 7 or 28",
+    )
     why: str = ""
     cadence: str = Field(default="", description="e.g. 'two posts a week from September to November'")
 

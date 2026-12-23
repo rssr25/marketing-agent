@@ -97,12 +97,16 @@ thinking against it.
 Nothing is published at first: every channel uses the `console` adapter, which writes posts and emails to
 `./data/outbox`. Press, print and outreach become personal emails that a person sends. On a network no adapter posts
 to, such as Reddit, the team writes the post and a person puts it up. A newsletter is one mailing list, unless you
-say that you keep several. Files that exist already are only replaced if you allow it on the last page.
+say that you keep several, and its readers get it no more often than they signed up for: tell the team if it is a
+monthly letter, or one that comes four times a year. The plan's page says how often it goes out at most, and
+`policy.caps` in `config.yaml` holds the number. Files that exist already are only replaced if you allow it on the
+last page.
 
 The plan becomes configuration by code, not by the model, and the result is loaded the way `serve` loads it before
 anything is written. What does not fit is left out, and the plan's page says so under "What I had to leave out": a
 channel the plan does not have, a newsletter or a program that would email, push or text children under 16, a program
-for an audience nobody described.
+for an audience nobody described, an email that comes too soon after the one before, a program that would email
+everyone on the same day (that is what the newsletter is for).
 
 The programs run in the product, which knows each person. marketing-agent writes each message as a template, a
 person approves it, and the product channel hands it to the product. The product fills in the template for the

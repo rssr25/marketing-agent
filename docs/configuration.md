@@ -137,6 +137,11 @@ writes the post, and after the OK a person copies it and puts it up. From then o
 planner's view of what went out and the results. "I did not post it" gives it back.
 
 Moments from the season plan follow timing rules but are exempt from caps and cooldowns (people planned them).
+They still take up room: the planner is offered a mailing list only on days on which the caps and the cooldown leave
+space for one more email, before and after what was sent, what is planned and the moments further ahead.
+
+A cap on a mailing list is the place for the rhythm its readers signed up for, for example `{channel: newsletter,
+kind: email_campaign, max_items: 1, per_days: 28}` for a monthly letter.
 Code ceilings: `email_campaign` and `retention_message` at most `one_tap`, `outreach` always `draft_only`.
 Retention message templates have no send time, so timing rules, caps and cooldowns do not apply to them; the
 product applies each program's `limits`.

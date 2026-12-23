@@ -7,9 +7,10 @@ from datetime import date, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from marketing_agent.clock import to_local
+from marketing_agent.config import CapRule
 from marketing_agent.db import ItemRow
 from marketing_agent.knowledge import Asset
 from marketing_agent.llm.fake import FakeProvider
@@ -175,3 +176,27 @@ def test_the_planner_knows_which_channel_needs_pictures_and_what_there_is(make_a
     channels = {channel["name"]: channel for channel in eager[0]["channels"]}
     assert channels["insta"]["needs_a_picture"] and channels["insta"]["pictures"] == ["Our kiln at night"]
     assert "needs_a_picture" not in channels["linkedin"]
+
+
+def test_a_mailing_list_is_offered_only_when_its_readers_are_due(app, eager):
+    def told(*moments: Moment) -> tuple[list[str] | None, list[int | None]]:
+        """The days offered for the newsletter, and the emails left in each week."""
+        eager.clear()
+        year = date(2027, 1, 1), date(2027, 12, 31)
+        plan_of(app, phase(*year, outreach=3, email_campaign=1), moments=moments)
+        app.cfg.policy.caps = [CapRule(channel="newsletter", kind="email_campaign", max_items=1, per_days=28)]
+        Pipeline(app).planner.run()
+        offered = {channel["name"]: channel.get("days") for channel in eager[0]["channels"]}
+        left = [week["budget_left"].get("email_campaign") for week in eager[0]["weeks"]]
+        with app.db.session() as session:
+            session.execute(delete(ItemRow).where(ItemRow.kind != ActionKind.EMAIL_CAMPAIGN.value))
+        return offered.get("newsletter"), left
+
+    march = [f"2027-03-{day:02}" for day in (3, 4, 5, 8, 9, 10, 11, 12)]  # this setup sends none on weekends
+    assert told() == (march, [1, 1])
+    to = {"channels": ["newsletter"], "audience": "leads"}
+    soon = Moment(id="day", date=date(2027, 4, 5), title="The day", brief="It is here.", **to)
+    assert told(soon) == (march[:3], [1, None])  # not an item yet, but certain
+    to = {"channel": "newsletter", "audience": "leads", "when": T0 - timedelta(days=5)}
+    add_item(app, kind=ActionKind.EMAIL_CAMPAIGN, status=ItemStatus.PUBLISHED, **to)
+    assert told() == (None, [None, None])

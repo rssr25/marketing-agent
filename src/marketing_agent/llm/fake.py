@@ -303,7 +303,7 @@ class FakeProvider(LLMProvider):
                 {"name": "linkedin", "kind": "social", "network": "linkedin", "audiences": [audience],
                  "why": "Where the audience already reads about this topic.", "cadence": "two posts a week"},
                 {"name": "newsletter", "kind": "email", "network": "email", "audiences": [audience],
-                 "why": "People who opted in hear about each step.", "cadence": "every two weeks"},
+                 "why": "People who opted in hear about each step.", "days_apart": 14},
                 {"name": "local-press", "kind": "press", "network": "newspaper", "audiences": [audience],
                  "why": "One story reaches people the team does not know yet."},
             ],

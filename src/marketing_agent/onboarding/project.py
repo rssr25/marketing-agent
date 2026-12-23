@@ -33,6 +33,7 @@ from marketing_agent.onboarding.models import (
     ModelChoice,
     OnboardingState,
     PlannedChannel,
+    PlannedMoment,
     ProductProfile,
     RetentionProgram,
     RetentionStrategy,
@@ -41,13 +42,23 @@ from marketing_agent.onboarding.store import OnboardingStore, env_values, set_en
 from marketing_agent.retention import BUTTON_CHANNELS, DIRECT_CHANNELS, load_retention
 from marketing_agent.season import load_season
 from marketing_agent.utm import add_utm
-from marketing_agent.web.words import KIND_COUNTS, PRODUCT_MESSAGES, count, full, join, places, sentence
+from marketing_agent.web.words import (
+    KIND_COUNTS,
+    PRODUCT_MESSAGES,
+    count,
+    full,
+    join,
+    places,
+    rhythm,
+    sentence,
+)
 
 # The agents' replies are shorter than the interview's, but a reasoning model still needs minutes for some.
 PROJECT_TIMEOUT_SECONDS = 600
 DEFAULT_BASE_URL = "http://localhost:8765"
 BUDGET_KINDS = ("social_post", "email_campaign", "outreach")
 ONE_LIST = "subscribers"  # an email channel's list when its audiences do not have one each
+DAYS_APART = 14  # between two emails to the same people, when the plan does not say
 _IMPACT = {"high": 0, "medium": 1, "low": 2}
 _CATEGORY = {"access": 0, "legal": 1, "people": 2, "data": 3, "content": 4}
 _LEVERS = {"message": "a message", "product": "the product itself", "nothing": "nothing needed"}
@@ -96,6 +107,7 @@ class _Channels:
     configured: dict[str, dict[str, Any]]
     names: dict[str, str]
     elsewhere: list[PlannedChannel]
+    days_apart: dict[str, int] = field(default_factory=dict)  # of the email channels
 
     def called(self, name: str) -> str:
         """The channel as people know it."""
@@ -181,6 +193,7 @@ def _channels(plan: MarketingPlan, profile: ProductProfile, notes: list[str]) ->
             "description": description,
             "audiences": lists,
         }
+        channels.days_apart[name] = channel.days_apart or DAYS_APART
     return channels
 
 
@@ -243,6 +256,7 @@ def _season(
         )
 
     moments: list[dict[str, Any]] = []
+    last_email: dict[tuple[str, str | None], PlannedMoment] = {}
     taken: set[str] = set()
     for moment in sorted(plan.moments, key=lambda m: (m.date, m.time, m.id)):
         label = f"{_named(moment.title)} ({moment.date.day} {moment.date:%B})"
@@ -261,6 +275,18 @@ def _season(
                 notes.append(
                     f"{label} does not go out by {channels.called(name)}: it names no audience there."
                 )
+                continue
+            earlier, apart = last_email.get((name, audience)), channels.days_apart[name]
+            days = (moment.date - earlier.date).days if earlier else apart
+            if earlier and days < apart:
+                names.remove(name)
+                before = f"{count(days, 'day')} earlier" if days else "on the same day"
+                notes.append(
+                    f"{label} does not go out by {channels.called(name)}: {_named(earlier.title)} does, "
+                    f"{before}, and people there get {rhythm(apart)}."
+                )
+            else:
+                last_email[name, audience] = moment
         if not names:
             notes.append(f"{label} has no place to go out. I left it out.")
             continue
@@ -334,7 +360,8 @@ def _config(
         if channel["kind"] == "social":
             caps.append({"channel": name, "kind": "social_post", "max_items": 1, "per_days": 1})
         else:
-            caps.append({"channel": name, "kind": "email_campaign", "max_items": 2, "per_days": 7})
+            emails = {"max_items": max(1, len(channel["audiences"])), "per_days": channels.days_apart[name]}
+            caps.append({"channel": name, "kind": "email_campaign", **emails})
     config: dict[str, Any] = {
         "project": {
             "name": profile.name or "My product",
@@ -362,7 +389,7 @@ def _config(
                 "retention_message": "one_tap",
             },
             "caps": caps,
-            "audience_cooldown_days": 7,
+            "audience_cooldown_days": min(channels.days_apart.values(), default=DAYS_APART),
             "quiet_hours": {"start": "21:00", "end": "07:00"},
         },
         "checks": {"allowed_link_domains": _link_domains(profile), "verify_links": True},
@@ -575,7 +602,9 @@ def _strategy_doc(plan: MarketingPlan, season: dict[str, Any], channels: _Channe
         parts.append("")
         if channel.audiences:
             parts.append(f"Audiences: {', '.join(channel.audiences)}")
-        if channel.cadence:
+        if name in channels.days_apart:
+            parts.append(f"Cadence: {rhythm(channels.days_apart[name])}")
+        elif channel.cadence:
             parts.append(f"Cadence: {_oneline(channel.cadence)}")
         if channel.why:
             parts.append(f"Why: {_oneline(channel.why)}")
@@ -643,6 +672,12 @@ def settle_programs(
             continue
         if not program.messages:
             notes.append(f"{label} has no message. I left it out.")
+            continue
+        if program.channel == "email" and not program.events and not program.variables:
+            notes.append(
+                f"{label} would go to everyone on the same day, whatever they did. That is an email for the "
+                "plan, not one your product sends. I left it out."
+            )
             continue
         links = _known_links(profile)
         key = program.link.strip()

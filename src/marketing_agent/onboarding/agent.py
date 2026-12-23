@@ -70,8 +70,8 @@ ESSENTIAL = (
     ),
     Question(
         id="sent",
-        question="Which messages do people get from you already, without anyone writing them?",
-        why="So that nobody hears the same thing twice: confirmations, receipts, reminders.",
+        question="Which messages go out by themselves today, such as a receipt or a reminder?",
+        why="So that nobody hears the same thing twice.",
         priority=2,
     ),
     Question(

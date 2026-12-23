@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from fnmatch import fnmatch
@@ -136,9 +137,11 @@ class PolicyEngine:
         exclude_id: str | None = None,
         include_pending: bool = True,
         enforce_volume: bool = True,
+        fixed_ahead: Collection[tuple[datetime, str | None]] = (),
     ) -> PolicyDecision:
         """Check timing and volume rules. ``enforce_volume=False`` (used for moments that people put in the
-        season plan) still applies timing rules but skips caps and cooldowns."""
+        season plan) still applies timing rules but skips caps and cooldowns. ``fixed_ahead``: when, and to
+        whom, messages go out on this channel that are certain but too far ahead to be stored yet."""
         when = ensure_utc(when)
         adjusted_when = self.next_allowed_time(kind, when)
         decision = PolicyDecision(allowed=True, when=adjusted_when, adjusted=adjusted_when != when)
@@ -177,7 +180,7 @@ class PolicyEngine:
                 end=adjusted_when + window,
                 statuses=statuses,
                 exclude_id=exclude_id,
-            )
+            ) + sum(1 for at, _ in fixed_ahead if adjusted_when <= at < adjusted_when + window)
             if before >= rule.max_items or after >= rule.max_items:
                 decision.allowed = False
                 decision.reasons.append(
@@ -198,7 +201,8 @@ class PolicyEngine:
                 statuses=statuses,
                 exclude_id=exclude_id,
             )
-            if nearby:
+            soon = (at - adjusted_when < window for at, whom in fixed_ahead if whom == audience)
+            if nearby or any(soon):
                 decision.allowed = False
                 decision.reasons.append(
                     f"audience '{audience}' on '{channel}' already has an email within {cooldown} day(s)"

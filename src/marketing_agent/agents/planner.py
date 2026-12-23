@@ -15,7 +15,7 @@ import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from itertools import groupby
 from typing import Literal
 
@@ -77,6 +77,9 @@ class Week:
     phase: Phase
     days: list[date]
     left: dict[str, int]
+
+    def takes(self, channel: str) -> bool:
+        return not self.phase.channels or channel in self.phase.channels
 
 
 @dataclass
@@ -169,6 +172,7 @@ class Planner:
                 audience=audience,
                 when=when,
                 enforce_volume=enforce_volume,
+                fixed_ahead=self._fixed_ahead(channel),
             )
             if not decision.allowed:
                 result.skipped.append(f"{label}: " + "; ".join(decision.reasons))
@@ -428,7 +432,46 @@ class Planner:
             weeks.append(Week(phase, days, left))
         return weeks
 
+    def _fixed_ahead(self, channel: str) -> list[tuple[datetime, str | None]]:
+        """When, and to whom, the moments go out there that are beyond the horizon, so not among the items."""
+        seen = to_local(self.app.clock.now(), self.app.tz).date() + timedelta(
+            days=self.cfg.project.horizon_days
+        )
+        return [
+            (local_to_utc(datetime.combine(moment.date, moment.time), self.app.tz), moment.audience)
+            for moment in self.app.season.moments
+            if moment.date > seen and channel in moment.channels
+        ]
+
+    def _mail_days(self, weeks: list[Week]) -> dict[str, list[date]]:
+        """For each email channel, the days on which the rules leave room for an email to one of its lists."""
+        found: dict[str, list[date]] = {}
+        with self.app.db.session() as session:
+            for name, conf in self.cfg.outbound_channels().items():
+                if conf.kind != "email":
+                    continue
+                found[name], fixed_ahead = [], self._fixed_ahead(name)
+                for day in (day for week in weeks if week.takes(name) for day in week.days):
+                    noon = local_to_utc(datetime.combine(day, time(12)), self.app.tz)
+                    for audience in conf.audiences:
+                        decision = self.app.policy.evaluate(
+                            session,
+                            kind=ActionKind.EMAIL_CAMPAIGN,
+                            channel=name,
+                            audience=audience,
+                            when=noon,
+                            fixed_ahead=fixed_ahead,
+                        )
+                        if decision.allowed and to_local(decision.when, self.app.tz).date() == day:
+                            found[name].append(day)
+                            break
+        return found
+
     def _model(self, result: PlanResult, now: datetime, today: date, weeks: list[Week]) -> None:
+        mail_days = self._mail_days(weeks)
+        for ahead in weeks:
+            if not any(day in ahead.days for days in mail_days.values() for day in days):
+                ahead.left.pop(ActionKind.EMAIL_CAMPAIGN.value, None)
         weeks = [week for week in weeks if any(week.left.values())]
         if not weeks:
             return
@@ -443,9 +486,10 @@ class Planner:
                 "audiences": list(conf.audiences),
                 "audience_descriptions": {k: a.description for k, a in conf.audiences.items()},
                 **self._pictures(name),
+                **({"days": [str(day) for day in mail_days[name]]} if name in mail_days else {}),
             }
             for name, conf in enabled.items()
-            if any(not week.phase.channels or name in week.phase.channels for week in weeks)
+            if any(week.takes(name) for week in weeks) and mail_days.get(name) != []
         ]
         with self.app.db.session() as session:
             recent = list(
@@ -565,7 +609,7 @@ class Planner:
             return None
         if action.channel not in enabled:
             return "unknown or disabled channel"
-        if week.phase.channels and action.channel not in week.phase.channels:
+        if not week.takes(action.channel):
             return "channel not active in this phase"
         conf = self.cfg.channels[action.channel]
         expected = "email" if action.kind == "email_campaign" else "social"

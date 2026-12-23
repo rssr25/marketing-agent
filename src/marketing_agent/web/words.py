@@ -235,6 +235,17 @@ def member(job: str) -> str:
     return next((name for name, jobs, _ in TEAM if job in jobs), job)
 
 
+def rhythm(days: int) -> str:
+    """How often people on a mailing list get an email, when ``days`` lie between two of them at least."""
+    if days == 1:
+        return "at most one email a day"
+    if days == 7:
+        return "at most one email a week"
+    if 28 <= days <= 31:
+        return "at most one email a month"
+    return f"at most one email every {count(days // 7, 'week') if days % 7 == 0 else count(days, 'day')}"
+
+
 def outcome(job: str, status: str, summary: Mapping[str, Any], error: str | None) -> str:
     """What a finished run did, in one line."""
     if status == "running":

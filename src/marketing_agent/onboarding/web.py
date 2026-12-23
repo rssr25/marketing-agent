@@ -676,17 +676,18 @@ def create_onboarding_app(
             return at_work(request, state, "plan")
         settled = settle_plan(state.plan, state.known())
         season = SeasonPlan.model_validate(settled.season)
-        by_hand = settled.channels.by_hand()
+        by_hand, apart = settled.channels.by_hand(), settled.channels.days_apart
         audiences = {a.key: a.name for a in state.profile.audiences}
         channels = [
             {
-                "name": settled.channels.called(settled.channels.names.get(c.name, c.name)),
-                "by_hand": c.kind not in ("social", "email") or settled.channels.names.get(c.name) in by_hand,
+                "name": settled.channels.called(name),
+                "by_hand": c.kind not in ("social", "email") or name in by_hand,
                 "to": words.join([audiences.get(key, key) for key in c.audiences]),
                 "why": c.why,
-                "cadence": c.cadence,
+                "cadence": words.sentence(words.rhythm(apart[name])) if name in apart else c.cadence,
             }
             for c in state.plan.channels
+            for name in [settled.channels.names.get(c.name, c.name)]
         ]
         return render(
             request,

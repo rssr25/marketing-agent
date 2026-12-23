@@ -155,6 +155,14 @@ def test_what_a_run_did_in_one_line(job, summary, expected):
     assert words.outcome(job, "ok", summary, None) == expected
 
 
+@pytest.mark.parametrize(
+    ("days", "often"),
+    [(1, "a day"), (7, "a week"), (14, "every 2 weeks"), (30, "a month"), (80, "every 80 days")],
+)
+def test_how_often_a_list_gets_an_email(days, often):
+    assert words.rhythm(days) == f"at most one email {often}"
+
+
 def test_a_run_that_failed_says_why():
     assert words.outcome("plan", "error", {}, "no key") == "did not finish: no key"
 

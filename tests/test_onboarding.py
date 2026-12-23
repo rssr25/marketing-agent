@@ -5,6 +5,7 @@ import re
 import stat
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -32,9 +33,12 @@ from marketing_agent.onboarding.models import (
     OnboardingState,
     Organization,
     PlannedChannel,
+    PlannedMessage,
+    PlannedMoment,
     ProductProfile,
     ProductUsage,
     Question,
+    RetentionProgram,
     RetentionStrategy,
     Sourced,
     Theme,
@@ -559,6 +563,48 @@ def test_a_team_with_several_lists_keeps_them_apart(tmp_path: Path):
     assert moments["mail-only"]["audience"] == "parents"
     assert moments["door-1"]["channels"] == ["instagram"]  # nobody said whose list
     assert any("does not go out by Newsletter: it names no audience there" in note for note in draft.notes)
+
+
+def test_a_mailing_list_keeps_the_rhythm_its_readers_signed_up_for(tmp_path: Path):
+    state = make_state()
+    assert state.plan is not None
+    state.plan.channels[1].days_apart = 28
+    days = {"first": date(2027, 9, 4), "same-day": date(2027, 9, 4), "soon": date(2027, 9, 18)}
+    state.plan.moments = [
+        PlannedMoment(id=key, date=day, title=key, channels=["Instagram", "newsletter"])
+        for key, day in {**days, "month-later": date(2027, 10, 2)}.items()
+    ]
+    draft = render_project(state, OnboardingStore(tmp_path), today=TODAY)
+    policy = yaml.safe_load(draft.files["config.yaml"])["policy"]
+    assert {"channel": "newsletter", "kind": "email_campaign", "max_items": 1, "per_days": 28} in policy[
+        "caps"
+    ]
+    assert policy["audience_cooldown_days"] == 28
+    moments = yaml.safe_load(draft.files["season.yaml"])["moments"]
+    assert [m["id"] for m in moments if "newsletter" in m["channels"]] == ["first", "month-later"]
+    assert [m["id"] for m in moments if "instagram" in m["channels"]] == [*days, "month-later"]
+    assert (
+        "\u201csoon\u201d (18 September) does not go out by Newsletter: \u201cfirst\u201d does, 14 days "
+        "earlier, and people there get at most one email a month."
+    ) in draft.notes
+    assert "Cadence: at most one email a month" in draft.files["knowledge/internal/strategy.md"]
+
+
+def test_what_everyone_gets_on_the_same_day_is_not_the_products_job(tmp_path: Path):
+    state = make_state()
+    assert state.retention is not None
+    messages = [PlannedMessage(when="the day before the opening", says="Doors open at nine.")]
+    everyone: dict[str, Any] = {"audience": "teachers", "messages": messages}
+    state.retention.programs = [
+        RetentionProgram(name="Tomorrow we open", channel="email", **everyone),
+        RetentionProgram(
+            name="In the app", channel="in_app", **everyone
+        ),  # nothing but the product gets there
+    ]
+    draft = render_project(state, OnboardingStore(tmp_path), today=TODAY)
+    programs = yaml.safe_load(draft.files["retention.yaml"])["programs"]
+    assert [program["name"] for program in programs] == ["In the app"]
+    assert any("Tomorrow we open" in note and "an email for the plan" in note for note in draft.notes)
 
 
 def test_a_list_of_children_is_no_list(tmp_path: Path):
