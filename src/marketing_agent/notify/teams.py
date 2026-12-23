@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from marketing_agent.approvals import ApprovalLinks
 from marketing_agent.http import make_client, request
-from marketing_agent.notify import ItemSummary, Notifier, headline
+from marketing_agent.notify import ItemSummary, Notifier, headline, remarks
 
 
 class TeamsSettings(BaseModel):
@@ -51,19 +51,14 @@ class TeamsNotifier(Notifier):
         if item.title:
             body.append({"type": "TextBlock", "weight": "Bolder", "text": item.title, "wrap": True})
         body.append({"type": "TextBlock", "text": item.preview[:3000], "wrap": True})
-        facts = [{"title": "Why", "value": item.intent}, {"title": "Autonomy", "value": item.autonomy}]
-        if item.approver:
-            facts.append({"title": "Approver today", "value": item.approver})
-        if item.warnings:
-            facts.append({"title": "Warnings", "value": " ".join(item.warnings)[:500]})
-        if item.errors:
-            facts.append({"title": "Problems", "value": " ".join(item.errors)[:500]})
-        body.append({"type": "FactSet", "facts": facts})
+        facts = [{"title": label, "value": text[:900]} for label, text in remarks(event, item)]
+        if facts:
+            body.append({"type": "FactSet", "facts": facts})
         actions: list[dict[str, Any]] = []
         if event == "pending_approval" and links.approve_url:
-            actions.append({"type": "Action.OpenUrl", "title": "Approve…", "url": links.approve_url})
+            actions.append({"type": "Action.OpenUrl", "title": "Say OK…", "url": links.approve_url})
         if event == "pending_approval" and links.reject_url:
-            actions.append({"type": "Action.OpenUrl", "title": "Reject…", "url": links.reject_url})
+            actions.append({"type": "Action.OpenUrl", "title": "Don't send it…", "url": links.reject_url})
         actions.append({"type": "Action.OpenUrl", "title": "Open", "url": links.review_url})
         self._send(body, actions)
 

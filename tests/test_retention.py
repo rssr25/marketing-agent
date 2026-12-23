@@ -24,7 +24,7 @@ from marketing_agent.config import load_config
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import ConfigError
 from marketing_agent.models import ActionKind, Brief, CheckReport, Content, ItemStatus
-from marketing_agent.notify import ItemSummary, headline
+from marketing_agent.notify import headline
 from marketing_agent.pipeline import Pipeline
 from marketing_agent.repository import get_item, set_content
 from marketing_agent.retention import RetentionPlan, load_retention, spec_for
@@ -474,27 +474,18 @@ def test_the_item_page_shows_the_template_as_one_person_sees_it(app):
     assert "Hi {{ first_name }}!" in client.get(f"/items/{item_id}?edit=1").text
 
 
-def test_notifications_say_the_template_went_to_the_product():
-    summary = ItemSummary(
-        id="i",
-        kind="retention_message",
-        channel="product",
-        audience="customers",
-        language="en",
-        when_local="Tue 02 Mar 2027 10:00",
-        autonomy="one_tap",
-        title="",
-        preview="",
-        intent="",
-        warnings=[],
-        errors=[],
-        approver=None,
-        external_url=None,
+def test_notifications_say_the_template_went_to_the_product(app):
+    item_id = template_item(app, channel="push", subject="For {{ first_name }}", body="Hi {{ first_name }}!")
+    with app.db.session() as session:
+        summary = app.summary(get_item(session, item_id))
+    assert (
+        headline("pending_approval", summary) == "Push notification from your product in English needs an OK"
     )
     assert (
         headline("published", summary)
-        == "Handed to the product: retention message template on product / customers"
+        == "Push notification from your product in English is with your product now"
     )
+    assert (summary.title, summary.preview) == ("For Sam", "Hi Sam!")  # as one person sees it
 
 
 def test_a_failed_hand_off_can_be_tried_again(make_app, respx_mock):

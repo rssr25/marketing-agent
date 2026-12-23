@@ -1,4 +1,4 @@
-"""Slack. With a bot token, approval requests carry Approve/Reject buttons that act in place (configure the
+"""Slack. With a bot token, a message that needs an OK carries buttons that act in place (configure the
 app's Interactivity URL as ``<public_base_url>/webhooks/slack``). With only an incoming-webhook URL, the
 buttons open the dashboard's confirmation page instead."""
 
@@ -10,7 +10,7 @@ from pydantic import BaseModel, model_validator
 
 from marketing_agent.approvals import ApprovalLinks
 from marketing_agent.http import make_client, request
-from marketing_agent.notify import ItemSummary, Notifier, headline
+from marketing_agent.notify import ItemSummary, Notifier, headline, remarks
 
 
 class SlackSettings(BaseModel):
@@ -28,6 +28,11 @@ class SlackSettings(BaseModel):
 
 def _truncate(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _literal(text: str, limit: int) -> str:
+    """A text inside Slack's markup that cannot use it, for example to call everyone with ``<!channel>``."""
+    return _truncate(text, limit).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 class SlackNotifier(Notifier):
@@ -75,21 +80,14 @@ class SlackNotifier(Notifier):
         ]
         if item.title:
             blocks.append(
-                {"type": "section", "text": {"type": "mrkdwn", "text": f"*{_truncate(item.title, 300)}*"}}
+                {"type": "section", "text": {"type": "mrkdwn", "text": f"*{_literal(item.title, 300)}*"}}
             )
         blocks.append(
             {"type": "section", "text": {"type": "plain_text", "text": _truncate(item.preview, 2800)}}
         )
-        context = [f"Why: {item.intent}", f"Autonomy: {item.autonomy}"]
-        if item.approver:
-            context.append(f"Approver today: {item.approver}")
-        if item.warnings:
-            context.append("Warnings: " + " ".join(item.warnings)[:500])
-        if item.errors:
-            context.append("Problems: " + " ".join(item.errors)[:500])
-        blocks.append(
-            {"type": "context", "elements": [{"type": "mrkdwn", "text": _truncate(c, 2000)} for c in context]}
-        )
+        notes = [f"*{label}:* {_literal(text, 900)}" for label, text in remarks(event, item)]
+        if notes:
+            blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": n} for n in notes]})
         actions: list[dict[str, Any]] = []
         if event == "pending_approval" and links.approve_url and links.reject_url:
             if self.interactive:
@@ -98,14 +96,14 @@ class SlackNotifier(Notifier):
                         "type": "button",
                         "action_id": "ma_approve",
                         "style": "primary",
-                        "text": {"type": "plain_text", "text": "Approve"},
+                        "text": {"type": "plain_text", "text": "OK"},
                         "value": links.approve_url.rsplit("/", 1)[-1],
                     },
                     {
                         "type": "button",
                         "action_id": "ma_reject",
                         "style": "danger",
-                        "text": {"type": "plain_text", "text": "Reject"},
+                        "text": {"type": "plain_text", "text": "Don't send it"},
                         "value": links.reject_url.rsplit("/", 1)[-1],
                     },
                 ]
@@ -114,7 +112,7 @@ class SlackNotifier(Notifier):
                     {
                         "type": "button",
                         "style": "primary",
-                        "text": {"type": "plain_text", "text": "Approve…"},
+                        "text": {"type": "plain_text", "text": "Say OK…"},
                         "url": links.approve_url,
                     }
                 )

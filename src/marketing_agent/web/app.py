@@ -612,7 +612,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
         with app.db.session() as session:
             if data["p"] == "approve":
                 app.approvals.approve(session, item.id, actor, str(data.get("h")))
-                message = "Approved. Thank you."
+                message = "Thank you, it has your OK."
             elif data["p"] == "reject":
                 app.approvals.reject(session, item.id, actor, reason or "rejected via link")
                 message = "It will not go out."
@@ -829,10 +829,10 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
             with app.db.session() as session:
                 if action.get("action_id") == "ma_approve" and data.get("p") == "approve":
                     app.approvals.approve(session, str(data["i"]), user.email, str(data.get("h")))
-                    text = f"Approved by {user.name or user.email}."
+                    text = f"{user.name or user.email} said OK."
                 elif action.get("action_id") == "ma_reject" and data.get("p") == "reject":
                     app.approvals.reject(session, str(data["i"]), user.email, "rejected in Slack")
-                    text = f"Rejected by {user.name or user.email}."
+                    text = f"{user.name or user.email} said no. It will not go out."
                 else:
                     raise ApprovalError("unknown action")
         except MarketingAgentError as exc:

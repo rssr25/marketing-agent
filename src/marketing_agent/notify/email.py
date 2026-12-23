@@ -12,7 +12,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from marketing_agent.approvals import ApprovalLinks
-from marketing_agent.notify import ItemSummary, Notifier, headline
+from marketing_agent.notify import ItemSummary, Notifier, headline, remarks
 
 
 class EmailNotifierSettings(BaseModel):
@@ -68,16 +68,12 @@ class EmailNotifier(Notifier):
         lines: list[Any] = [headline(event, item), ""]
         if item.title:
             lines += [item.title, ""]
-        lines += [item.preview, "", f"Why: {item.intent}", f"Autonomy: {item.autonomy}"]
-        if item.warnings:
-            lines.append("Warnings: " + " ".join(item.warnings))
-        if item.errors:
-            lines.append("Problems: " + " ".join(item.errors))
+        lines += [item.preview, "", *(f"{label}: {text}" for label, text in remarks(event, item))]
         lines += ["", f"Open: {links.review_url}"]
         if event == "pending_approval" and links.approve_url:
-            lines.append(f"Approve (opens a confirmation page): {links.approve_url}")
+            lines.append(f"Say OK (opens a page to confirm): {links.approve_url}")
         if event == "pending_approval" and links.reject_url:
-            lines.append(f"Reject: {links.reject_url}")
+            lines.append(f"Don't send it: {links.reject_url}")
         self._send(self._recipients(item.approver), headline(event, item), "\n".join(str(x) for x in lines))
 
     def message(self, event: str, title: str, body: str, url: str | None = None) -> None:

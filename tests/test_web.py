@@ -310,7 +310,7 @@ def test_signed_link_needs_a_post(client, web_app):
     with web_app.db.session() as session:
         assert get_item(session, item_id).status == ItemStatus.PENDING_APPROVAL.value  # GET changed nothing
     response = client.post(path)
-    assert response.status_code == 200 and "Approved" in response.text
+    assert response.status_code == 200 and "it has your OK" in response.text
     with web_app.db.session() as session:
         row = get_item(session, item_id)
         assert row.status == ItemStatus.SCHEDULED.value and row.approved_by == "ana@example.org"
@@ -542,7 +542,7 @@ def test_slack_buttons(client, web_app):
     assert _slack_request(client, payload, secret="wrong").status_code == 401
     assert _slack_request(client, payload, ts=int(time.time()) - 1000).status_code == 401
     response = _slack_request(client, payload)
-    assert response.status_code == 200 and "Approved by Ana" in response.json()["text"]
+    assert response.status_code == 200 and response.json()["text"] == "Ana said OK."
     with web_app.db.session() as session:
         assert get_item(session, item_id).approved_by == "ana@example.org"
     unknown = _slack_request(

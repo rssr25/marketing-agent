@@ -21,14 +21,16 @@ from marketing_agent.config import AppConfig, load_config
 from marketing_agent.db import Database, ItemRow
 from marketing_agent.errors import ConfigError
 from marketing_agent.knowledge import KnowledgeBase, add_claim, load_knowledge
+from marketing_agent.languages import language_name
 from marketing_agent.llm import LLMRouter
-from marketing_agent.models import ItemStatus
+from marketing_agent.models import ActionKind, ItemStatus
 from marketing_agent.notify import ItemSummary, NotificationHub, build_notifiers
 from marketing_agent.policy import PolicyEngine
 from marketing_agent.repository import content_of, is_paused, report_of
-from marketing_agent.retention import RetentionPlan, load_retention
+from marketing_agent.retention import RetentionPlan, fill_content, load_retention, spec_of
 from marketing_agent.season import SeasonPlan, load_season
 from marketing_agent.skills import StyleSkill, load_skills
+from marketing_agent.web import words
 
 log = logging.getLogger(__name__)
 
@@ -136,28 +138,34 @@ class App:
             return is_paused(session, self.cfg.project.paused)
 
     def summary(self, item: ItemRow) -> ItemSummary:
-        content = content_of(item)
-        report = report_of(item)
-        preview = ""
-        title = ""
-        if content:
-            title = content.subject or ""
-            preview = content.social_text() if item.kind == "social_post" else content.body
+        content, report, brief = content_of(item), report_of(item), item.brief or {}
+        spec = spec_of(brief) if item.kind == ActionKind.RETENTION_MESSAGE.value else None
+        if content and spec:
+            content = fill_content(content, spec)  # as one person sees it
+        what = words.what(self.cfg, item.kind, item.channel, spec)
+        if len(self.cfg.project.languages) > 1:
+            what += f" in {language_name(item.language)}"
+        when = to_local(item.scheduled_for, self.tz)
+        blocking = [i.message for i in report.blocking] if report else []
         approver = self.approvals.approver_for(item.scheduled_for)
         return ItemSummary(
             id=item.id,
+            what=what,
             kind=item.kind,
             channel=item.channel,
             audience=item.audience,
             language=item.language,
-            when_local=f"{to_local(item.scheduled_for, self.tz):%a %d %b %Y %H:%M}",
+            when_local=f"{when:%a} {when.day} {when:%b %Y, %H:%M}",
             autonomy=item.autonomy,
-            title=title,
-            preview=preview[:3000],
-            intent=(item.brief or {}).get("intent", ""),
+            title=(content.subject or "") if content else "",
+            preview=content.social_text()[:3000] if content else "",
+            why=words.plain(
+                spec.hypothesis if spec else brief.get("reason") or brief.get("intent", ""), spec
+            ),
             warnings=[i.message for i in report.doubts + report.warnings] if report else [],
-            errors=[i.message for i in report.blocking] if report else [],
+            errors=blocking or ([item.error] if item.error else []),
             approver=approver,
+            decides=words.actor(self.cfg, approver) if approver else "",
             external_url=item.external_url,
         )
 

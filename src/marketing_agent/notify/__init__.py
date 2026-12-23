@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from marketing_agent.approvals import ApprovalLinks
 from marketing_agent.channels.base import AdapterContext
 from marketing_agent.config import AppConfig, NotifierConfig
+from marketing_agent.models import ActionKind
 
 log = logging.getLogger(__name__)
 
@@ -21,7 +22,11 @@ EVENTS = ("pending_approval", "needs_attention", "published", "failed", "report"
 
 @dataclass
 class ItemSummary:
+    """A message as a notification shows it. ``what`` and ``why`` are in the dashboard's words; kind, channel,
+    audience and autonomy are for automations that read the webhook."""
+
     id: str
+    what: str
     kind: str
     channel: str
     audience: str | None
@@ -30,10 +35,11 @@ class ItemSummary:
     autonomy: str
     title: str
     preview: str
-    intent: str
+    why: str
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
-    approver: str | None = None
+    approver: str | None = None  # the address of who decides today
+    decides: str = ""  # their name
     external_url: str | None = None
 
 
@@ -59,18 +65,32 @@ class Notifier(ABC):
 
 
 def headline(event: str, item: ItemSummary) -> str:
-    labels = {
-        "pending_approval": "Needs your approval",
-        "needs_attention": "Needs attention",
-        "published": "Published",
-        "failed": "Publishing failed",
-        "vetoable": "Goes out automatically unless stopped",
+    """'LinkedIn post needs an OK (Tue 2 Mar 2027, 10:00)'."""
+    template = (
+        item.kind == ActionKind.RETENTION_MESSAGE.value
+    )  # the product sends it whenever someone qualifies
+    standing = {
+        "pending_approval": "needs an OK",
+        "needs_attention": "needs help",
+        "published": "is with your product now" if template else "is out",
+        "failed": "did not reach your product" if template else "did not go out",
+        "vetoable": "goes out by itself unless someone stops it",
     }
-    where = item.channel + (f" / {item.audience}" if item.audience else "")
-    if item.kind == "retention_message":  # a template: the product sends it whenever someone qualifies
-        labels.update(published="Handed to the product", failed="Handing to the product failed")
-        return f"{labels.get(event, event)}: retention message template on {where}"
-    return f"{labels.get(event, event)}: {item.kind.replace('_', ' ')} on {where} ({item.when_local})"
+    return f"{item.what} {standing.get(event, event)}" + ("" if template else f" ({item.when_local})")
+
+
+def remarks(event: str, item: ItemSummary) -> list[tuple[str, str]]:
+    """What a person should know before they decide, each with a label. Nothing once it is out."""
+    if event == "published":
+        return []
+    stop = "It cannot go out like this" if event == "needs_attention" else "What went wrong"
+    lines = [
+        ("Why", item.why),
+        (stop, " ".join(item.errors)),
+        ("Look at this first", " ".join(item.warnings)),
+        ("Decides today", item.decides),
+    ]
+    return [(label, text) for label, text in lines if text]
 
 
 def build_notifiers(cfg: AppConfig, ctx: AdapterContext) -> list[Notifier]:
