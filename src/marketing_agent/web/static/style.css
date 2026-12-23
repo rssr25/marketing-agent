@@ -158,6 +158,8 @@ pre { white-space: pre-wrap; font: 13.5px/1.55 ui-monospace, SFMono-Regular, Men
 .letter { background: #fff; padding: 26px 30px 34px; }
 .letter dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0 0 18px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
 .letter dt { color: var(--soft); }
+.letter .words { white-space: normal; }
+.letter .words p { margin: 0 0 1em; }
 dd { margin: 0; }
 
 .document { max-width: 78ch; }

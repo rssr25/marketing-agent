@@ -266,7 +266,8 @@ class Checker:
         # Links.
         allowed = [d.lower() for d in self.cfg.checks.allowed_link_domains]
         known = {strip_utm(u).rstrip("/") for u in self.app.kb.known_urls()}
-        urls = sorted(set(find_urls(full_text)) | ({content.cta_url} if content.cta_url else set()))
+        # Without the tags we put on them, which differ from message to message: the page is the same.
+        urls = sorted({untag_links(url) for url in [*find_urls(full_text), content.cta_url or ""] if url})
         links = item.channel not in self.cfg.channels or channel_takes_links(self.cfg, item.channel)
         if urls and not links:
             err(
@@ -275,8 +276,7 @@ class Checker:
                 "in your profile.",
             )
         for url in urls if links else []:
-            bare = strip_utm(url).rstrip("/")
-            if not (domain_matches(host_of(url), allowed) or bare in known):
+            if not (domain_matches(host_of(url), allowed) or strip_utm(url).rstrip("/") in known):
                 err(
                     "unknown_link",
                     f"It links to {url}, which is neither in your facts nor on a site you allow.",

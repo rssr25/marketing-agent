@@ -24,7 +24,6 @@ import httpx
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -66,11 +65,11 @@ from marketing_agent.onboarding.sources import DOCUMENT_TYPES, read_document
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.onboarding.work import Worker
 from marketing_agent.pictures import MAILS, PictureFile, kind_of, refusal
-from marketing_agent.rendering import EmailLook, page_markdown_to_html
+from marketing_agent.rendering import EmailLook
 from marketing_agent.retention import BUTTON_CHANNELS
 from marketing_agent.season import SeasonPlan
 from marketing_agent.web import words
-from marketing_agent.web.app import HERE, STATIC, assets_stamp, post_html
+from marketing_agent.web.app import STATIC, page_templates
 from marketing_agent.web.auth import LOCAL_ADDRESSES, LOCAL_HOSTS, check_csrf, csrf_token
 from marketing_agent.web.skyline import skyline
 from marketing_agent.web.views import Picture
@@ -268,13 +267,8 @@ def create_onboarding_app(
     )
     web.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
     web.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
-    templates = Jinja2Templates(directory=str(HERE / "templates"))
-    templates.env.filters["markdown"] = page_markdown_to_html
-    templates.env.filters["plain"] = words.plain
-    templates.env.filters["post"] = post_html
-    templates.env.filters["sentence"] = words.sentence
-    templates.env.filters["full"] = words.full
-    templates.env.globals.update(pages=PAGES, words=words, assets_stamp=assets_stamp())
+    templates = page_templates()
+    templates.env.globals.update(pages=PAGES)
 
     @web.middleware("http")
     async def security_headers(request: Request, call_next: Any) -> Response:

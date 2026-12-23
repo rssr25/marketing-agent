@@ -8,7 +8,7 @@ import re
 import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import pytest
 from fastapi.testclient import TestClient
@@ -223,6 +223,24 @@ def test_a_post_the_team_cannot_put_up_goes_to_a_person(make_app):
     page = client.get(f"/items/{item_id}").text
     assert "This LinkedIn post is yours to post" in page and f'data-copy="words-{item_id}"' in page
     assert "your team writes, one of you posts" in client.get("/team").text
+
+
+def test_a_personal_email_leaves_with_its_link_behind_words(client, web_app):
+    login(client)
+    link = "https://example.org/clinics?utm_source=outreach&utm_content=ab12"
+    letter = Content(
+        subject="Two hours",
+        recipient="ana@clinic.example",
+        body=f"Hello,\n[how it works]({link})\n\nBest,\nJo",
+    )
+    item_id = add_item(web_app, kind=ActionKind.OUTREACH, channel="outreach", content=letter)
+    press(client, item_id, "approve", content_hash=stored(web_app, item_id).content_hash)
+    page = html.unescape(client.get(f"/items/{item_id}").text)
+    assert f'Hello,<br />\n<a href="{link}">how it works</a>' in page.replace("&amp;", "&")
+    plain = "Hello,\nhow it works (https://example.org/clinics)\n\nBest,\nJo"
+    assert f'<pre id="plain-{item_id}" hidden>{plain}</pre>' in page
+    assert f'data-copy="words-{item_id}" data-plain="plain-{item_id}"' in page
+    assert f"mailto:ana%40clinic.example?subject=Two%20hours&body={quote(plain)}" in page
 
 
 def test_a_no_can_be_taken_back(client, web_app):

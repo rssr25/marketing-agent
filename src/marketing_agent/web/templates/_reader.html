@@ -46,7 +46,8 @@
   <div class="bar"><span>A draft for you to send yourself</span></div>
   <div class="stage"><div class="letter">
     <dl><dt>To</dt><dd>{{ pic.content.recipient or 'someone you choose' }}</dd>{% if pic.content.subject %}<dt>Subject</dt><dd>{{ pic.content.subject }}</dd>{% endif %}</dl>
-    <p class="words" id="words-{{ card.id }}">{{ pic.text }}</p>
+    <div class="words" id="words-{{ card.id }}">{{ pic.content.body | letter | safe }}</div>
   </div></div>
 </div>
+<pre id="plain-{{ card.id }}" hidden>{{ pic.text }}</pre>
 {% endif %}

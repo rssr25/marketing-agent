@@ -43,7 +43,7 @@ from marketing_agent.models import (
 )
 from marketing_agent.pictures import library_for, limits_for, problem_with
 from marketing_agent.pipeline import JOBS, Pipeline
-from marketing_agent.rendering import EmailLook, footer_text, page_markdown_to_html
+from marketing_agent.rendering import EmailLook, footer_text, letter_to_html, page_markdown_to_html
 from marketing_agent.repository import (
     PAUSE_KEY,
     content_of,
@@ -124,6 +124,21 @@ class Draft:
         self.asset_ids = asset_ids
 
 
+def page_templates() -> Jinja2Templates:
+    """The templates, with what the dashboard's pages and the interview's share."""
+    templates = Jinja2Templates(directory=str(HERE / "templates"))
+    templates.env.filters.update(
+        markdown=page_markdown_to_html,
+        letter=letter_to_html,
+        post=post_html,
+        plain=words.plain,
+        sentence=words.sentence,
+        full=words.full,
+    )
+    templates.env.globals.update(words=words, assets_stamp=assets_stamp())
+    return templates
+
+
 def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = True) -> FastAPI:
     """``on_timer``: whether the jobs run on their schedule in this process; the Team page tells people."""
     cfg = app.cfg
@@ -161,22 +176,16 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
         # Everyone who reaches it is an admin, so only requests addressed to localhost are answered.
         web.add_middleware(TrustedHostMiddleware, allowed_hosts=list(LOCAL_HOSTS))
     web.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
-    templates = Jinja2Templates(directory=str(HERE / "templates"))
+    templates = page_templates()
     templates.env.filters["local"] = lambda dt, fmt="%a %d %b %Y, %H:%M": (
         f"{to_local(dt, app.tz):{fmt}}" if dt else "—"
     )
-    templates.env.filters["markdown"] = page_markdown_to_html
-    templates.env.filters["post"] = post_html
-    templates.env.filters["plain"] = words.plain
-    templates.env.filters["sentence"] = words.sentence
     templates.env.filters["metric"] = metric_name
     templates.env.globals.update(
         project=cfg.project,
         version=__version__,
-        assets_stamp=assets_stamp(),
         look=EmailLook.of(cfg.brand, app.kb.facts.product.name),
         rooms=ROOMS,
-        words=words,
         cfg=cfg,
         place=lambda channel: words.place(cfg, channel),
     )

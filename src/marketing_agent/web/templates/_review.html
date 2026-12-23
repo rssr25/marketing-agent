@@ -54,7 +54,7 @@
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/retry">{{ hidden() }}<button class="big">Try again</button></form>
       {% elif r.item.status == 'handed_off' %}
       {% if r.mailto %}<a class="big" href="{{ r.mailto }}">Open it in my mail program</a>{% endif %}
-      <button type="button" class="big{{ ' second' if r.mailto }}" data-copy="words-{{ r.card.id }}">Copy the text</button>
+      <button type="button" class="big{{ ' second' if r.mailto }}" data-copy="words-{{ r.card.id }}"{% if r.pic.view == 'letter' %} data-plain="plain-{{ r.card.id }}"{% endif %}>Copy the text</button>
       <form method="post" action="{{ at }}/items/{{ r.card.id }}/withdraw">{{ hidden() }}<button class="link">I did not {{ 'post' if r.pic.view == 'post' else 'send' }} it</button></form>
       {% elif r.item.status == 'needs_attention' and r.pictures is not none %}
       {% if r.pictures %}

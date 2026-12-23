@@ -22,6 +22,15 @@ def test_existing_utm_is_kept():
     assert add_utm(url, source="a", medium="b", campaign="c") == url
 
 
+def test_an_address_that_people_read_stays_short():
+    text = "[See how](https://example.org/a) or go to https://example.org/b"
+    out = tag_links(text, domains=["example.org"], source="s", medium="m", campaign="c", behind_words=True)
+    assert (
+        out
+        == "[See how](https://example.org/a?utm_source=s&utm_medium=m&utm_campaign=c) or go to https://example.org/b"
+    )
+
+
 def test_tags_come_off_again():
     text = (
         "Join https://example.org/register?ref=a. [Shop](https://example.org/shop) or https://other.com/x?b!"

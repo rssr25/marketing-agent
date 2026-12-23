@@ -256,7 +256,8 @@ class Writer:
         return [asset.media(language) for asset in assets if asset is not None]
 
     def tag(self, item: ItemRow, content: Content) -> Content:
-        """Add UTM parameters to links that point at your own domains."""
+        """Add UTM parameters to links that point at your own domains. In a personal email nobody should have
+        to read them, so there only links behind words get them."""
         cfg = self.app.cfg
         if not cfg.utm.enabled or item.kind == ActionKind.RETENTION_MESSAGE.value:
             return content
@@ -277,6 +278,7 @@ class Writer:
                 medium=tags.medium,
                 campaign=tags.campaign,
                 content=tags.content,
+                behind_words=item.kind == ActionKind.OUTREACH.value,
             )
 
         parts = {"body": content.body, "sign_off": content.sign_off, "cta_url": content.cta_url}

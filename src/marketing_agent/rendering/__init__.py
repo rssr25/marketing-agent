@@ -21,6 +21,7 @@ __all__ = [
     "SocialPost",
     "contrast",
     "footer_text",
+    "letter_to_html",
     "markdown_to_text",
     "page_markdown_to_html",
     "render_email",
@@ -36,6 +37,7 @@ _env = Environment(
 _PREHEADER_SPACER = "&#847;&zwnj;&nbsp;" * 60
 # html=False: raw HTML written by a model never reaches a page.
 _md_page = MarkdownIt("commonmark", {"html": False, "linkify": False, "typographer": False}).enable("table")
+_md_letter = MarkdownIt("commonmark", {"html": False, "breaks": True})
 
 
 def footer_text(language: str, brand: BrandConfig) -> dict[str, str]:
@@ -71,6 +73,11 @@ class SocialPost:
     @property
     def ai_generated_media(self) -> bool:
         return any(m.ai_generated for m in self.media)
+
+
+def letter_to_html(markdown: str) -> str:
+    """A personal email the way a mail program shows it: links behind their words, line breaks kept."""
+    return _md_letter.render(markdown or "")
 
 
 def page_markdown_to_html(markdown: str) -> str:

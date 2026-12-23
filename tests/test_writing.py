@@ -48,6 +48,17 @@ def draft(app: App, item_id: str) -> Content:
         return writer.Writer(app).draft(get_item(session, item_id))
 
 
+def test_a_personal_email_shows_nobody_a_tracking_link(app, seen):
+    letter = add_item(app, kind=ActionKind.OUTREACH, channel="outreach")
+    text = "[how it works](https://example.org/a) or https://example.org/b"
+    with app.db.session() as session:
+        tagged = writer.Writer(app).tag(get_item(session, letter), Content(body=text)).body
+    assert tagged.startswith("[how it works](https://example.org/a?utm_source=outreach&")
+    assert tagged.endswith(") or https://example.org/b")
+    draft(app, letter)
+    assert "as a Markdown link behind the words" in seen["writer"][0]
+
+
 def test_only_the_planner_reads_what_is_internal(app, seen):
     root = app.cfg.knowledge_dir
     for folder, text in (("internal", SECRET), ("docs", "Invoices can carry a logo.")):

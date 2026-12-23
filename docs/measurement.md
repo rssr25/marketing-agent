@@ -27,6 +27,9 @@ The writer adds UTM parameters to every link that points at your own domains (`u
 | `utm_campaign` | The season plan's `campaign`, as a slug. |
 | `utm_content` | The item's reference: the moment id for moments, the trigger id for triggers. Without one, the first 8 characters of the item id. |
 
+In a personal email only links behind words are tagged. An address that is written out stays as it is, because the
+recipient reads it. "Copy the text" on the dashboard copies the letter with its links.
+
 For example, a newsletter for the moment `launch` links to
 `https://example.org/signup?utm_source=newsletter&utm_medium=email&utm_campaign=my-campaign-2027&utm_content=launch`.
 

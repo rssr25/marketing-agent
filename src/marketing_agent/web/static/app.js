@@ -132,9 +132,18 @@ function picks(field) {
   field.addEventListener("input", () => { document.getElementById(field.dataset.picks).checked = true; });
 }
 
+// A letter keeps its links behind their words; a program that takes plain text only gets the plain version.
 function copy(button) {
   button.addEventListener("click", async () => {
-    await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
+    const shown = document.getElementById(button.dataset.copy);
+    const plain = document.getElementById(button.dataset.plain);
+    if (plain && window.ClipboardItem) {
+      const kinds = { "text/html": shown.innerHTML, "text/plain": plain.textContent };
+      const parts = Object.entries(kinds).map(([type, text]) => [type, new Blob([text], { type })]);
+      await navigator.clipboard.write([new ClipboardItem(Object.fromEntries(parts))]);
+    } else {
+      await navigator.clipboard.writeText((plain || shown).textContent);
+    }
     button.textContent = "Copied";
   });
 }

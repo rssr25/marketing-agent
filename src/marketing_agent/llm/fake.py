@@ -140,10 +140,11 @@ class FakeProvider(LLMProvider):
                 "footer_note": f"You get this email because you use {product}." if email else "",
             }
         if item.get("kind") == "outreach":
+            more = f"[More about {product}]({url})" if url else ""
             return {
                 "recipient": brief.get("notes") or "partner organisation",
                 "subject": intent[:80],
-                "body_markdown": f"Hello,\n\n{intent}.\n\n{url}",
+                "body_markdown": f"Hello,\n\n{intent}.\n\n{more}",
             }
         limit = int(item.get("max_length") or 280)
         text = f"{intent}. {url}".strip()

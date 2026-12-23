@@ -39,6 +39,7 @@ from marketing_agent.rendering import RenderedEmail, markdown_to_text, render_em
 from marketing_agent.repository import content_of, list_items, report_of, status_counts
 from marketing_agent.retention import TemplateSpec, fill_content, spec_of
 from marketing_agent.signals import summarize
+from marketing_agent.utm import untag_links
 from marketing_agent.web import words
 from marketing_agent.web.skyline import Year, skyline
 
@@ -281,6 +282,8 @@ class Views:
                 out.picture_first = channel_needs_media(self.cfg, item.channel)
         out.content = content
         out.text = content.social_text() if out.view == "post" else content.body
+        if out.view == "letter":  # for a mail program that takes plain text only
+            out.text = markdown_to_text(untag_links(content.body))
         if out.view == "email":
             conf = self.cfg.channels.get(item.channel)
             audience = conf.audiences.get(item.audience or "") if conf else None
@@ -349,7 +352,7 @@ class Views:
                 f"message is saved to a file on this computer, not {what_happens}."
             )
         if out.pic.view == "letter" and content:
-            out.mailto = _mailto(content)
+            out.mailto = _mailto(content, out.pic.text)
         return out
 
     def _recipients(self, item: ItemRow, spec: TemplateSpec | None, content: Content | None) -> str:
@@ -790,9 +793,8 @@ def _lacks_a_picture(item: ItemRow) -> bool:
     return report is not None and report.lacks_a_picture
 
 
-def _mailto(content: Content) -> str:
+def _mailto(content: Content, text: str) -> str:
     """Opens the person's own mail program with the draft in it."""
     to = content.recipient or ""
     address = quote(to) if "@" in to and " " not in to else ""
-    subject, body = quote(content.subject or ""), quote(markdown_to_text(content.body))
-    return f"mailto:{address}?subject={subject}&body={body}"
+    return f"mailto:{address}?subject={quote(content.subject or '')}&body={quote(text)}"

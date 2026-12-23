@@ -55,8 +55,10 @@ def tag_links(
     medium: str,
     campaign: str,
     content: str | None = None,
+    behind_words: bool = False,
 ) -> str:
-    """Add UTM parameters to every URL in ``text`` that points at one of ``domains``."""
+    """Add UTM parameters to every URL in ``text`` that points at one of ``domains``. ``behind_words``: only
+    to Markdown links, ``[words](address)``, so that an address people read stays as short as it is."""
     if not text or not domains:
         return text
 
@@ -64,7 +66,8 @@ def tag_links(
         raw = match.group(0)
         url = raw.rstrip(_TRAILING)
         tail = raw[len(url) :]
-        if not domain_matches(host_of(url), domains):
+        written_out = text[: match.start()][-2:] != "]("
+        if not domain_matches(host_of(url), domains) or (behind_words and written_out):
             return raw
         return add_utm(url, source=source, medium=medium, campaign=campaign, content=content) + tail
 

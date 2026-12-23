@@ -42,6 +42,10 @@ Hard rules (these win over every style preference):
 - The call to action is a button that leads to cta_url. Write its label in cta_label: two to five words that
   start with a verb and say what happens ("Choose your plan", not "Click here" or "Learn more"). Do not put
   cta_url in the text as well. Add no links unless they appear in facts.links.
+{%- elif kind == "outreach" -%}
+- If a cta_url is given, include it exactly once, as a Markdown link behind the words that say what is there:
+  [how it works for clinics](cta_url), character for character. Never write an address out: a colleague would
+  not either. Add no other links unless they appear in facts.links.
 {%- else -%}
 - If a cta_url is given, include it exactly once, character for character. Add no other links unless they
   appear in facts.links.

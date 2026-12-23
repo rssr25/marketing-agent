@@ -310,6 +310,20 @@ def test_a_page_that_does_not_open_right_now_is_no_mistake_in_the_text(app, resp
     ]
 
 
+def test_messages_that_differ_in_their_tags_share_one_look_at_the_page(app, respx_mock):
+    page = respx_mock.head("https://example.org/new").respond(404)
+    checker = Checker(app)
+    with app.db.session() as session:
+        item = get_item(session, add_item(app))
+    for n in range(3):
+        link = f"https://example.org/new?utm_source=linkedin&utm_content={n}"
+        report = checker.check(item, Content(body=link), use_llm=False, verify_links=True)
+        assert [i.message for i in report.blocking] == [
+            "This link does not work (HTTP 404): https://example.org/new"
+        ]
+    assert page.call_count == 1
+
+
 def test_a_link_that_was_put_right_is_opened_again(app, clock, respx_mock):
     page = respx_mock.head("https://example.org/new")
     checker, content = Checker(app), Content(body="https://example.org/new")
