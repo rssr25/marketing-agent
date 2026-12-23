@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from datetime import date
 
+import httpx
 import pytest
 
 from marketing_agent.agents.checker import Checker
@@ -291,6 +292,22 @@ def test_link_verification(app, respx_mock):
     )
     broken = [i for i in report.issues if i.code == "broken_link"]
     assert len(broken) == 1 and "gone" in broken[0].message
+
+
+def test_a_page_that_does_not_open_right_now_is_no_mistake_in_the_text(app, respx_mock):
+    links = {
+        "https://example.org/off": httpx.ConnectError("no route"),
+        "https://example.org/slow": httpx.ReadTimeout("slow"),
+    }
+    for url, failure in links.items():
+        respx_mock.head(url).mock(side_effect=failure)
+    with app.db.session() as session:
+        item = get_item(session, add_item(app))
+    report = Checker(app).check(item, Content(body=" ".join(links)), use_llm=False, verify_links=True)
+    assert not report.blocking and [i.message for i in report.warnings if i.code == "link_unverified"] == [
+        "Nothing answers at https://example.org/off. Is the address right?",
+        "https://example.org/slow takes too long to answer. Try again later.",
+    ]
 
 
 def test_a_link_that_was_put_right_is_opened_again(app, clock, respx_mock):

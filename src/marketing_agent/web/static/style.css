@@ -225,6 +225,7 @@ dd { margin: 0; }
 .sheet { display: block; height: 196px; overflow: hidden; background: var(--glass); margin-bottom: 10px; position: relative; }
 .sheet > span { display: block; background: #fff; margin: 18px 18px 0; padding: 12px 14px; height: 200px; color: var(--ink); font-size: 12px; line-height: 1.45; }
 .sheet iframe { position: absolute; inset: 0 auto auto 0; width: 640px; height: 640px; border: 0; transform: scale(.39); transform-origin: 0 0; pointer-events: none; }
+.sheet img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .pile > a:hover .sheet { outline: 3px solid var(--ink); }
 .lines { list-style: none; margin: 0; padding: 0; border-top: 1px solid currentColor; }
 .lines li { padding: 11px 0; border-bottom: 1px solid color-mix(in srgb, currentColor 32%, transparent); }

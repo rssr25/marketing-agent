@@ -18,7 +18,7 @@ from marketing_agent.channels.base import NETWORKS, channel_network
 from marketing_agent.clock import to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import ConfigError
-from marketing_agent.http import USER_AGENT
+from marketing_agent.http import USER_AGENT, unreachable
 from marketing_agent.knowledge import Asset, assets_in
 from marketing_agent.models import ActionKind, ItemStatus
 from marketing_agent.repository import content_of
@@ -220,7 +220,7 @@ def problem_with(address: str, limits: Limits) -> str | None:
     except NoPicture as exc:
         return str(exc)
     except httpx.HTTPError as exc:
-        return f"could not open {address} ({exc.__class__.__name__})"
+        return unreachable(address, exc)
 
 
 def add_picture(root: Path, url: str, alt: str, language: str, *, ai_generated: bool = False) -> str:

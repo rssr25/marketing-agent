@@ -246,6 +246,14 @@ def test_a_person_posts_it_with_a_picture_of_their_own(app, client):
     assert (row.status, row.approved_hash, row.published_at) == (ItemStatus.NEEDS_ATTENTION.value, None, None)
 
 
+def test_a_post_that_waits_is_shown_by_its_picture(app, client):
+    post = Content(body="Hot off the wheel", media=[MediaRef(url=BOWL, alt="A bowl")])
+    for days in (1, 2):
+        add_item(app, channel="insta", content=post, when=T0 + timedelta(days=days))
+    first, _, others = client.get("/").text.partition("Then this one")
+    assert f'<img src="{BOWL}" alt="A bowl">' in first and f'<img src="{BOWL}" alt="">' in others
+
+
 def test_only_a_post_that_lacks_nothing_else_can_be_taken(app, client):
     whole = add_item(app, channel="insta", content=Content(body="Hello"))
     assert "so you cannot take it over" in press(

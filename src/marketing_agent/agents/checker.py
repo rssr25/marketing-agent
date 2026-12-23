@@ -28,7 +28,7 @@ from marketing_agent.clock import to_local
 from marketing_agent.dates import extract_dates, wrong_weekdays
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import LLMError
-from marketing_agent.http import USER_AGENT
+from marketing_agent.http import USER_AGENT, unreachable
 from marketing_agent.languages import footer_words, imprint_needed, language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, CheckReport, Content, Issue, Severity
@@ -45,6 +45,7 @@ from marketing_agent.repository import report_of
 from marketing_agent.retention import DIRECT_CHANNELS, VARIABLE, TemplateSpec, fill, spec_of, used_variables
 from marketing_agent.text import shorten
 from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm, untag_links
+from marketing_agent.web import words
 
 log = logging.getLogger(__name__)
 
@@ -137,10 +138,6 @@ class Finding(BaseModel):
     message: str = Field(
         default="", description="one or two short sentences for the people who read it; empty for none"
     )
-
-
-def _unopened(url: str, exc: httpx.HTTPError) -> str:
-    return f"Could not open {url} to check it ({exc.__class__.__name__})."
 
 
 class ReviewOutput(BaseModel):
@@ -365,7 +362,7 @@ class Checker:
                 except NoPicture as exc:
                     err("broken_picture", str(exc))
                 except httpx.HTTPError as exc:
-                    warn("picture_unverified", _unopened(media.url, exc))
+                    warn("picture_unverified", words.full(unreachable(media.url, exc)))
             if refused := refusal(picture, limits):
                 name = media.url.split("?", 1)[0].rsplit("/", 1)[-1] or media.url
                 err("wrong_picture", f"{name}: {refused}.")
@@ -451,7 +448,7 @@ class Checker:
             result = Issue(
                 code="link_unverified",
                 severity=Severity.WARNING,
-                message=_unopened(url, exc),
+                message=words.full(unreachable(url, exc)),
             )
         self._links[url] = (now, result)
         return result

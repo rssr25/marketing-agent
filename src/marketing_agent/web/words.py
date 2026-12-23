@@ -37,8 +37,8 @@ def count(n: int, one: str, many: str | None = None) -> str:
 
 
 def sentence(text: str) -> str:
-    """``text`` as the start of a line: the first letter large, the rest as it is."""
-    return text[:1].upper() + text[1:]
+    """``text`` as the start of a line: the first letter large, the rest as it is. An address stays one."""
+    return text if text.startswith(("https://", "http://")) else text[:1].upper() + text[1:]
 
 
 def full(text: str) -> str:

@@ -26,7 +26,7 @@
     {% for o in others %}
     <a href="{{ at }}/?show={{ o.card.id }}">
       <span class="sheet" aria-hidden="true">
-        {%- if o.pic.email %}<iframe sandbox="" tabindex="-1" srcdoc="{{ o.pic.email.html }}" title=""></iframe>{% else %}<span>{% if o.pic.content and o.pic.content.subject %}<b>{{ o.pic.content.subject }}</b><br>{% endif %}{{ (o.pic.text or o.card.title) | post | striptags | truncate(260) }}</span>{% endif -%}
+        {%- if o.pic.email %}<iframe sandbox="" tabindex="-1" srcdoc="{{ o.pic.email.html }}" title=""></iframe>{% elif o.pic.content and o.pic.content.media %}<img src="{{ o.pic.content.media[0].url }}" alt="">{% else %}<span>{% if o.pic.content and o.pic.content.subject %}<b>{{ o.pic.content.subject }}</b><br>{% endif %}{{ (o.pic.text or o.card.title) | post | striptags | truncate(260) }}</span>{% endif -%}
       </span>
       <b>{{ o.card.title | truncate(60) }}</b>
       <span>{{ o.card.what }}, {{ o.card.when }}{% if o.card.tone == 'trouble' %}: {{ o.card.state }}{% endif %}</span>

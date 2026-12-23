@@ -30,7 +30,7 @@ from urllib.robotparser import RobotFileParser
 import httpx
 
 from marketing_agent.errors import OnboardingError
-from marketing_agent.http import make_client
+from marketing_agent.http import make_client, unreachable
 from marketing_agent.languages import LANGUAGES
 from marketing_agent.onboarding.look import find_look
 from marketing_agent.onboarding.models import FoundLook
@@ -329,7 +329,7 @@ def _fetch_html(client: httpx.Client, url: str, host: str | None) -> tuple[str, 
                 except LookupError:
                     return current, raw.decode("utf-8", errors="replace")
         except httpx.HTTPError as exc:
-            raise OnboardingError(_unreachable(current, exc)) from exc
+            raise OnboardingError(unreachable(current, exc)) from exc
     raise OnboardingError(f"{url} leads from one address to the next without an end")
 
 
@@ -341,16 +341,6 @@ def _refused(url: str, status: int) -> str:
             f"{url} does not let me read it (HTTP {status}). Save its pages as PDF and add them as documents"
         )
     return f"{url} answers with an error (HTTP {status}). Try again later"
-
-
-def _unreachable(url: str, exc: httpx.HTTPError) -> str:
-    if isinstance(exc, httpx.TimeoutException):
-        return f"{url} takes too long to answer. Try again later"
-    if "certificate" in str(exc).lower():
-        return f"{url} cannot prove that it is the right website: its certificate is not valid"
-    if isinstance(exc, httpx.ConnectError):
-        return f"nothing answers at {url}. Is the address right?"
-    return f"I could not load {url} ({exc.__class__.__name__})"
 
 
 def _fetch_stylesheet(

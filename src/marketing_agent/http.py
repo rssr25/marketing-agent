@@ -96,6 +96,17 @@ def request(
     raise AssertionError("unreachable")  # pragma: no cover
 
 
+def unreachable(url: str, exc: httpx.HTTPError) -> str:
+    """Why an address did not open, for the person who gave it or who reads the message it stands in."""
+    if isinstance(exc, httpx.TimeoutException):
+        return f"{url} takes too long to answer. Try again later"
+    if "certificate" in str(exc).lower():
+        return f"{url} cannot prove that it is the right website: its certificate is not valid"
+    if isinstance(exc, httpx.ConnectError):
+        return f"nothing answers at {url}. Is the address right?"
+    return f"{url} did not open ({exc.__class__.__name__})"
+
+
 def json_or_empty(response: httpx.Response) -> Any:
     if not response.content:
         return {}
