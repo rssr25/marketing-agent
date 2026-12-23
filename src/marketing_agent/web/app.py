@@ -30,7 +30,7 @@ from marketing_agent.db import AuditRow, CandidateRow, ContactRow, ItemRow, JobR
 from marketing_agent.errors import ApprovalError, MarketingAgentError, NotFoundError
 from marketing_agent.models import ActionKind, Autonomy, Content, ItemStatus, MediaRef
 from marketing_agent.pipeline import JOBS, Pipeline
-from marketing_agent.rendering import page_markdown_to_html, render_email
+from marketing_agent.rendering import RenderedEmail, page_markdown_to_html, render_email
 from marketing_agent.repository import (
     PAUSE_KEY,
     content_of,
@@ -41,7 +41,7 @@ from marketing_agent.repository import (
     set_setting,
     status_counts,
 )
-from marketing_agent.retention import fill, spec_of
+from marketing_agent.retention import fill, fill_content, spec_of
 from marketing_agent.signals import summarize
 from marketing_agent.web.auth import (
     LOCAL_HOSTS,
@@ -218,19 +218,31 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
 
     # ------------------------------------------------------------------ items
 
-    def email_preview(item: ItemRow, content: Content) -> str:
-        conf = cfg.channels.get(item.channel)
+    def email_preview(item: ItemRow, content: Content | None) -> RenderedEmail | None:
+        """The email as it lands: a campaign as sent, a retention email template with its examples
+        filled in. None for anything that is not an email."""
+        if content is None:
+            return None
         note = ""
-        if conf and item.audience and item.audience in conf.audiences:
-            note = conf.audiences[item.audience].description
-        rendered = render_email(
+        if item.kind == ActionKind.RETENTION_MESSAGE.value:
+            spec = spec_of(item.brief)
+            if spec is None or spec.channel != "email":
+                return None
+            content = fill_content(content, spec)
+        elif item.kind == ActionKind.EMAIL_CAMPAIGN.value:
+            conf = cfg.channels.get(item.channel)
+            if conf and item.audience and item.audience in conf.audiences:
+                note = conf.audiences[item.audience].description
+        else:
+            return None
+        return render_email(
             content,
             app.kb,
             language=item.language,
             unsubscribe=f"{cfg.project.public_base_url}/unsubscribe/preview",
             audience_note=note,
+            brand=cfg.brand,
         )
-        return rendered.html
 
     def template_preview(item: ItemRow, content: Content | None) -> dict[str, Any] | None:
         """A retention template as one person would see it, with the variables' examples filled in."""
@@ -254,9 +266,7 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
             )
         content = content_of(item)
         report = report_of(item)
-        preview_html = (
-            email_preview(item, content) if content and item.kind == ActionKind.EMAIL_CAMPAIGN.value else None
-        )
+        email = email_preview(item, content)
         limit = None
         if item.kind == ActionKind.SOCIAL_POST.value and item.channel in cfg.channels:
             from marketing_agent.channels.base import channel_max_length
@@ -270,7 +280,8 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
                 "item": item,
                 "content": content,
                 "report": report,
-                "preview_html": preview_html,
+                "email": email,
+                "sender": cfg.brand.name or app.kb.facts.program.name,
                 "social_text": content.social_text()
                 if content and item.kind == ActionKind.SOCIAL_POST.value
                 else None,
@@ -359,6 +370,9 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
         body: str = Form(...),
         subject: str = Form(""),
         preheader: str = Form(""),
+        headline: str = Form(""),
+        cta_label: str = Form(""),
+        footer_note: str = Form(""),
         hashtags: str = Form(""),
         recipient: str = Form(""),
         asset_ids: list[str] = Form(default=[]),
@@ -381,10 +395,16 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
                         ai_generated=asset.ai_generated,
                     )
                 )
+        before = content_of(item)
+        cta_url = before.cta_url if before else None  # the link comes from the brief, not the form
         content = Content(
             subject=subject.strip() or None,
             preheader=preheader.strip() or None,
+            headline=headline.strip() or None,
             body=body.replace("\r\n", "\n").strip(),
+            cta_label=(cta_label.strip() or None) if cta_url else None,
+            cta_url=cta_url,
+            footer_note=footer_note.strip() or None,
             hashtags=[t.strip().lstrip("#") for t in hashtags.replace(",", " ").split() if t.strip()],
             media=media,
             recipient=recipient.strip() or None,
@@ -432,9 +452,8 @@ def create_app(app: App, pipeline: Pipeline | None = None) -> FastAPI:
                 "content": content,
                 "actor": actor,
                 "stale": stale,
-                "preview_html": email_preview(item, content)
-                if content and item.kind == ActionKind.EMAIL_CAMPAIGN.value
-                else None,
+                "email": email_preview(item, content),
+                "sender": cfg.brand.name or app.kb.facts.program.name,
                 "social_text": content.social_text()
                 if content and item.kind == ActionKind.SOCIAL_POST.value
                 else None,

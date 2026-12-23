@@ -25,7 +25,7 @@ from marketing_agent.measurement import STATS_SOURCE, email_points
 from marketing_agent.models import ActionKind, Content, ItemStatus, PublishResult
 from marketing_agent.rendering import RenderedEmail, render_email, render_social
 from marketing_agent.repository import content_of, due_items, get_item, is_paused, transition
-from marketing_agent.retention import DIRECT_CHANNELS, hand_off_payload, spec_of
+from marketing_agent.retention import DIRECT_CHANNELS, UNSUBSCRIBE_VARIABLE, hand_off_payload, spec_of
 from marketing_agent.signals import upsert_points
 
 log = logging.getLogger(__name__)
@@ -289,7 +289,12 @@ class Publisher:
         note = conf.audiences[audience].description if audience and audience in conf.audiences else ""
         placeholder = channel.unsubscribe_placeholder(language)
         rendered = render_email(
-            content, self.app.kb, language=language, unsubscribe=placeholder, audience_note=note
+            content,
+            self.app.kb,
+            language=language,
+            unsubscribe=placeholder,
+            audience_note=note,
+            brand=self.app.cfg.brand,
         )
         if preview and not getattr(channel, "test_keeps_placeholders", False):
             rendered = rendered.with_unsubscribe(
@@ -333,15 +338,25 @@ class Publisher:
         spec = spec_of(brief)
         if spec is None:
             raise ConfigError("this retention message has lost its program")
+        html = text = None
+        if spec.channel == "email":
+            rendered = render_email(
+                content,
+                self.app.kb,
+                language=language,
+                unsubscribe=f"{{{{ {UNSUBSCRIBE_VARIABLE} }}}}",
+                brand=self.app.cfg.brand,
+            )
+            html, text = rendered.html, rendered.text
         payload = hand_off_payload(
             item_id=item_id,
             language=language,
             content_hash=content_hash,
             spec=spec,
-            title=content.subject or "",
-            preheader=content.preheader or "",
-            body=content.body,
+            content=content,
             approved_at=approved_at,
+            html=html,
+            text=text,
         )
         return self.app.product_channel(channel_name).hand_off(payload, item_id=item_id)
 

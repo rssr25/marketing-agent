@@ -19,22 +19,31 @@
       <h2 style="margin-top:0">Preview</h2>
       {% if not content %}
         <p class="muted">No draft yet. The writer picks this item up on its next run.</p>
-      {% elif preview_html %}
-        <dl class="meta"><dt>Subject</dt><dd>{{ content.subject }}</dd><dt>Preheader</dt><dd>{{ content.preheader or '—' }}</dd></dl>
-        <p></p>
-        <iframe class="email" sandbox="" srcdoc="{{ preview_html }}" title="Email preview"></iframe>
+      {% elif email and not template %}
+        {% include "_email_preview.html" %}
       {% elif social_text is not none %}
         <div class="post">{{ social_text }}</div>
         <p class="small muted">{{ social_text | length }}{% if limit %} / {{ limit }}{% endif %} characters</p>
         {% if content.media %}<div class="media">{% for m in content.media %}<img src="{{ m.url }}" alt="{{ m.alt }}" title="{{ m.alt }}">{% endfor %}</div>{% endif %}
       {% elif template %}
         <p class="small muted">{{ template.channel | capitalize }} to {{ template.spec.audience_name or template.spec.audience }}, as one person would see it, with the examples filled in.</p>
-        {% if template.title %}<p><strong>{{ 'Subject' if template.spec.channel == 'email' else 'Title' }}:</strong> {{ template.title }}</p>{% endif %}
-        {% if content.preheader %}<p><strong>Preheader:</strong> {{ content.preheader }}</p>{% endif %}
+        {% if email %}
+        {% include "_email_preview.html" %}
+        {% else %}
+        {% if template.title %}<p><strong>Title:</strong> {{ template.title }}</p>{% endif %}
         <div class="post">{{ template.body }}</div>
+        {% if content.cta_label %}<p><span class="chip">Button: {{ content.cta_label }}</span> <span class="small muted">→ {{ content.cta_url }}</span></p>{% endif %}
         <p class="small muted">{{ template.body | length }}{% if template.spec.max_body %} / {{ template.spec.max_body }}{% endif %} characters</p>
+        {% endif %}
         <h3>Template</h3>
-        {% if content.subject %}<p class="small"><strong>{{ 'Subject' if template.spec.channel == 'email' else 'Title' }}:</strong> {{ content.subject }}</p>{% endif %}
+        <p class="small muted">What the product receives{{ ', as a finished email and as its parts' if email }}; it fills in the variables for each person.</p>
+        <dl class="meta">
+          {% if content.subject %}<dt>{{ 'Subject' if template.spec.channel == 'email' else 'Title' }}</dt><dd>{{ content.subject }}</dd>{% endif %}
+          {% if content.preheader %}<dt>Preheader</dt><dd>{{ content.preheader }}</dd>{% endif %}
+          {% if content.headline %}<dt>Headline</dt><dd>{{ content.headline }}</dd>{% endif %}
+          {% if content.cta_label %}<dt>Button</dt><dd>{{ content.cta_label }} → {{ content.cta_url }}</dd>{% endif %}
+          {% if content.footer_note %}<dt>Footer</dt><dd>{{ content.footer_note }}</dd>{% endif %}
+        </dl>
         <div class="post">{{ content.body }}</div>
         {% if template.spec.variables %}
         <table><thead><tr><th>Variable</th><th>The product fills in</th><th>Example</th></tr></thead><tbody>
@@ -63,9 +72,17 @@
           {% endif %}
           {% if item.kind == 'email_campaign' or template_email %}
           <label>Preheader</label><input type="text" name="preheader" value="{{ content.preheader or '' }}">
+          <label>Headline</label><input type="text" name="headline" value="{{ content.headline or '' }}">
           {% endif %}
           <label>{{ 'Body (Markdown)' if item.kind in ('email_campaign', 'outreach') or template_email else 'Text' }}</label>
           <textarea name="body">{{ content.body }}</textarea>
+          {% if content.cta_url %}
+          <label>Button</label><input type="text" name="cta_label" value="{{ content.cta_label or '' }}">
+          <p class="small muted">It leads to {{ content.cta_url }}</p>
+          {% endif %}
+          {% if template_email %}
+          <label>Why the person gets this email (footer)</label><input type="text" name="footer_note" value="{{ content.footer_note or '' }}">
+          {% endif %}
           {% if template and template.spec.variables %}<p class="small muted">Variables the product fills in: {% for v in template.spec.variables %}<code>{{ '{{ ' ~ v.name ~ ' }}' }}</code>{{ ', ' if not loop.last }}{% endfor %}</p>{% endif %}
           {% if item.kind == 'social_post' %}
           <label>Hashtags (without #, separated by spaces)</label>

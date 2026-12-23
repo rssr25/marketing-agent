@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from typer.testing import CliRunner
@@ -187,6 +188,7 @@ def make_state() -> OnboardingState:
                     PlannedMessage(when="one day before a door closes", says="Which door is still open")
                 ],
                 variables=[PlannedVariable(name="Door Number", means="the open door", example="7")],
+                link="leaderboard",
                 holdout_percent=0,
                 priority=2,
             ),
@@ -198,6 +200,7 @@ def make_state() -> OnboardingState:
                 events=["Door completed", "class finished"],
                 consent="opt-in at registration",
                 metric="share of classes that complete door 24",
+                link="https://calendar.example/register",  # the address instead of its key
                 messages=[PlannedMessage(when="Friday", says="How far the class got this week")],
                 priority=1,
             ),
@@ -321,6 +324,7 @@ def test_render_project_reports_what_it_adjusted(tmp_path: Path):
         "retention program 'Students | streak': push to students, an audience with children under 16, "
         "left out",
         "retention program 'Silent': no messages, left out",
+        "retention program 'Door still open': link 'leaderboard' is not among the known links; no button",
         "retention program 'Lost': audience 'ghosts' is not in the profile, left out",
     ):
         assert expected in text, expected
@@ -347,7 +351,8 @@ def test_checklist_puts_high_impact_first_and_done_last(tmp_path: Path):
     )
     door = next(i for i in items if i.what == "The product runs the retention program 'Door still open'")
     assert door.impact == "medium" and "without a comparison group its effect cannot be measured" in door.why
-    assert door.why.endswith("It fills in door_number for each person.")
+    assert "It fills in door_number for each person." in door.why
+    assert door.why.endswith("name it as cta_link in retention.yaml.")  # its link was unknown: no button yet
     hand_off = next(i for i in items if i.what.startswith("A way for the product to receive approved"))
     assert (hand_off.what, hand_off.impact) == (
         "A way for the product to receive approved message templates (product)",
@@ -446,13 +451,31 @@ def test_brand_kit_is_copied_into_the_knowledge_base(tmp_path: Path):
     store = OnboardingStore(tmp_path / "proj")
     state = make_state()
     state.brand = BrandKit(
-        provided=True, colors=["#123456"], fonts=["Inter"], notes="Never stretch the logo."
+        provided=True,
+        colors=["#123456"],
+        fonts=["Inter"],
+        notes="Never stretch the logo.",
+        logo_url="https://calendar.example/logo.png",
     )
     state.brand.files = [store.save_upload(store.brand, "Logo Main.png", b"\x89PNG\r\n")]
     create_project(state, store, today=TODAY)
     assert (store.root / "knowledge/brand/Logo-Main.png").read_bytes() == b"\x89PNG\r\n"
     brand = (store.root / "knowledge/docs/brand.md").read_text()
     assert "#123456" in brand and "Never stretch the logo." in brand
+    config = yaml.safe_load((store.root / "config.yaml").read_text())
+    assert config["brand"] == {
+        "name": "KI Calendar",
+        "logo_url": "https://calendar.example/logo.png",
+        "color": "#123456",
+        "font": "Inter",
+    }
+
+
+def test_programs_lead_to_a_known_link(tmp_path: Path):
+    draft = render_project(make_state(), OnboardingStore(tmp_path), today=TODAY)
+    programs = {p["name"]: p for p in yaml.safe_load(draft.files["retention.yaml"])["programs"]}
+    assert programs["Class progress"]["cta_link"] == "register"
+    assert "cta_link" not in programs["Door still open"]
 
 
 def test_env_file_is_updated_in_place_and_private(tmp_path: Path):

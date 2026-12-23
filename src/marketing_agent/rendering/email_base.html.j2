@@ -1,43 +1,89 @@
 <!DOCTYPE html>
-<html lang="{{ language }}">
+<html lang="{{ language }}" dir="{{ direction }}" xmlns="http://www.w3.org/1999/xhtml" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="x-apple-disable-message-reformatting">
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no, url=no">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
 <title>{{ subject }}</title>
+<!--[if mso]>
+<noscript><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml></noscript>
+<style>td, th, div, p, a, h1, h2, h3, li { font-family: Arial, Helvetica, sans-serif !important; }</style>
+<![endif]-->
 <style>
-  body { margin: 0; padding: 0; background: #f4f4f5; }
-  .wrap { width: 100%; background: #f4f4f5; padding: 24px 0; }
-  .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 8px; }
-  .body { padding: 32px 32px 16px; font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
-          font-size: 16px; line-height: 1.55; color: #18181b; }
-  .body h1, .body h2, .body h3 { line-height: 1.25; color: #09090b; }
-  .body a { color: #1d4ed8; }
-  .body img { max-width: 100%; height: auto; }
-  .footer { padding: 16px 32px 32px; font-family: -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
-            font-size: 12px; line-height: 1.5; color: #71717a; border-top: 1px solid #e4e4e7; }
-  .footer a { color: #52525b; }
-  .preheader { display: none !important; visibility: hidden; opacity: 0; color: transparent; height: 0; width: 0;
-               overflow: hidden; mso-hide: all; }
+  :root { color-scheme: light; supported-color-schemes: light; }
+  body { margin: 0; padding: 0; width: 100% !important; -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
+  table { border-collapse: collapse; mso-table-lspace: 0pt; mso-table-rspace: 0pt; }
+  img { border: 0; line-height: 100%; outline: none; text-decoration: none; -ms-interpolation-mode: bicubic; }
+  a[x-apple-data-detectors] { color: inherit !important; text-decoration: none !important; }
+  @media only screen and (max-width: 620px) {
+    .container { width: 100% !important; }
+    .px { padding-left: 24px !important; padding-right: 24px !important; }
+    .headline { font-size: 26px !important; line-height: 32px !important; }
+    .button { width: 100% !important; }
+    .button a { display: block !important; text-align: center !important; }
+  }
 </style>
 </head>
-<body>
-{% if preheader %}<div class="preheader">{{ preheader }}</div>{% endif %}
-<div class="wrap">
-  <div class="card">
-    <div class="body">
+<body style="margin: 0; padding: 0; background-color: {{ b.background }};">
+{% if preheader %}<div style="display: none; font-size: 1px; line-height: 1px; max-height: 0; max-width: 0; opacity: 0; overflow: hidden; mso-hide: all;">{{ preheader }}{{ spacer | safe }}</div>
+{% endif %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: {{ b.background }};">
+<tr>
+<td align="center" style="padding: 24px 12px 32px;">
+<!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" class="container" width="600" cellpadding="0" cellspacing="0" border="0" style="width: 600px; max-width: 600px;">
+<tr>
+<td class="px" align="left" style="padding: 4px 40px 20px;">
+{% if b.logo_url %}<img src="{{ b.logo_url }}" width="{{ b.logo_width }}" alt="{{ b.name }}" style="display: block; width: {{ b.logo_width }}px; max-width: 100%; height: auto; border: 0;">
+{% else %}<span style="font-family: {{ b.font_stack }}; font-size: 18px; line-height: 24px; font-weight: 700; color: {{ b.color_on_background }};">{{ b.name }}</span>
+{% endif %}</td>
+</tr>
+<tr>
+<td style="background-color: #ffffff; border-radius: 12px; border-top: 4px solid {{ b.color }};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+{% if headline %}<tr>
+<td class="px" style="padding: 36px 40px 4px;">
+<h1 class="headline" style="margin: 0; font-family: {{ b.font_stack }}; font-size: 28px; line-height: 36px; font-weight: 700; color: {{ b.heading_color }};">{{ headline }}</h1>
+</td>
+</tr>
+{% endif %}<tr>
+<td class="px" style="padding: {{ '20px' if headline else '36px' }} 40px {{ '8px' if cta_label else '24px' }}; font-family: {{ b.font_stack }}; font-size: 16px; line-height: 26px; color: {{ b.text_color }};">
 {{ body_html | safe }}
-    </div>
-    <div class="footer">
-      {% if audience_note %}<p>{{ audience_note }}</p>{% endif %}
-      <p>
-        <a href="{{ unsubscribe }}">{{ t.unsubscribe }}</a>
-        {% if imprint_url %} &middot; <a href="{{ imprint_url }}">{{ t.imprint }}</a>{% endif %}
-        {% if privacy_url %} &middot; <a href="{{ privacy_url }}">{{ t.privacy }}</a>{% endif %}
-      </p>
-      <p>{{ org_name }}{% for line in address_lines %}<br>{{ line }}{% endfor %}</p>
-    </div>
-  </div>
-</div>
+</td>
+</tr>
+{% if cta_label %}<tr>
+<td class="px" style="padding: 8px 40px 40px;">
+<table role="presentation" class="button" cellpadding="0" cellspacing="0" border="0">
+<tr>
+<td align="center" bgcolor="{{ b.color }}" style="border-radius: 8px; background-color: {{ b.color }};">
+<!--[if mso]>
+<v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="{{ cta_url }}" style="height: 48px; v-text-anchor: middle; width: {{ button_width }}px;" arcsize="17%" stroke="f" fillcolor="{{ b.color }}">
+<center style="color: {{ b.button_text }}; font-family: Arial, Helvetica, sans-serif; font-size: 16px; font-weight: bold;">{{ cta_label }}</center>
+</v:roundrect>
+<![endif]-->
+<!--[if !mso]><!-- --><a href="{{ cta_url }}" target="_blank" style="display: inline-block; padding: 14px 28px; font-family: {{ b.font_stack }}; font-size: 16px; line-height: 20px; font-weight: 600; color: {{ b.button_text }}; text-decoration: none; border-radius: 8px; background-color: {{ b.color }};">{{ cta_label }}</a><!--<![endif]-->
+</td>
+</tr>
+</table>
+</td>
+</tr>
+{% endif %}</table>
+</td>
+</tr>
+<tr>
+<td class="px" style="padding: 24px 40px 0; font-family: {{ b.font_stack }}; font-size: 12px; line-height: 18px; color: {{ b.muted }};">
+{% if note %}<p style="margin: 0 0 12px;">{{ note }}</p>
+{% endif %}<p style="margin: 0 0 12px;"><a href="{{ unsubscribe }}" style="color: {{ b.muted }}; text-decoration: underline;">{{ t.unsubscribe }}</a>{% if imprint_url %} &nbsp;&middot;&nbsp; <a href="{{ imprint_url }}" style="color: {{ b.muted }}; text-decoration: underline;">{{ t.imprint }}</a>{% endif %}{% if privacy_url %} &nbsp;&middot;&nbsp; <a href="{{ privacy_url }}" style="color: {{ b.muted }}; text-decoration: underline;">{{ t.privacy }}</a>{% endif %}</p>
+<p style="margin: 0;">{{ org_name }}{% for line in address_lines %}<br>{{ line }}{% endfor %}</p>
+</td>
+</tr>
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td>
+</tr>
+</table>
 </body>
 </html>

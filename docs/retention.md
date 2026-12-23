@@ -91,15 +91,21 @@ Rules the code enforces, whatever the file says:
 
 ## The template
 
-| Part | Email | In-app and push | SMS |
-| --- | --- | --- | --- |
-| `title` | the subject | the title, may be empty | none |
-| `preheader` | one sentence after the subject | none | none |
-| `body` | Markdown | plain text | plain text |
+| Part | Email | In-app | Push | SMS |
+| --- | --- | --- | --- | --- |
+| `title` | the subject | the title, may be empty | the title, may be empty | none |
+| `preheader` | one sentence after the subject | none | none | none |
+| `headline` | the one idea, above the text | none | none | none |
+| `body` | Markdown | plain text | plain text | plain text, with the link |
+| `cta` | the button | a button | none | none |
+| `footer_note` | why the person gets it | none | none | none |
 
-Templates carry no footer, unsubscribe link or SMS opt-out text: the product adds what its channel and the law
-require. They carry no UTM tags either, because a retention program is measured against its comparison group,
-not by sign-ups.
+The button leads to the program's `cta_link`. An email template also goes to the product as a finished email
+(`html` and `text`): the layout from [`brand`](configuration.md#brand), with the footer, the sender's
+address and a `{{ unsubscribe_url }}` the product fills in with the person's own unsubscribe link. Products
+that render their own emails can use the parts instead. SMS templates carry no opt-out text: the product adds
+what the law requires. Templates carry no UTM tags, because a retention program is measured against its
+comparison group, not by sign-ups.
 
 ## Product channels
 
@@ -136,13 +142,24 @@ channels:
   "language": "en",
   "title": "Your first puzzle with {{ class_name }}",
   "preheader": "…",
+  "headline": "…",
   "body": "Hi {{ first_name }}, …",
   "body_format": "markdown",
-  "variables": [{"name": "first_name", "means": "the first name the teacher gave", "example": "Sam"}],
+  "cta": {"label": "Open the first puzzle", "url": "https://example.org/teachers"},
+  "footer_note": "You get this email because you registered your class.",
+  "html": "<!DOCTYPE html>…",
+  "text": "…",
+  "variables": [
+    {"name": "first_name", "means": "the first name the teacher gave", "example": "Sam"},
+    {"name": "unsubscribe_url", "means": "the person's own link to stop these emails, from the product",
+     "example": "https://example.org/unsubscribe/…"}
+  ],
   "approved_at": "2027-03-02T09:00:00+00:00"
 }
 ```
 
+- `html` and `text` are set for email only: the finished email and its plain-text part, with the variables
+  still in place. `cta` is null when the message has no button.
 - `template` names the template: program, message and language. A later payload with the same `template`
   and another `version` replaces the earlier one.
 - `version` is the SHA-256 of the approved content. The publisher sent exactly what a person approved.
@@ -163,7 +180,7 @@ channels:
    rather than a message with a gap.
 5. Send the template in the person's language. Where the product has no template in that language, it sends
    none.
-6. For email, add the unsubscribe link and the legal footer and respect unsubscribes. For SMS, add the opt-out
-   text the law requires.
+6. For email, send `html` and `text` as they are, with `{{ unsubscribe_url }}` filled in, and respect
+   unsubscribes. For SMS, add the opt-out text the law requires.
 7. For each program and group, keep how many people qualified, how many got a message, and the number named
    in `program.metric`. marketing-agent does not import these numbers yet.

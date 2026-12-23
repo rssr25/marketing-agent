@@ -7,7 +7,7 @@
   {% if stale %}
     <p style="color:var(--bad)">This link is out of date: the item changed or was already decided. <a href="/items/{{ item.id }}">Open it in the dashboard</a>.</p>
   {% else %}
-    {% if preview_html %}<iframe class="email" sandbox="" srcdoc="{{ preview_html }}" title="Email preview"></iframe>
+    {% if email %}{% include "_email_preview.html" %}
     {% elif social_text %}<div class="post">{{ social_text }}</div>
     {% elif template %}<p class="small muted">{{ template.channel | capitalize }}, with the examples filled in; the product fills in each person's own values.</p>
       {% if template.title %}<p><strong>{{ template.title }}</strong></p>{% endif %}<div class="post">{{ template.body }}</div>

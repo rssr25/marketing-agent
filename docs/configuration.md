@@ -156,6 +156,27 @@ style:
   skills: [./skills/antialgorithm]      # SKILL.md folders or files; only the text is used
 ```
 
+## `brand`
+
+How emails look. Campaigns and retention email templates share one layout: a logo or the product's name at the
+top, a white card with the headline, the text and one button, and a footer with the unsubscribe link, imprint,
+privacy notice and the sender's address. It is built from tables with inline styles, so it holds in Gmail,
+Apple Mail and Outlook, and it narrows to one column on a phone. Each email also has a plain-text part.
+
+```yaml
+brand:
+  name: KI-Adventskalender          # at the top when there is no logo; defaults to the program's name
+  logo_url: https://example.org/logo.png   # https, where mail clients can load it; PNG or JPG, not SVG
+  logo_width: 140                   # pixels
+  color: "#1d4ed8"                  # buttons, links and the line above the card
+  text_color: "#1f2937"
+  background: "#f3f4f6"             # around the card
+  font: Inter                       # mail clients without it use the system font
+```
+
+The text on the button is white or near-black, whichever reads better on `color`. Links take `color` only
+where it reads on white; otherwise they take `text_color`. Onboarding fills this section from the brand kit.
+
 ## `signals`, `scout`, `schedule`
 
 ```yaml

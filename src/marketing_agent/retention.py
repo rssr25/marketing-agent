@@ -22,11 +22,14 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from marketing_agent.errors import ConfigError
+from marketing_agent.models import Content
 
 ProductChannelKind = Literal["email", "in_app", "push", "sms"]
 PRODUCT_CHANNELS: tuple[str, ...] = ("email", "in_app", "push", "sms")
 # Channels that reach a person outside the product. None of them goes to an audience with children under 16.
 DIRECT_CHANNELS = frozenset({"email", "push", "sms"})
+# Channels where the call to action is a button rather than a link in the text.
+BUTTON_CHANNELS = frozenset({"email", "in_app"})
 # Lengths that fit common phone screens and one SMS; retention.yaml can set the product's own under limits.
 DEFAULT_LIMITS: dict[str, dict[str, int]] = {
     "push": {"title": 50, "body": 150},
@@ -38,6 +41,9 @@ VARIABLE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 _ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _VARIABLE_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 PAYLOAD_SCHEMA = 1
+# Every email template links to the person's own way to stop such emails; the product fills it in.
+UNSUBSCRIBE_VARIABLE = "unsubscribe_url"
+_FILLED = ("subject", "preheader", "headline", "body", "cta_label", "footer_note")
 
 
 class _Strict(BaseModel):
@@ -308,6 +314,12 @@ def fill(text: str, spec: TemplateSpec, values: Mapping[str, str] | None = None)
     return VARIABLE.sub(lambda m: known.get(m.group(1), m.group(0)), text or "")
 
 
+def fill_content(content: Content, spec: TemplateSpec, values: Mapping[str, str] | None = None) -> Content:
+    """The template as one person would get it: every text field with the variables filled in."""
+    update = {key: fill(getattr(content, key), spec, values) for key in _FILLED if getattr(content, key)}
+    return content.model_copy(update=update)
+
+
 def blank(text: str, spec: TemplateSpec) -> str:
     """The text with each declared variable replaced by an ellipsis, for checks that must not judge the
     invented examples (dates, links)."""
@@ -321,12 +333,25 @@ def hand_off_payload(
     language: str,
     content_hash: str,
     spec: TemplateSpec,
-    title: str,
-    preheader: str,
-    body: str,
+    content: Content,
     approved_at: datetime | None,
+    html: str | None = None,
+    text: str | None = None,
 ) -> dict[str, Any]:
-    """What a product channel delivers to the product: docs/retention.md describes every field."""
+    """What a product channel delivers to the product: docs/retention.md describes every field. For an
+    email, ``html`` and ``text`` are the finished email, with the variables still in place."""
+    variables = [v.model_dump(mode="json") for v in spec.variables]
+    if spec.channel == "email" and UNSUBSCRIBE_VARIABLE not in spec.variable_names():
+        variables.append(
+            {
+                "name": UNSUBSCRIBE_VARIABLE,
+                "means": "the person's own link to stop these emails, from the product",
+                "example": "https://example.org/unsubscribe/…",
+            }
+        )
+    cta = None
+    if content.cta_url and content.cta_label:
+        cta = {"label": content.cta_label, "url": content.cta_url}
     return {
         "event": "retention_template.approved",
         "schema": PAYLOAD_SCHEMA,
@@ -349,10 +374,15 @@ def hand_off_payload(
         "message": {"id": spec.message, "when": spec.when},
         "channel": spec.channel,
         "language": language,
-        "title": title,
-        "preheader": preheader,
-        "body": body,
+        "title": content.subject or "",
+        "preheader": content.preheader or "",
+        "headline": content.headline or "",
+        "body": content.body,
         "body_format": "markdown" if spec.channel == "email" else "text",
-        "variables": [v.model_dump(mode="json") for v in spec.variables],
+        "cta": cta,
+        "footer_note": content.footer_note or "",
+        "html": html,
+        "text": text,
+        "variables": variables,
         "approved_at": approved_at.isoformat() if approved_at else None,
     }

@@ -342,10 +342,13 @@ def create_onboarding_app(
         colors = [c.strip() for c in re.split(r"[,\s]+", str(form.get("colors", ""))) if c.strip()]
         fonts = [f.strip() for f in str(form.get("fonts", "")).split(",") if f.strip()]
         notes = str(form.get("notes", "")).strip()
+        logo_url = str(form.get("logo_url", "")).strip()
         try:
             bad = [c for c in colors if not _COLOR.match(c)]
             if bad:
                 raise OnboardingError(f"colours must be hex codes like #1a2b3c: {', '.join(bad)}")
+            if logo_url and not logo_url.startswith("https://"):
+                raise OnboardingError("the logo for emails needs an https address that mail clients can load")
             files = list(state.brand.files)
             for upload in form.getlist("files"):
                 if isinstance(upload, str) or not upload.filename:
@@ -372,7 +375,7 @@ def create_onboarding_app(
             return render(
                 request, "brand.html", {"brand_types": ", ".join(BRAND_TYPES), "error": str(exc)}, 400
             )
-        if not (colors or fonts or notes or files):
+        if not (colors or fonts or notes or files or logo_url):
             return render(
                 request,
                 "brand.html",
@@ -389,6 +392,7 @@ def create_onboarding_app(
             files,
             notes,
         )
+        state.brand.logo_url = logo_url
         state.plan = None
         store.save(state)
         return go(state.step())

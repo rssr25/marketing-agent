@@ -14,7 +14,7 @@ from marketing_agent.db import ItemRow
 from marketing_agent.errors import ConfigError
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, Content, Issue, MediaRef
-from marketing_agent.retention import spec_of
+from marketing_agent.retention import BUTTON_CHANNELS, spec_of
 from marketing_agent.skills import skills_prompt
 from marketing_agent.utm import item_tags, tag_links
 
@@ -35,7 +35,9 @@ CHANNEL_LABELS = {
 class EmailDraft(BaseModel):
     subject: str
     preheader: str = ""
+    headline: str = Field(default="", description="the one idea in a few words, above the text")
     body_markdown: str
+    cta_label: str = Field(default="", description="what the button says; empty when there is no cta_url")
 
 
 class SocialDraft(BaseModel):
@@ -55,7 +57,10 @@ class TemplateDraft(BaseModel):
         default="", description="the email's subject, or the push or in-app title; empty for an SMS"
     )
     preheader: str = Field(default="", description="emails only: one sentence that adds to the subject")
+    headline: str = Field(default="", description="emails only: the one idea in a few words, above the text")
     body: str = Field(description="Markdown for an email; plain text otherwise")
+    cta_label: str = Field(default="", description="what the button says, when there is a cta_url")
+    footer_note: str = Field(default="", description="emails only: why the person gets this email")
 
 
 class Writer:
@@ -77,6 +82,10 @@ class Writer:
         spec = spec_of(brief) if kind == ActionKind.RETENTION_MESSAGE else None
         if kind == ActionKind.RETENTION_MESSAGE and spec is None:
             raise ConfigError(f"item {item.id} is a retention message without its program")
+        email = kind == ActionKind.EMAIL_CAMPAIGN or (spec is not None and spec.channel == "email")
+        button = bool(cta_url) and (
+            kind == ActionKind.EMAIL_CAMPAIGN or (spec is not None and spec.channel in BUTTON_CHANNELS)
+        )
 
         system = render_prompt(
             "writer",
@@ -93,6 +102,8 @@ class Writer:
             template_channel_label=CHANNEL_LABELS.get(spec.channel, spec.channel) if spec else "",
             max_title=spec.max_title if spec else None,
             max_body=spec.max_body if spec else None,
+            email=email,
+            button=button,
             voice=kb.voice_for(item.language),
             skills=skills_prompt(self.app.skills),
             knowledge=kb.prompt_context(),
@@ -138,16 +149,24 @@ class Writer:
         if kind == ActionKind.EMAIL_CAMPAIGN:
             e = complete_json(llm, system=system, user=user, schema=EmailDraft)
             content = Content(
-                subject=e.subject.strip(), preheader=e.preheader.strip() or None, body=e.body_markdown.strip()
+                subject=e.subject.strip(),
+                preheader=e.preheader.strip() or None,
+                headline=e.headline.strip() or None,
+                body=e.body_markdown.strip(),
+                cta_label=(e.cta_label.strip() or None) if button else None,
+                cta_url=cta_url if button else None,
             )
         elif kind == ActionKind.RETENTION_MESSAGE:
             assert spec is not None
             t = complete_json(llm, system=system, user=user, schema=TemplateDraft)
-            email = spec.channel == "email"
             return Content(
                 subject=t.title.strip() or None,
                 preheader=(t.preheader.strip() or None) if email else None,
+                headline=(t.headline.strip() or None) if email else None,
                 body=t.body.strip(),
+                cta_label=(t.cta_label.strip() or None) if button else None,
+                cta_url=cta_url if button else None,
+                footer_note=(t.footer_note.strip() or None) if email else None,
             )  # no UTM tags: retention is measured against the comparison group, not by sign-ups
         elif kind == ActionKind.OUTREACH:
             o = complete_json(llm, system=system, user=user, schema=OutreachDraft)
@@ -185,12 +204,18 @@ class Writer:
             item_id=item.id,
             ref=(item.brief or {}).get("ref"),
         )
-        body = tag_links(
-            content.body,
-            domains=cfg.link_domains(),
-            source=tags.source,
-            medium=tags.medium,
-            campaign=tags.campaign,
-            content=tags.content,
-        )
-        return content.model_copy(update={"body": body})
+
+        def tagged(text: str) -> str:
+            return tag_links(
+                text,
+                domains=cfg.link_domains(),
+                source=tags.source,
+                medium=tags.medium,
+                campaign=tags.campaign,
+                content=tags.content,
+            )
+
+        update = {"body": tagged(content.body)}
+        if content.cta_url:
+            update["cta_url"] = tagged(content.cta_url)
+        return content.model_copy(update=update)

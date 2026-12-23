@@ -41,7 +41,9 @@ The interview keeps its progress in `my-product/.onboarding/`, so you can stop i
 3. **Interview.** One question at a time, most important first, each with the reason it matters. Answer, skip,
    or correct anything in the profile in your own words. Continue whenever you have said enough.
 4. **Brand kit.** Upload logos, artwork, fonts and guidelines, and give colours and fonts, or say there is
-   none. Text from uploaded guidelines (PDF, DOCX, Markdown) becomes part of the knowledge base.
+   none. Text from uploaded guidelines (PDF, DOCX, Markdown) becomes part of the knowledge base. For emails,
+   give the logo's https address on your website: the first colour becomes the colour of buttons and links,
+   the first font the font ([`brand`](configuration.md#brand)).
 5. **Plan.** A plan for the next twelve months: the strategy, channels (social, email, press, print,
    outreach) with the audiences they reach, phases with goals and weekly budgets, dated moments, and how success
    is measured. Each part says why. Comment in your own words to have it revised.

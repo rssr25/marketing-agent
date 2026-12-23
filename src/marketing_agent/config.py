@@ -245,6 +245,43 @@ class StyleConfig(_Strict):
     skills: list[Path] = Field(default_factory=list)
 
 
+_HEX_COLOUR = re.compile(r"^#(?:[0-9a-fA-F]{3}){1,2}$")
+
+
+class BrandConfig(_Strict):
+    """How emails look. Without it they use a neutral design with the product's name at the top."""
+
+    name: str | None = Field(default=None, description="shown at the top when there is no logo")
+    logo_url: str | None = Field(default=None, description="https URL where mail clients can load the logo")
+    logo_width: int = Field(default=140, ge=40, le=560, description="pixels; the height follows")
+    color: str = Field(default="#1d4ed8", description="the main colour: buttons, links, accents")
+    text_color: str = "#1f2937"
+    background: str = Field(default="#f3f4f6", description="around the white card")
+    font: str | None = Field(default=None, description="a font family; system fonts stand in for it")
+
+    @field_validator("color", "text_color", "background")
+    @classmethod
+    def _colour(cls, value: str) -> str:
+        if not _HEX_COLOUR.match(value.strip()):
+            raise ValueError(f"{value!r} is not a colour like #1d4ed8")
+        value = value.strip().lower()
+        return "#" + "".join(c * 2 for c in value[1:]) if len(value) == 4 else value
+
+    @field_validator("logo_url")
+    @classmethod
+    def _https(cls, value: str | None) -> str | None:
+        if value and not value.startswith("https://"):
+            raise ValueError("logo_url must be an https URL that mail clients can load")
+        return value or None
+
+    @field_validator("font")
+    @classmethod
+    def _font(cls, value: str | None) -> str | None:
+        if value and not re.fullmatch(r"[\w .\-]+", value):
+            raise ValueError("font is one family name, such as Inter or Source Sans 3")
+        return value.strip() if value else None
+
+
 class SourceConfig(_Strict):
     type: str
     enabled: bool = True
@@ -294,6 +331,7 @@ class AppConfig(_Strict):
     checks: ChecksConfig = Field(default_factory=ChecksConfig)
     utm: UTMConfig = Field(default_factory=UTMConfig)
     style: StyleConfig = Field(default_factory=StyleConfig)
+    brand: BrandConfig = Field(default_factory=BrandConfig)
     signals: SignalsConfig = Field(default_factory=SignalsConfig)
     scout: ScoutConfig = Field(default_factory=ScoutConfig)
     schedule: ScheduleConfig = Field(default_factory=ScheduleConfig)

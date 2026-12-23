@@ -31,7 +31,9 @@ no marketing department.
   model to fill the remaining budget with proposals that each carry a reason.
 - **Writes** in every configured language from a knowledge base people own (facts, voice guide, FAQ,
   approved claims, image library). Style skills such as
-  [antialgorithm](https://github.com/mankidev/antialgorithm) keep copy from sounding generic.
+  [antialgorithm](https://github.com/mankidev/antialgorithm) keep copy from sounding generic. Emails come out
+  ready to send: subject, preheader, headline, text and one button in a responsive HTML layout in your brand's
+  logo, colour and font, with a plain-text part and the legal footer.
 - **Checks** every draft before a person sees it: links must be in the knowledge base or allowed domains and
   must resolve, dates must match the facts, no placeholders, no personal data in public posts, channel length
   limits, banned phrases, required images, plus a model review for unsupported claims and tone. Failing drafts

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import secrets
 import shutil
 from dataclasses import dataclass, field
@@ -34,7 +35,7 @@ from marketing_agent.onboarding.models import (
     RetentionStrategy,
 )
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
-from marketing_agent.retention import DIRECT_CHANNELS, load_retention
+from marketing_agent.retention import BUTTON_CHANNELS, DIRECT_CHANNELS, load_retention
 from marketing_agent.season import load_season
 
 # The agents' replies are shorter than the interview's, but a reasoning model still needs minutes for some.
@@ -298,6 +299,7 @@ def _config(
         },
         "checks": {"allowed_link_domains": _link_domains(profile), "verify_links": True},
         "utm": {"enabled": True},
+        "brand": _brand(state, profile),
     }
     if product_channel:
         config["channels"] = {
@@ -318,14 +320,36 @@ def _config(
     return header + yaml.safe_dump(config, sort_keys=False, allow_unicode=True, width=110)
 
 
+def _brand(state: OnboardingState, profile: ProductProfile) -> dict[str, Any]:
+    """How emails look: the kit's first colour is the main one, its first font the font, its logo URL the
+    logo. Without a kit, a neutral design with the product's name at the top."""
+    kit = state.brand
+    brand: dict[str, Any] = {"name": profile.name or "My product"}
+    if kit.logo_url:
+        brand["logo_url"] = kit.logo_url
+    if kit.colors:
+        brand["color"] = kit.colors[0]
+    font = next((f for f in kit.fonts if re.fullmatch(r"[\w .\-]+", f)), None)
+    if font:
+        brand["font"] = font
+    return brand
+
+
 # --------------------------------------------------------------------------- knowledge base
+
+
+def _known_links(profile: ProductProfile) -> dict[str, str]:
+    """facts.yaml's links: the profile's, and the website as home."""
+    links = dict(profile.links)
+    website = profile.organization.website
+    if website.startswith(("https://", "http://")) and website not in links.values():
+        links.setdefault("home", website)
+    return links
 
 
 def _facts(profile: ProductProfile, today: dt.date) -> str:
     org = profile.organization
-    links = dict(profile.links)
-    if org.website.startswith(("https://", "http://")) and org.website not in links.values():
-        links.setdefault("home", org.website)
+    links = _known_links(profile)
     lines = [
         f"# Drafted during onboarding on {today.isoformat()}. Agents treat this file as the truth:",
         "# check every line, delete what is wrong and fill in what is missing.",
@@ -512,7 +536,17 @@ def _programs(
         if not program.messages:
             warnings.append(f"{label}: no messages, left out")
             continue
-        usable.append(program)
+        links = _known_links(profile)
+        key = program.link.strip()
+        if key and key not in links:  # the model may give the address instead of its key
+            key = next((k for k, url in links.items() if url.rstrip("/") == key.rstrip("/")), "")
+            if not key:
+                warnings.append(f"{label}: link '{program.link}' is not among the known links; no button")
+        if program.channel == "push":
+            key = ""  # a push notification opens the product
+        elif not key and program.channel in BUTTON_CHANNELS:
+            warnings.append(f"{label}: no known link for its button; the checklist says what to add")
+        usable.append(program.model_copy(update={"link": key}))
     return sorted(usable, key=lambda p: p.priority)
 
 
@@ -538,6 +572,7 @@ def _retention_file(
                 "active": True,
                 "audience": program.audience,
                 "channel": program.channel,
+                "cta_link": program.link,
                 "stage": _oneline(program.stage),
                 "need": _oneline(program.need),
                 "trigger": _oneline(program.trigger),
@@ -569,7 +604,17 @@ def _retention_file(
                 ],
             }
         )
-    optional = ("stage", "need", "events", "limits", "consent", "hypothesis", "metric", "variables")
+    optional = (
+        "cta_link",
+        "stage",
+        "need",
+        "events",
+        "limits",
+        "consent",
+        "hypothesis",
+        "metric",
+        "variables",
+    )
     entries = [{k: v for k, v in e.items() if v or k not in optional} for e in entries]
     data: dict[str, Any] = {
         "hand_off": product_channel,
@@ -793,6 +838,11 @@ def checklist(
             if program.variables
             else ""
         )
+        if not program.link and program.channel in BUTTON_CHANNELS:
+            fills += (
+                " Its messages have no button yet: add the page where people do what they ask to "
+                "facts.yaml links and name it as cta_link in retention.yaml."
+            )
         if program.holdout_percent:
             reports = (
                 f"leaves out {program.holdout_percent}% of them as a comparison group, and reports {metric} "

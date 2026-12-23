@@ -306,6 +306,11 @@ class RetentionProgram(BaseModel):
         description="what the product fills in per person, only where the text needs it and only from what "
         "the product records; often none",
     )
+    link: str = Field(
+        default="",
+        description="key of the profile's links where the person does what the messages ask; the button of "
+        "an email or in-app message leads there. Empty when no known link fits",
+    )
     limits: str = Field(default="", description="How often at most, when not to send, when to stop")
     consent: str = Field(
         default="", description="A message the service needs in order to work, or the opt-in it relies on"
@@ -403,6 +408,7 @@ class BrandKit(BaseModel):
     fonts: list[str] = Field(default_factory=list)
     files: list[str] = Field(default_factory=list)
     notes: str = ""
+    logo_url: str = Field(default="", description="https address of the logo, where mail clients can load it")
 
 
 class OnboardingState(BaseModel):

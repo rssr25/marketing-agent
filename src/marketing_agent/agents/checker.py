@@ -103,6 +103,7 @@ BUILTIN_PHRASES: dict[str, list[str]] = {
     "pt": ["no mundo acelerado de hoje", "não perca", "revolucionário", "mergulhe no mundo"],
 }
 MAX_HASHTAGS = 5
+MAX_BUTTON_LABEL = 40
 
 
 class LLMIssue(BaseModel):
@@ -201,8 +202,15 @@ class Checker:
     def rules(self, item: ItemRow, content: Content, *, verify_links: bool) -> list[Issue]:
         kind = ActionKind(item.kind)
         issues: list[Issue] = []
-        text_parts = [content.subject or "", content.preheader or "", content.body]
-        full_text = "\n".join(text_parts)
+        text_parts = [
+            content.subject or "",
+            content.preheader or "",
+            content.headline or "",
+            content.body,
+            content.cta_label or "",
+            content.footer_note or "",
+        ]
+        full_text = "\n".join(part for part in text_parts if part)
 
         def err(code: str, message: str, *, fixable: bool = True) -> None:
             issues.append(Issue(code=code, severity=Severity.ERROR, message=message, fixable=fixable))
@@ -241,7 +249,8 @@ class Checker:
                     "subject_long",
                     f"subject is {len(subject)} characters (limit {self.cfg.checks.email_subject_max})",
                 )
-        if kind == ActionKind.EMAIL_CAMPAIGN:
+        template = spec_of(item.brief) if kind == ActionKind.RETENTION_MESSAGE else None
+        if kind == ActionKind.EMAIL_CAMPAIGN or (template is not None and template.channel == "email"):
             org = self.app.kb.facts.organization
             if not org.imprint_url or not org.address:
                 err(
@@ -258,7 +267,7 @@ class Checker:
         # Links.
         allowed = [d.lower() for d in self.cfg.checks.allowed_link_domains]
         known = {strip_utm(u).rstrip("/") for u in self.app.kb.known_urls()}
-        urls = sorted(set(find_urls(full_text)))
+        urls = sorted(set(find_urls(full_text)) | ({content.cta_url} if content.cta_url else set()))
         for url in urls:
             bare = strip_utm(url).rstrip("/")
             if not (domain_matches(host_of(url), allowed) or bare in known):
@@ -273,6 +282,16 @@ class Checker:
         cta = self.app.kb.link((item.brief or {}).get("cta_link"))
         if cta and strip_utm(cta).rstrip("/") not in {strip_utm(u).rstrip("/") for u in urls}:
             warn("cta_missing", f"the call-to-action link is missing: {cta}")
+        if content.cta_url and not (content.cta_label or "").strip():
+            warn(
+                "button_label", "the button has no label: say in a few words what happens when it is pressed"
+            )
+        elif len(content.cta_label or "") > MAX_BUTTON_LABEL:
+            warn(
+                "button_label",
+                f"the button label has {len(content.cta_label or '')} characters; keep it under "
+                f"{MAX_BUTTON_LABEL}",
+            )
 
         # Dates must come from the facts (or be the publish date / the moment's date).
         ref = to_local(item.scheduled_for, self.app.tz).date()

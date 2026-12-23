@@ -105,21 +105,34 @@ class FakeProvider(LLMProvider):
         url = item.get("cta_url") or ""
         program = ctx.get("program", "")
         if item.get("kind") == "email_campaign":
-            body = f"{intent}.\n\n{brief.get('angle', '')}\n\n[{program}]({url})" if url else f"{intent}."
-            return {"subject": f"{program}: {intent}"[:80], "preheader": intent[:90], "body_markdown": body}
+            # The call to action is a button: the link is not repeated in the text.
+            body = f"{intent}.\n\n{brief.get('angle', '')}".strip()
+            return {
+                "subject": f"{program}: {intent}"[:80],
+                "preheader": intent[:90],
+                "headline": intent[:60],
+                "body_markdown": body,
+                "cta_label": f"Open {program}"[:40] if url else "",
+            }
         if item.get("kind") == "retention_message":
             template = ctx.get("template", {})
+            channel = template.get("channel")
             names = [v["name"] for v in template.get("variables", [])]
             greeting = f"Hi {{{{ {names[0]} }}}}, " if names else ""
             text = f"{greeting}{template.get('says') or intent}."
-            if url and template.get("channel") != "push":
+            button = bool(url) and channel in ("email", "in_app")
+            if url and not button and channel != "push":
                 text += f" {url}"
             limit = int(template.get("max_body") or 300)
-            title = "" if template.get("channel") == "sms" else str(template.get("program_name", ""))
+            title = "" if channel == "sms" else str(template.get("program_name", ""))
+            email = channel == "email"
             return {
                 "title": title[: int(template.get("max_title") or 50)],
                 "preheader": "",
+                "headline": str(template.get("program_name", "")) if email else "",
                 "body": text[:limit],
+                "cta_label": f"Open {program}"[:40] if button else "",
+                "footer_note": f"You get this email because you use {program}." if email else "",
             }
         if item.get("kind") == "outreach":
             return {

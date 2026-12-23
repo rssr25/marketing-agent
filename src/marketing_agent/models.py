@@ -104,18 +104,35 @@ class MediaRef(BaseModel):
     ai_generated: bool = False
 
 
+# Fields added after approvals were first stored: left out of the hash while empty, so that content
+# approved before they existed keeps its hash.
+_HASHED_WHEN_SET = ("headline", "cta_label", "cta_url", "footer_note")
+
+
 class Content(BaseModel):
-    """What gets published. ``body`` is Markdown for email and outreach, plain text for social posts."""
+    """What gets published. ``body`` is Markdown for email and outreach, plain text for social posts.
+
+    An email also has a headline, one call to action (a button with ``cta_label``, leading to ``cta_url``)
+    and, for a template the product sends, ``footer_note``: why the person gets it. The layout around
+    them is code (``rendering``), so no model writes HTML."""
 
     subject: str | None = None
     preheader: str | None = None
+    headline: str | None = None
     body: str
+    cta_label: str | None = None
+    cta_url: str | None = None
+    footer_note: str | None = None
     hashtags: list[str] = Field(default_factory=list)
     media: list[MediaRef] = Field(default_factory=list)
     recipient: str | None = None
 
     def canonical_hash(self) -> str:
-        payload = json.dumps(self.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+        data = self.model_dump(mode="json")
+        for key in _HASHED_WHEN_SET:
+            if data[key] is None:
+                del data[key]
+        payload = json.dumps(data, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
     def social_text(self) -> str:

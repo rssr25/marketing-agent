@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import html
 import json
+import re
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -100,7 +102,9 @@ def template_item(
     subject: str | None = "Hi",
     minors: bool = False,
     variables: list[dict[str, str]] | None = None,
+    **email: str,
 ) -> str:
+    """A retention template waiting for approval; ``email`` sets headline, cta_label, cta_url, footer_note."""
     plan = RetentionPlan.model_validate(
         {
             "audiences": {"people": {"minors": minors}},
@@ -132,7 +136,7 @@ def template_item(
             ).model_dump(mode="json"),
             scheduled_for=T0,
         )
-        set_content(row, Content(subject=subject, body=body))
+        set_content(row, Content(subject=subject, body=body, **email))
         row.check_report = CheckReport(content_hash=row.content_hash).model_dump(mode="json")
         session.add(row)
         session.flush()
@@ -286,7 +290,9 @@ def test_the_writer_keeps_variables_and_adds_no_utm_tags(app):
     (row,) = items(app)
     assert row.status == ItemStatus.PENDING_APPROVAL.value, row.check_report
     assert row.content and "{{ first_name }}" in row.content["body"]
-    assert "https://example.org/teachers" in row.content["body"] and "utm_" not in row.content["body"]
+    # An email's call to action is its button, and a template's link carries no UTM tags.
+    assert row.content["cta_url"] == "https://example.org/teachers" and row.content["cta_label"]
+    assert "utm_" not in row.content["body"] and row.content["footer_note"]
 
 
 def check(app, item_id: str) -> list[str]:
@@ -389,7 +395,11 @@ def test_the_webhook_hands_off_a_signed_template(make_app, respx_mock):
     assert payload["template"] == "first-puzzle/day-3/en"
     assert payload["body"] == "Hi {{ first_name }}" and payload["body_format"] == "markdown"
     assert payload["program"]["holdout_percent"] == 10
-    assert payload["variables"] == [{"name": "first_name", "means": "first name", "example": "Sam"}]
+    assert [v["name"] for v in payload["variables"]] == ["first_name", "unsubscribe_url"]
+    # The finished email: variables stay for the product, and the footer links to the person's own
+    # unsubscribe page.
+    assert "Hi {{ first_name }}" in payload["html"] and 'href="{{ unsubscribe_url }}"' in payload["html"]
+    assert payload["text"].startswith("Hi {{ first_name }}") and "{{ unsubscribe_url }}" in payload["text"]
     with app.db.session() as session:
         row = get_item(session, item_id)
         assert (row.status, row.external_id) == ("published", "tpl-1")
@@ -531,3 +541,51 @@ def test_the_publisher_holds_back_a_template_whose_program_changed(app):
     assert Pipeline(app).publisher.run().flagged == [item_id]
     with app.db.session() as session:
         assert "no longer runs this program" in (get_item(session, item_id).error or "")
+
+
+def test_an_email_template_goes_to_the_product_as_a_finished_email(make_app, tmp_path):
+    folder = tmp_path / "templates"
+    app = make_app({"channels": {"product": {"type": "file", "settings": {"path": str(folder)}}}})
+    approved(
+        app,
+        body="Hi {{ first_name }},\n\nyour class can start today.",
+        headline="Your first puzzle",
+        cta_label="Open the first puzzle",
+        cta_url="https://example.org/teachers",
+        footer_note="You get this email because you registered as a teacher.",
+    )
+    Pipeline(app).publisher.run()
+    payload = json.loads((folder / "first-puzzle" / "day-3.en.json").read_text())
+    assert payload["cta"] == {"label": "Open the first puzzle", "url": "https://example.org/teachers"}
+    html = payload["html"]
+    assert ">Your first puzzle</h1>" in html and "Hi {{ first_name }}," in html
+    assert 'href="https://example.org/teachers"' in html and "Open the first puzzle</a>" in html
+    assert "You get this email because you registered as a teacher." in html
+    assert "Open the first puzzle: https://example.org/teachers" in payload["text"]
+
+
+def test_the_item_page_shows_an_email_template_as_it_lands(app):
+    item_id = template_item(
+        app,
+        subject="A plan for {{ first_name }}",
+        body="Hi {{ first_name }}",
+        headline="Start today",
+        cta_label="Open the puzzle",
+        cta_url="https://example.org/teachers",
+    )
+    page = TestClient(create_app(app), base_url="http://127.0.0.1:8765").get(f"/items/{item_id}").text
+    assert 'class="inbox"' in page and "A plan for Sam" in page  # the inbox line, examples filled in
+    assert 'name="width-' in page and ">Phone</label>" in page
+    frame = re.search(r'srcdoc="([^"]*)"', page)
+    assert (
+        frame
+        and "Hi Sam" in html.unescape(frame.group(1))
+        and "Open the puzzle" in html.unescape(frame.group(1))
+    )
+    assert "Plain-text version" in page
+    assert 'name="cta_label" value="Open the puzzle"' in page and 'name="footer_note"' in page
+
+
+def test_a_button_needs_a_label(app):
+    found = check(app, template_item(app, body="Hi {{ first_name }}", cta_url="https://example.org/teachers"))
+    assert any(f.startswith("warning:button_label") for f in found)
