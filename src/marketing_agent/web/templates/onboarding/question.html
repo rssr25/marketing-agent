@@ -1,0 +1,21 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Question {{ number }} of {{ total }}{% endblock %}
+{% block content %}
+<section class="desk">
+  <p class="where">Question {{ number }} of {{ total }}{% if state.rounds %}, from what you told me{% endif %}</p>
+  <h1 class="say {{ 'smaller-say' if question.question | length <= 90 else 'long-say' }}">{{ question.question | plain }}</h1>
+  {% if question.why %}<p class="under">{{ question.why | plain | full }}</p>{% endif %}
+  <form method="post" action="/questions" class="answer">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="question_id" value="{{ question.id }}">
+    <label for="answer" class="sr">Your answer</label>
+    <textarea id="answer" name="answer" rows="6" autofocus>{{ draft }}</textarea>
+    <button class="ok" name="action" value="answer">{{ 'Next' if number < total else 'Done' }}</button>
+    <p class="smaller"><button class="link" name="action" value="skip">I do not know</button>
+      {% if number < total %}<button class="link" name="action" value="enough">That is enough questions</button>{% endif %}</p>
+  </form>
+  {% if before %}
+  <details class="needs"><summary>What you said so far</summary>
+    <ul class="lines">{% for q, a in before %}<li><a href="/questions?at={{ q.id }}">{{ q.question | plain }}</a> <span>{{ a.answer or 'You did not know.' }}</span></li>{% endfor %}</ul></details>
+  {% endif %}
+</section>
+{% endblock %}

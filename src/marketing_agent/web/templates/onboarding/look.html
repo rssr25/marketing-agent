@@ -1,0 +1,36 @@
+{% extends "onboarding/base.html" %}
+{% set found = state.found.colors or state.found.logos or state.found.fonts %}
+{% set lead = chosen.colors[0] | lower if chosen.colors else '' %}
+{% set elsewhere = chosen.logo_url if chosen.logo_url not in logos else '' %}
+{% block title %}Your look{% endblock %}
+{% block content %}
+<section class="desk">
+  <h1 class="say smaller-say">{{ 'Is this how you look?' if state.brand.provided is none and found else 'How do you look?' if state.brand.provided is none else 'This is how you look' }}</h1>
+  <p class="under">{% if state.brand.provided is none and found %}I took this from your website. Every email goes out like this, so put right what is wrong.{% elif state.brand.provided is none %}Every email goes out in your look. Give me what you have; the rest stays plain.{% else %}Every email goes out like this.{% endif %}</p>
+  {% if problem %}<div class="stop" role="alert"><p><b>That did not work.</b> {{ problem }}</p></div>{% endif %}
+  <form method="post" action="/look" enctype="multipart/form-data" class="review change" data-preview="/look/preview">
+    <div class="reader" data-shown>{% include "onboarding/_sample.html" %}</div>
+    <div class="verdict"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <fieldset class="swatches"><legend>The colour that leads</legend>
+        {% for c in colors %}<label title="{{ c }}"><input type="radio" name="color" value="{{ c }}"{% if c == lead %} checked{% endif %}><i style="background:{{ c }}"></i><span class="sr">{{ c }}</span></label>{% endfor %}
+        {% if not colors %}<label class="own"><input type="radio" name="color" value=""{% if not lead %} checked{% endif %}> None yet</label>{% endif %}
+        <label class="own"><input type="radio" name="color" value="other" id="other-color"{% if lead and lead not in colors %} checked{% endif %}> {{ 'Another' if colors else 'This one' }} <input type="color" name="other_color" value="{{ lead or '#1d4ed8' }}" data-picks="other-color" aria-label="Another colour"></label></fieldset>
+      <fieldset class="logos"><legend>The logo on top</legend>
+        {% for url in logos %}<label><input type="radio" name="logo" value="{{ url }}"{% if url == chosen.logo_url %} checked{% endif %}><img src="{{ url }}" alt="{{ 'Logo' if loop.first else 'Another picture from your website' }}"></label>{% endfor %}
+        <label class="own"><input type="radio" name="logo" value=""{% if not chosen.logo_url %} checked{% endif %}> No picture, just the name</label>
+        <label class="own"><input type="radio" name="logo" value="other" id="other-logo"{% if elsewhere %} checked{% endif %}> Another picture, at this address</label>
+        <input type="text" inputmode="url" name="other_logo" value="{{ elsewhere }}" data-picks="other-logo" placeholder="https://example.org/logo.png" aria-label="Address of another logo" autocapitalize="none" spellcheck="false">
+        {% for note in state.found.notes %}<p class="hint">{{ note }}</p>{% endfor %}</fieldset>
+      <label for="font">Font</label>
+      <input type="text" id="font" name="font" value="{{ chosen.fonts[0] if chosen.fonts }}" list="fonts" placeholder="For example Inter">
+      <datalist id="fonts">{% for f in state.found.fonts %}<option value="{{ f }}">{% endfor %}</datalist>
+      <details class="guide"{% if chosen.notes or chosen.files %} open{% endif %}><summary>I have a brand guide</summary>
+        {% for name in chosen.files %}<label class="tick"><input type="checkbox" name="remove" value="{{ name }}"> {{ name }}: leave it out</label>{% endfor %}
+        <label for="files">Guide, logos, fonts</label><input type="file" id="files" name="files" multiple accept="{{ brand_types | join(',') }}">
+        <label for="notes">What to keep to</label><textarea id="notes" name="notes" rows="4" placeholder="We never use exclamation marks.">{{ chosen.notes }}</textarea></details>
+      <button class="ok">Yes, use this look</button>
+      {% include "onboarding/_meanwhile.html" %}
+    </div>
+  </form>
+</section>
+{% endblock %}

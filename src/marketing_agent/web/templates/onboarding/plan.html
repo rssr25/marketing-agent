@@ -1,50 +1,29 @@
 {% extends "onboarding/base.html" %}
-{% block title %}Plan{% endblock %}
+{% import "_year.html" as draw %}
+{% block title %}The plan{% endblock %}
 {% block content %}
-<h1>The marketing plan</h1>
-{% if not state.plan %}
-<div class="panel">
-  <p>I know enough to draft a plan for the next twelve months: whom to reach first, through which channels, when,
-  and why.</p>
-  <form method="post" action="/plan"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">Draft the plan</button></form>
-  <p class="small muted">One request to the model; it can take a minute or two.</p>
-</div>
-{% else %}
-{% set plan = state.plan %}
-<div class="panel report">{{ plan.strategy | markdown | safe }}</div>
-
-<h2>Channels</h2>
-<div class="panel"><table>
-  <tr><th>Channel</th><th>Kind</th><th>Audiences</th><th>Cadence</th><th>Why</th></tr>
-  {% for c in plan.channels %}<tr><td>{{ c.name }}</td><td>{{ c.kind }}{% if c.network %} · {{ c.network }}{% endif %}</td><td>{{ c.audiences | join(', ') }}</td><td>{{ c.cadence }}</td><td>{{ c.why }}</td></tr>{% endfor %}
-</table></div>
-
-<h2>Phases</h2>
-<div class="panel"><table>
-  <tr><th>Phase</th><th>Dates</th><th>Goal and why</th><th>Channels</th><th>Each week</th></tr>
-  {% for p in plan.phases %}<tr><td>{{ p.name }}</td><td class="small">{{ p.start }} to {{ p.end }}</td><td>{{ p.goal }}{% if p.why %}<br><span class="muted small">{{ p.why }}</span>{% endif %}</td><td>{{ p.channels | join(', ') }}</td>
-  <td class="small">{% for k, n in p.weekly_budget.items() %}{{ n }} {{ k | replace('_', ' ') }}<br>{% else %}quiet{% endfor %}</td></tr>{% endfor %}
-</table></div>
-
-<h2>Dated moments</h2>
-<div class="panel"><table>
-  <tr><th>When</th><th>What</th><th>Channels</th><th>Why</th></tr>
-  {% for m in plan.moments %}<tr><td class="small">{{ m.date }} {{ m.time }}</td><td>{{ m.title }}<br><span class="muted small">{{ m.brief }}</span></td><td>{{ m.channels | join(', ') }}</td><td>{{ m.why }}</td></tr>{% else %}<tr><td colspan="4" class="muted">none</td></tr>{% endfor %}
-</table></div>
-
-<div class="panel"><h2 style="margin-top:0">How success is measured</h2>
-  <ul>{% for m in plan.metrics %}<li><strong>{{ m.name }}</strong>: {{ m.how }}{% if m.target %} <span class="chip">target {{ m.target }}</span>{% endif %}</li>{% else %}<li class="muted">none yet</li>{% endfor %}</ul></div>
-
-<div class="panel">
-  <form method="post" action="/plan">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <label for="feedback">Anything to change? Say it in your words and I revise the plan.</label>
-    <textarea id="feedback" name="feedback" class="short"></textarea>
-    <div class="actions" style="margin-top:8px">
-      <button>Revise the plan</button>
-      <a class="button primary" href="/retention">Looks good: on to retention</a>
+<section class="desk">
+  <h1 class="say smaller-say">{{ plan.headline | plain or 'Your next twelve months' }}</h1>
+  {% if year %}{{ draw.sky(year) }}{% endif %}
+  <div class="review draft">
+    <div class="known">
+      <h2>Why this way</h2>
+      <div class="says">{{ plan.strategy | plain | markdown | safe }}</div>
+      {% if year %}
+      <h2>Days that matter</h2>{{ draw.days(year) }}
+      <h2>What each part of the year is for</h2>{{ draw.phases(year) }}
+      {% endif %}
+      <h2>Where people will hear of it</h2>
+      <ul class="lines">{% for c in channels %}<li><b>{{ c.name }}</b>{% if c.by_hand %} (drafted for you, sent by one of you){% endif %} <span>{{ c.why | plain | full }}{% if c.to %} For {{ c.to }}.{% endif %} {{ c.cadence | full }}</span></li>{% endfor %}</ul>
+      {% if plan.metrics %}<h2>How we will know that it works</h2>
+      <ul class="lines">{% for m in plan.metrics %}<li><b>{{ m.name | plain }}</b> <span>{{ m.how | plain | full }}{% if m.target %} Target: {{ m.target | full }}{% endif %}</span></li>{% endfor %}</ul>{% endif %}
+      {% if notes %}<details class="needs"><summary>What I had to leave out</summary><ul class="lines">{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ul></details>{% endif %}
     </div>
-  </form>
-</div>
-{% endif %}
+    <aside class="verdict">
+      <h2>{{ 'You agreed to this plan' if state.plan_agreed else 'Is this the plan?' }}</h2>
+      <p>It can change at any time, and every single message still needs an OK.</p>
+      {% with where = '/plan', yes = 'Go on' if state.plan_agreed else 'Yes, this is the plan', ask = 'Less on LinkedIn, more for the people who already know us', asked = state.plan_feedback %}{% include "onboarding/_decide.html" %}{% endwith %}
+    </aside>
+  </div>
+</section>
 {% endblock %}

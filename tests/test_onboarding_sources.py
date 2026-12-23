@@ -5,7 +5,9 @@ import shutil
 import subprocess
 import zipfile
 from pathlib import Path
+from typing import Any
 
+import httpx
 import pytest
 import respx
 
@@ -92,8 +94,49 @@ def test_website_follows_the_start_redirect_but_no_redirect_off_the_site():
 
     result = read_website("http://example.org/")
     assert [t.ref for t in result.texts] == ["https://www.example.org/"]
-    assert any("redirects to another site" in s for s in result.skipped)
-    assert any("not a web page" in s for s in result.skipped)
+    assert result.skipped == [
+        "https://www.example.org/about leads to another website (https://elsewhere.example/)",
+        "https://www.example.org/data is not a web page but application/json",
+    ]
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        ({"status_code": 404}, "there is no page at https://example.org/"),
+        ({"status_code": 403}, "does not let me read it (HTTP 403). Save its pages as PDF"),
+        ({"status_code": 500}, "answers with an error (HTTP 500). Try again later"),
+        ({"status_code": 302, "headers": {"location": "/"}}, "leads from one address to the next"),
+        ({"status_code": 302, "headers": {"location": "app://open"}}, "which is not a web page"),
+        ({"side_effect": httpx.ConnectError("refused")}, "Is the address right?"),
+        ({"side_effect": httpx.ReadTimeout("slow")}, "takes too long to answer"),
+        ({"side_effect": httpx.ConnectError("CERTIFICATE_VERIFY_FAILED")}, "its certificate is not valid"),
+        ({"side_effect": httpx.RemoteProtocolError("odd")}, "(RemoteProtocolError)"),
+    ],
+)
+def test_a_website_that_cannot_be_read_says_why_in_plain_words(answer: dict[str, Any], said: str):
+    respx.get("https://example.org/robots.txt").respond(404)
+    page = respx.get("https://example.org/")
+    if "side_effect" in answer:
+        page.mock(side_effect=answer["side_effect"])
+    else:
+        page.respond(**answer)
+    with pytest.raises(OnboardingError) as refused:
+        read_website("https://example.org/")
+    assert said in str(refused.value)
+
+
+@respx.mock
+def test_each_page_is_told_as_it_is_read():
+    respx.get("https://example.org/robots.txt").respond(404)
+    respx.get("https://example.org/").respond(
+        200, html='<title>Home</title><p>Hi</p><a href="/about">About</a>'
+    )
+    respx.get("https://example.org/about").respond(200, html="<title>About us</title><p>We are a team.</p>")
+    heard: list[str] = []
+    read_website("https://example.org/", tell=heard.append)
+    assert len(heard) == 2 and "About us" in heard[1]
 
 
 @respx.mock

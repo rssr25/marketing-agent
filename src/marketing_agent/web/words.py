@@ -7,7 +7,7 @@ so one thing has one name everywhere, and none of it needs an explanation.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -39,6 +39,12 @@ def count(n: int, one: str, many: str | None = None) -> str:
 def sentence(text: str) -> str:
     """``text`` as the start of a line: the first letter large, the rest as it is."""
     return text[:1].upper() + text[1:]
+
+
+def full(text: str) -> str:
+    """``text`` as a whole sentence: the first letter large, and a full stop unless it has its own end."""
+    text = sentence(text.strip())
+    return text if not text or text.rstrip("\"'\u201d\u2019)")[-1:] in ".!?…:" else f"{text}."
 
 
 def join(parts: list[str]) -> str:
@@ -75,17 +81,30 @@ def short(text: str, limit: int = 80) -> str:
 # --------------------------------------------------------------------------- places and kinds
 
 
+def places(networks: Mapping[str, str]) -> Callable[[str], str]:
+    """How people know each of these channels, given its network: LinkedIn, not ``linkedin_de``. Two channels
+    of the same network keep their own names, so they can be told apart."""
+
+    def name(channel: str) -> str:
+        own = channel.replace("_", " ").replace("-", " ").strip()
+        network = networks.get(channel, "")
+        label = NETWORKS.get(network)
+        if label is None:
+            return sentence(own)
+        return label if list(networks.values()).count(network) < 2 else f"{label} ({own})"
+
+    return name
+
+
 def place(cfg: AppConfig, channel: str) -> str:
-    """A channel as people know it: LinkedIn, not ``linkedin_de``. Two channels of the same network keep
-    their own names, so they can be told apart."""
-    own = channel.replace("_", " ").replace("-", " ").strip()
+    """A channel of the project as people know it."""
     conf = cfg.channels.get(channel)  # personal emails and switched-off channels have none
-    network = channel_network(cfg, channel) if conf else None
-    label = NETWORKS.get(network or "")
-    if label is None:
-        return "Your product" if conf and conf.kind == "product" else sentence(own)
-    same = [name for name in cfg.enabled_channels("social") if channel_network(cfg, name) == network]
-    return label if len(same) < 2 else f"{label} ({own})"
+    if conf and conf.kind == "product":
+        return "Your product"
+    networks = {name: channel_network(cfg, name) or "" for name in cfg.enabled_channels("social")}
+    if conf:
+        networks[channel] = channel_network(cfg, channel) or ""
+    return places(networks)(channel)
 
 
 def what(cfg: AppConfig, kind: str, channel: str, spec: TemplateSpec | None = None) -> str:

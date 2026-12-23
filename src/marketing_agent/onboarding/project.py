@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import re
 import secrets
 import shutil
 from dataclasses import dataclass, field
@@ -25,6 +24,7 @@ from marketing_agent.config import RESERVED_CHANNELS, load_config
 from marketing_agent.errors import ConfigError, OnboardingError
 from marketing_agent.knowledge import NO_CLAIMS, load_knowledge
 from marketing_agent.onboarding.agent import PLAN_MONTHS, slug, unique
+from marketing_agent.onboarding.look import brand_settings
 from marketing_agent.onboarding.models import (
     MarketingPlan,
     ModelChoice,
@@ -37,14 +37,17 @@ from marketing_agent.onboarding.models import (
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
 from marketing_agent.retention import BUTTON_CHANNELS, DIRECT_CHANNELS, load_retention
 from marketing_agent.season import load_season
+from marketing_agent.web.words import PRODUCT_MESSAGES, join, places
 
 # The agents' replies are shorter than the interview's, but a reasoning model still needs minutes for some.
 PROJECT_TIMEOUT_SECONDS = 600
+DEFAULT_BASE_URL = "http://localhost:8765"
 BUDGET_KINDS = ("social_post", "email_campaign", "outreach")
 _IMPACT = {"high": 0, "medium": 1, "low": 2}
 _CATEGORY = {"access": 0, "legal": 1, "people": 2, "data": 3, "content": 4}
 _BUDGET_WORDS = {"social_post": "social posts", "email_campaign": "emails", "outreach": "outreach drafts"}
 _LEVERS = {"message": "a message", "product": "the product itself", "nothing": "nothing needed"}
+_DIRECT_WORDS = {"email": "email", "push": "push notification", "sms": "SMS"}
 
 
 @dataclass
@@ -61,8 +64,7 @@ class ProjectDraft:
     files: dict[str, str]
     copies: dict[str, Path] = field(default_factory=dict)
     checklist: list[ChecklistItem] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-    channels: dict[str, dict[str, Any]] = field(default_factory=dict)
+    notes: list[str] = field(default_factory=list)  # what was left out or changed so that it works
 
     def paths(self) -> list[str]:
         return sorted([*self.files, *self.copies])
@@ -77,6 +79,10 @@ def _oneline(value: str) -> str:
     return " ".join(value.split())
 
 
+def _named(value: str) -> str:
+    return f"\u201c{_oneline(value)}\u201d"
+
+
 # --------------------------------------------------------------------------- channels and season
 
 
@@ -86,12 +92,33 @@ class _Channels:
     names: dict[str, str]
     elsewhere: list[PlannedChannel]
 
+    def called(self, name: str) -> str:
+        """The channel as people know it."""
+        return places({n: c.get("settings", {}).get("network", "") for n, c in self.configured.items()})(name)
 
-def _channels(plan: MarketingPlan, profile: ProductProfile, warnings: list[str]) -> _Channels:
+
+@dataclass
+class SettledPlan:
+    """The plan as the project will run it, and what had to be left out for that."""
+
+    channels: _Channels
+    season: dict[str, Any]
+    notes: list[str]
+
+
+def settle_plan(plan: MarketingPlan, profile: ProductProfile) -> SettledPlan:
+    notes: list[str] = []
+    channels = _channels(plan, profile, notes)
+    season = _season(plan, profile, channels, notes)
+    return SettledPlan(channels, season, notes)
+
+
+def _channels(plan: MarketingPlan, profile: ProductProfile, notes: list[str]) -> _Channels:
     audiences = {a.key: a for a in profile.audiences}
     configured: dict[str, dict[str, Any]] = {}
     names: dict[str, str] = {}
     elsewhere: list[PlannedChannel] = []
+    channels = _Channels(configured, names, elsewhere)
     taken = set(RESERVED_CHANNELS)
     for channel in plan.channels:
         if channel.kind not in ("social", "email"):
@@ -116,11 +143,14 @@ def _channels(plan: MarketingPlan, profile: ProductProfile, warnings: list[str])
         for key in channel.audiences:
             audience = audiences.get(slug(key, fallback="audience"))
             if audience is None:
-                warnings.append(f"email channel {name}: audience {key!r} is not in the profile, left out")
+                notes.append(
+                    f"{channels.called(name)} was also meant for {_named(key)}, an audience I do not know. "
+                    "I left it out."
+                )
             elif audience.minors:
-                warnings.append(
-                    f"email channel {name}: audience {audience.key} includes children under 16 and gets no "
-                    "marketing email; reach them through teachers, parents or schools"
+                notes.append(
+                    f"{channels.called(name)} does not write to {audience.name}: some of them are under 16. "
+                    "The adults around them pass it on."
                 )
             else:
                 lists[audience.key] = {
@@ -130,45 +160,52 @@ def _channels(plan: MarketingPlan, profile: ProductProfile, warnings: list[str])
                     "basis": "consent",
                 }
         if not lists:
-            warnings.append(f"email channel {name} has no audience it may mail; add one to config.yaml first")
+            notes.append(f"{channels.called(name)} has nobody it may write to yet.")
         configured[name] = {
             "kind": "email",
             "type": "console",
             "description": description,
             "audiences": lists,
         }
-    return _Channels(configured, names, elsewhere)
+    return channels
 
 
 def _season(
-    plan: MarketingPlan, profile: ProductProfile, channels: _Channels, warnings: list[str]
+    plan: MarketingPlan, profile: ProductProfile, channels: _Channels, notes: list[str]
 ) -> dict[str, Any]:
     elsewhere = {c.name for c in channels.elsewhere} | {c.name.lower() for c in channels.elsewhere}
 
     def resolve(name: str, owner: str) -> str | None:
         found = channels.names.get(name) or channels.names.get(name.lower())
         if found is None and name not in elsewhere:
-            warnings.append(f"{owner}: unknown channel {name!r} left out")
+            notes.append(
+                f"{owner} names {_named(name)}, which is none of the plan's channels. I left that out."
+            )
         return found
 
     phases: list[dict[str, Any]] = []
     for phase in sorted(plan.phases, key=lambda p: (p.start, p.end, p.name)):
         if phase.end < phase.start:
-            warnings.append(f"phase {phase.name!r} ends before it starts, left out")
+            notes.append(f"{_named(phase.name)} ends before it starts. I left it out.")
             continue
         names: list[str] = []
         for channel in phase.channels:
-            found = resolve(channel, f"phase {phase.name!r}")
+            found = resolve(channel, _named(phase.name))
             if found and found not in names:
                 names.append(found)
         budget: dict[str, int] = {}
         for kind, count in phase.weekly_budget.items():
             if kind not in BUDGET_KINDS:
-                warnings.append(f"phase {phase.name!r}: budget kind {kind!r} left out")
+                notes.append(
+                    f"{_named(phase.name)} plans {_named(kind)}, which your team cannot make. I left it out."
+                )
             elif count > 0:
                 budget[kind] = int(count)
         if phases and phase.start <= phases[-1]["end"]:
-            warnings.append(f"phases {phases[-1]['name']!r} and {phase.name!r} overlap; the first one wins")
+            notes.append(
+                f"{_named(phases[-1]['name'])} and {_named(phase.name)} overlap. Until the first one ends, "
+                "only that one counts."
+            )
         phases.append(
             {
                 "name": phase.name,
@@ -184,7 +221,7 @@ def _season(
     moments: list[dict[str, Any]] = []
     taken: set[str] = set()
     for moment in sorted(plan.moments, key=lambda m: (m.date, m.time, m.id)):
-        label = f"moment {moment.title!r} on {moment.date}"
+        label = f"{_named(moment.title)} ({moment.date.day} {moment.date:%B})"
         names = []
         for channel in moment.channels:
             found = resolve(channel, label)
@@ -197,15 +234,17 @@ def _season(
                 audience = next(iter(lists))
             if audience not in lists:
                 names.remove(name)
-                warnings.append(f"{label}: email channel {name} left out (it needs one of its audiences)")
+                notes.append(
+                    f"{label} does not go out by {channels.called(name)}: it names no audience there."
+                )
         if not names:
-            warnings.append(f"{label}: no usable channel, left out")
+            notes.append(f"{label} has no place to go out. I left it out.")
             continue
         try:
             at = dt.time.fromisoformat(moment.time.strip())
         except ValueError:
             at = dt.time(9, 0)
-            warnings.append(f"{label}: time {moment.time!r} is not HH:MM, set to 09:00")
+            notes.append(f"{label}: {_named(moment.time)} is not a time of day. I set 09:00.")
         entry: dict[str, Any] = {
             "id": unique(slug(moment.id or moment.title, fallback="moment", sep="-"), taken, sep="-"),
             "date": moment.date,
@@ -221,7 +260,10 @@ def _season(
             if moment.cta_link in profile.links or moment.cta_link.startswith("https://"):
                 entry["cta_link"] = moment.cta_link
             else:
-                warnings.append(f"{label}: link {moment.cta_link!r} is not in the profile, left out")
+                notes.append(
+                    f"{label} points to {_named(moment.cta_link)}, which is none of your pages. It goes "
+                    "without a link."
+                )
         moments.append(entry)
     campaign = slug(profile.name, fallback="campaign", sep="-")
     return {"campaign": campaign, "phases": phases, "moments": moments, "triggers": []}
@@ -258,6 +300,7 @@ def _config(
     profile: ProductProfile,
     configured: dict[str, dict[str, Any]],
     product_channel: str | None,
+    base_url: str,
 ) -> str:
     assert state.model is not None
     languages = profile.languages or ["en"]
@@ -272,7 +315,7 @@ def _config(
             "name": profile.name or "My product",
             "timezone": profile.timezone or "UTC",
             "languages": languages,
-            "public_base_url": "http://localhost:8765",
+            "public_base_url": base_url,
             "secret_key": "${MA_SECRET_KEY}",
             "data_dir": "./data",
             "horizon_days": 14,
@@ -299,7 +342,7 @@ def _config(
         },
         "checks": {"allowed_link_domains": _link_domains(profile), "verify_links": True},
         "utm": {"enabled": True},
-        "brand": _brand(state, profile),
+        "brand": brand_settings(state.brand, profile.name or "My product"),
     }
     if product_channel:
         config["channels"] = {
@@ -318,21 +361,6 @@ def _config(
         "# read docs/security.md before giving anyone else access.\n\n"
     )
     return header + yaml.safe_dump(config, sort_keys=False, allow_unicode=True, width=110)
-
-
-def _brand(state: OnboardingState, profile: ProductProfile) -> dict[str, Any]:
-    """How emails look: the kit's first colour is the main one, its first font the font, its logo URL the
-    logo. Without a kit, a neutral design with the product's name at the top."""
-    kit = state.brand
-    brand: dict[str, Any] = {"name": profile.name or "My product"}
-    if kit.logo_url:
-        brand["logo_url"] = kit.logo_url
-    if kit.colors:
-        brand["color"] = kit.colors[0]
-    font = next((f for f in kit.fonts if re.fullmatch(r"[\w .\-]+", f)), None)
-    if font:
-        brand["font"] = font
-    return brand
 
 
 # --------------------------------------------------------------------------- knowledge base
@@ -447,8 +475,8 @@ def _audiences_doc(profile: ProductProfile) -> str:
         parts += [f"- {label}: {_oneline(value)}" for label, value in rows if value]
         if audience.minors:
             parts.append(
-                "- Includes children under 16: reach them through teachers, parents or schools, never by "
-                "marketing email."
+                "- Includes children under 16: reach them through the adults around them, never by marketing "
+                "email."
             )
         parts.append("")
     if not profile.audiences:
@@ -515,39 +543,44 @@ def _strategy_doc(plan: MarketingPlan, season: dict[str, Any], channels: _Channe
 # --------------------------------------------------------------------------- retention
 
 
-def _programs(
-    strategy: RetentionStrategy, profile: ProductProfile, warnings: list[str]
-) -> list[RetentionProgram]:
-    """The programs that may run: for an audience of the profile, and never by email, push or SMS to
-    children under 16."""
+def settle_programs(
+    strategy: RetentionStrategy, profile: ProductProfile
+) -> tuple[list[RetentionProgram], list[str]]:
+    """The programs that may run, and what was left out: they need an audience of the profile, and children
+    under 16 never get an email, a push notification or an SMS."""
     audiences = {a.key: a for a in profile.audiences}
     usable = []
+    notes: list[str] = []
     for program in strategy.programs:
-        label = f"retention program '{program.name}'"
+        label = _named(program.name)
         audience = audiences.get(program.audience)
         if audience is None:
-            warnings.append(f"{label}: audience '{program.audience}' is not in the profile, left out")
+            notes.append(
+                f"{label} is for {_named(program.audience)}, an audience I do not know. I left it out."
+            )
             continue
         if audience.minors and program.channel in DIRECT_CHANNELS:
-            warnings.append(
-                f"{label}: {program.channel} to {audience.key}, an audience with children under 16, left out"
+            notes.append(
+                f"{label} would reach {audience.name} by {_DIRECT_WORDS[program.channel]}, and some of them "
+                "are under 16. I left it out."
             )
             continue
         if not program.messages:
-            warnings.append(f"{label}: no messages, left out")
+            notes.append(f"{label} has no message. I left it out.")
             continue
         links = _known_links(profile)
         key = program.link.strip()
         if key and key not in links:  # the model may give the address instead of its key
             key = next((k for k, url in links.items() if url.rstrip("/") == key.rstrip("/")), "")
-            if not key:
-                warnings.append(f"{label}: link '{program.link}' is not among the known links; no button")
         if program.channel == "push":
             key = ""  # a push notification opens the product
         elif not key and program.channel in BUTTON_CHANNELS:
-            warnings.append(f"{label}: no known link for its button; the checklist says what to add")
+            where = f"points to {_named(program.link)}, which is none of your pages" if program.link else ""
+            notes.append(
+                f"{label} {where or 'does not say where its button leads'}. Its message has no button yet."
+            )
         usable.append(program.model_copy(update={"link": key}))
-    return sorted(usable, key=lambda p: p.priority)
+    return sorted(usable, key=lambda p: p.priority), notes
 
 
 def _unrecorded(program: RetentionProgram, profile: ProductProfile) -> list[str]:
@@ -726,34 +759,38 @@ def checklist(
     plan: MarketingPlan,
     channels: _Channels,
     programs: list[RetentionProgram],
-    product_channel: str | None = None,
 ) -> list[ChecklistItem]:
+    """What the team needs from people: what everything depends on first, what is there already last."""
     assert state.model is not None
     items = [
         ChecklistItem(
-            "Access to a language model",
-            "Agents plan, write and check with it; the offline model only produces placeholders.",
+            "A language model",
+            "Your team plans, writes and checks with it. Without one it only makes placeholders.",
             "high",
             "access",
             done=state.model.provider != "offline",
         )
     ]
-    for name, conf in channels.configured.items():
-        if conf["kind"] == "social":
-            network = conf["settings"]["network"]
-            items.append(
-                ChecklistItem(
-                    f"Access to {network} for the channel {name}",
-                    "Until then its posts go to ./data/outbox instead of being published (docs/adapters.md).",
-                    "high",
-                    "access",
-                )
+    names = {a.key: a.name for a in profile.audiences}
+    accounts = [channels.called(n) for n, conf in channels.configured.items() if conf["kind"] == "social"]
+    if accounts:
+        items.append(
+            ChecklistItem(
+                f"Access to your {'account' if len(accounts) == 1 else 'accounts'} on {join(accounts)}",
+                "Until then the posts are written to files, not published (docs/adapters.md).",
+                "high",
+                "access",
             )
-            if network == "instagram":
+        )
+    for name, conf in channels.configured.items():
+        called = channels.called(name)
+        if conf["kind"] == "social":
+            if conf["settings"]["network"] == "instagram":
                 items.append(
                     ChecklistItem(
-                        "Photos or images for Instagram",
-                        "Instagram posts need an image; agents reuse those listed in knowledge/assets.yaml.",
+                        "Pictures for Instagram",
+                        "Instagram takes no post without one. Your team uses those listed in "
+                        "knowledge/assets.yaml.",
                         "high",
                         "content",
                     )
@@ -761,8 +798,8 @@ def checklist(
             continue
         items.append(
             ChecklistItem(
-                f"An email provider account for {name}",
-                "Until then its campaigns go to ./data/outbox as .eml files.",
+                f"An email service for {_named(called)}",
+                "Until then its emails are written to files (docs/adapters.md).",
                 "high",
                 "access",
             )
@@ -770,9 +807,9 @@ def checklist(
         for audience in conf["audiences"]:
             items.append(
                 ChecklistItem(
-                    f"The {audience} list for {name}, with a consent record for every address",
-                    "Campaigns go only to people who opted in; the provider's list or the contacts import "
-                    "must carry their consent.",
+                    f"The addresses of {names[audience]} who agreed to get {_named(called)}",
+                    "Emails go only to people who asked for them, so every address needs a record of that "
+                    "(docs/compliance.md).",
                     "high",
                     "legal",
                 )
@@ -781,7 +818,7 @@ def checklist(
     missing = [
         label
         for key, label in (
-            ("imprint_url", "imprint page"),
+            ("imprint_url", "legal notice (imprint) page"),
             ("privacy_url", "privacy page"),
             ("contact_email", "contact email"),
             ("address", "postal address"),
@@ -790,8 +827,8 @@ def checklist(
     ]
     items.append(
         ChecklistItem(
-            "Legal details in knowledge/facts.yaml" + (f": {', '.join(missing)}" if missing else ""),
-            "Email footers need the imprint, privacy page, contact and postal address.",
+            "Legal details for the foot of every email" + (f": {', '.join(missing)}" if missing else ""),
+            "They go into knowledge/facts.yaml.",
             "high",
             "legal",
             done=not missing,
@@ -799,70 +836,37 @@ def checklist(
     )
     items.append(
         ChecklistItem(
-            "Who approves posts and emails, and on which days",
-            "Everything waits for a person's approval; approvals.rota sends each day's items to the right "
-            "one.",
+            "Who says OK, and on which days",
+            "Nothing goes out without a person's OK. approvals.rota in config.yaml sends each day's messages "
+            "to the right one.",
             "high",
             "people",
         )
     )
     items.append(
         ChecklistItem(
-            "Sign-ups per day by UTM tag, from the product (a database view, a URL or a CSV file)",
-            "Without it the reports count posts but cannot tell which channel, post or email brings people "
-            "(docs/measurement.md says what to export).",
+            "Sign-ups per day, with the tags of the links they came from",
+            "Only that shows which post or email brings people. A database view, an address or a CSV file "
+            "will do (docs/measurement.md).",
             "high",
             "data",
         )
     )
-    if product_channel:
+    if programs:
         items.append(
             ChecklistItem(
-                f"A way for the product to receive approved message templates ({product_channel})",
-                "A webhook in the product, or a folder it reads (docs/retention.md). Until then approved "
-                "templates go to ./data/outbox and no retention message reaches anyone.",
+                "A way for your product to take approved messages",
+                "An address it can be called at, or a folder it reads (docs/retention.md). Until then they "
+                "are written to files and reach nobody.",
                 "high",
                 "access",
             )
         )
-    for program in programs:
-        unrecorded = _unrecorded(program, profile)
-        runs_on = ", ".join(program.events) or "a date"
-        if unrecorded:
-            runs_on += f"; the product does not record {', '.join(unrecorded)} yet"
-        consent = f" ({_oneline(program.consent)})" if program.consent else ""
-        channel = program.channel.replace("_", "-")
-        metric = _oneline(program.metric) or "the result"
-        fills = (
-            f" It fills in {', '.join(v.name for v in program.variables)} for each person."
-            if program.variables
-            else ""
-        )
-        if not program.link and program.channel in BUTTON_CHANNELS:
-            fills += (
-                " Its messages have no button yet: add the page where people do what they ask to "
-                "facts.yaml links and name it as cta_link in retention.yaml."
-            )
-        if program.holdout_percent:
-            reports = (
-                f"leaves out {program.holdout_percent}% of them as a comparison group, and reports {metric} "
-                "for both groups"
-            )
-        else:
-            reports = f"and reports {metric}; without a comparison group its effect cannot be measured"
-        items.append(
-            ChecklistItem(
-                f"The product runs the retention program '{_oneline(program.name)}'",
-                f"It runs on {runs_on}. The product sends the approved templates ({channel}) to "
-                f"{program.audience}{consent}, {reports} (retention.yaml, docs/retention.md).{fills}",
-                "high" if program.priority == 1 else "medium",
-                "data",
-            )
-        )
+    items += [_program_need(program, profile) for program in programs]
     items.append(
         ChecklistItem(
-            "A brand kit: logo, colours, fonts and guidelines",
-            "Images and email designs follow it.",
+            "Your logo, colours and fonts",
+            "Emails and images follow them.",
             "medium",
             "content",
             done=bool(state.brand.provided),
@@ -872,8 +876,8 @@ def checklist(
         kinds = ", ".join(sorted({c.kind for c in channels.elsewhere}))
         items.append(
             ChecklistItem(
-                f"Contacts for {kinds}: editors, schools, partners",
-                "Outreach drafts need a person to send them to.",
+                f"People to write to: {kinds}",
+                "Your team drafts these messages; one of you sends them.",
                 "medium",
                 "people",
             )
@@ -888,6 +892,39 @@ def checklist(
             unique_items.append(item)
     unique_items.sort(key=lambda i: (i.done, _IMPACT.get(i.impact, 3), _CATEGORY.get(i.category, 9), i.what))
     return unique_items
+
+
+def _program_need(program: RetentionProgram, profile: ProductProfile) -> ChecklistItem:
+    """What the product has to do for a program: know when, fill in, leave some out, report."""
+    parts = []
+    if program.events:
+        unrecorded = _unrecorded(program, profile)
+        missing = f" (it does not record {', '.join(unrecorded)} yet)" if unrecorded else ""
+        parts.append(f"It needs to know: {', '.join(program.events)}{missing}.")
+    if program.variables:
+        parts.append(f"It fills in {', '.join(v.name for v in program.variables)} for each person.")
+    metric = _oneline(program.metric).rstrip(".") or "what became of them"
+    if program.holdout_percent:
+        parts.append(
+            f"It leaves out {program.holdout_percent}% of the people to compare against, and reports for "
+            f"both groups: {metric}."
+        )
+    else:
+        parts.append(f"It reports: {metric}. Without people left out to compare against, that proves little.")
+    if program.consent:
+        parts.append(f"It may send this because of: {_oneline(program.consent).rstrip('.')}.")
+    if not program.link and program.channel in BUTTON_CHANNELS:
+        parts.append(
+            "The message has no button yet: add its page to the links in knowledge/facts.yaml, and name that "
+            "link as cta_link in retention.yaml."
+        )
+    kind = PRODUCT_MESSAGES[program.channel].lower() if program.channel != "sms" else "SMS from your product"
+    return ChecklistItem(
+        f"Your product sends {_named(program.name)} ({kind})",
+        " ".join([*parts, "See docs/retention.md."]),
+        "high" if program.priority == 1 else "medium",
+        "access",
+    )
 
 
 def _next_steps(items: list[ChecklistItem], today: dt.date) -> str:
@@ -907,9 +944,9 @@ def _next_steps(items: list[ChecklistItem], today: dt.date) -> str:
     parts += [
         "## Then",
         "",
-        "1. Read knowledge/facts.yaml line by line; agents treat it as the truth.",
+        "1. Read knowledge/facts.yaml line by line: your team takes it as the truth.",
         "2. `marketing-agent -c config.yaml doctor` checks the setup.",
-        "3. `marketing-agent -c config.yaml serve` starts the dashboard and the scheduled jobs.",
+        "3. `marketing-agent -c config.yaml serve` starts the team and its dashboard.",
         "",
     ]
     return "\n".join(parts)
@@ -918,14 +955,16 @@ def _next_steps(items: list[ChecklistItem], today: dt.date) -> str:
 # --------------------------------------------------------------------------- rendering and writing
 
 
-def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.date) -> ProjectDraft:
+def render_project(
+    state: OnboardingState, store: OnboardingStore, *, today: dt.date, base_url: str = DEFAULT_BASE_URL
+) -> ProjectDraft:
     if state.model is None or state.profile is None or state.plan is None or state.retention is None:
         raise OnboardingError("the interview, the plan and the retention strategy are not finished yet")
     profile, plan = state.profile, state.plan
-    warnings: list[str] = []
-    channels = _channels(plan, profile, warnings)
-    season = _season(plan, profile, channels, warnings)
-    programs = _programs(state.retention, profile, warnings)
+    settled = settle_plan(plan, profile)
+    channels, season = settled.channels, settled.season
+    programs, left_out = settle_programs(state.retention, profile)
+    notes = [*settled.notes, *left_out]
     product_channel = (
         unique("product", set(channels.configured) | set(RESERVED_CHANNELS), sep="-") if programs else None
     )
@@ -939,7 +978,7 @@ def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.
     faq = "\n\n".join(f"## {_oneline(e.question)}\n\n{e.answer.strip()}" for e in profile.faq) or "(none yet)"
     voice = profile.voice.strip() or "(Describe how the product speaks to each audience.)"
     files = {
-        "config.yaml": _config(state, profile, channels.configured, product_channel),
+        "config.yaml": _config(state, profile, channels.configured, product_channel, base_url),
         "season.yaml": season_text,
         "retention.yaml": _retention_file(programs, profile, product_channel, today),
         "knowledge/facts.yaml": _facts(profile, today),
@@ -960,15 +999,14 @@ def render_project(state: OnboardingState, store: OnboardingStore, *, today: dt.
             if source.is_file():
                 copies[f"knowledge/brand/{name}"] = source
             else:
-                warnings.append(f"brand file {name} is missing from {store.brand}")
-    items = checklist(state, profile, plan, channels, programs, product_channel)
+                notes.append(f"{_named(name)} from your brand kit is no longer in {store.brand}.")
+    items = checklist(state, profile, plan, channels, programs)
     files["NEXT-STEPS.md"] = _next_steps(items, today)
     return ProjectDraft(
         files=dict(sorted(files.items())),
         copies=dict(sorted(copies.items())),
         checklist=items,
-        warnings=warnings,
-        channels=channels.configured,
+        notes=notes,
     )
 
 
@@ -1011,10 +1049,15 @@ def existing(draft: ProjectDraft, root: Path) -> list[str]:
 
 
 def create_project(
-    state: OnboardingState, store: OnboardingStore, *, today: dt.date, overwrite: bool = False
+    state: OnboardingState,
+    store: OnboardingStore,
+    *,
+    today: dt.date,
+    overwrite: bool = False,
+    base_url: str = DEFAULT_BASE_URL,
 ) -> list[str]:
     """Validate the draft, then write it into the project folder. Returns the paths written."""
-    draft = render_project(state, store, today=today)
+    draft = render_project(state, store, today=today, base_url=base_url)
     assert state.model is not None
     validate(draft, store, state.model)
     conflicts = existing(draft, store.root)

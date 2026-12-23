@@ -9,7 +9,7 @@ from marketing_agent.errors import AdapterError, LLMError, ReplyCutOff
 from marketing_agent.http import make_client, request
 from marketing_agent.llm import LLMMessage, LLMProvider, LLMResponse
 
-DEFAULT_MODEL = "claude-sonnet-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 API_VERSION = "2023-06-01"
 
 
@@ -72,3 +72,17 @@ class AnthropicProvider(LLMProvider):
             input_tokens=usage.get("input_tokens"),
             output_tokens=usage.get("output_tokens"),
         )
+
+    def models(self) -> list[str]:
+        try:
+            response = request(
+                self._client,
+                "GET",
+                f"{self.base_url}/v1/models",
+                params={"limit": 1000},
+                retries=1,
+                service="anthropic",
+            )
+        except AdapterError as exc:
+            raise LLMError(str(exc), status=exc.status) from exc
+        return [str(entry["id"]) for entry in response.json().get("data") or []]

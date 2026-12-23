@@ -27,9 +27,9 @@ from marketing_agent.models import ActionKind, Autonomy, Content, ItemStatus
 from marketing_agent.rendering import RenderedEmail, markdown_to_text, render_email
 from marketing_agent.repository import content_of, list_items, report_of, status_counts
 from marketing_agent.retention import TemplateSpec, fill_content, spec_of
-from marketing_agent.season import Phase
 from marketing_agent.signals import summarize
 from marketing_agent.web import words
+from marketing_agent.web.skyline import Year, skyline
 
 ROAD_DAYS = 14
 JOB_LEASE = timedelta(minutes=30)  # a run without an end after this long was interrupted
@@ -108,42 +108,6 @@ class Day:
     month: str
     today: bool
     cards: list[Card] = field(default_factory=list)
-
-
-@dataclass
-class Block:
-    """A phase of the plan on the year's axis. ``height`` is how many messages a week it has, in percent of
-    the busiest phase."""
-
-    name: str
-    dates: str
-    goal: str
-    why: str
-    places: list[str]
-    per_week: str
-    left: float
-    width: float
-    height: float
-    state: str  # past, now, next
-
-
-@dataclass
-class Flag:
-    left: float
-    date: date
-    title: str
-    brief: str
-    why: str
-    places: list[str]
-    past: bool
-
-
-@dataclass
-class Year:
-    blocks: list[Block]
-    flags: list[Flag]
-    months: list[tuple[float, str]]
-    today: float
 
 
 @dataclass
@@ -548,58 +512,7 @@ class Views:
     # ------------------------------------------------------------------ plan
 
     def year(self) -> Year | None:
-        """The plan as a skyline: each phase as wide as it is long and as tall as it is busy."""
-        phases, moments = self.app.season.phases, self.app.season.moments
-        if not phases:
-            return None
-        today = self.today
-        start = min(today, min(p.start for p in phases)).replace(day=1)
-        end = max(today, max(p.end for p in phases), *(m.date for m in moments)) + timedelta(days=1)
-        total = (end - start).days
-
-        def at(value: date) -> float:
-            return round(100 * (value - start).days / total, 3)
-
-        busiest = max((_weekly(p) for p in phases), default=0) or 1
-        blocks = []
-        for p in sorted(phases, key=lambda p: p.start):
-            per_week = [
-                words.count(n, *words.KIND_COUNTS.get(kind, (kind.replace("_", " "),)))
-                for kind, n in p.weekly_budget.items()
-                if n
-            ]
-            blocks.append(
-                Block(
-                    name=p.name,
-                    dates=f"{p.start.day} {p.start:%b} to {p.end.day} {p.end:%b}",
-                    goal=words.plain(p.goal),
-                    why=words.plain(p.why),
-                    places=[words.place(self.cfg, c) for c in p.channels],
-                    per_week=words.join(per_week) if per_week else "",
-                    left=at(p.start),
-                    width=round(100 * ((p.end - p.start).days + 1) / total, 3),
-                    height=round(100 * max(_weekly(p) / busiest, 0.06), 1),
-                    state="past" if p.end < today else "now" if p.contains(today) else "next",
-                )
-            )
-        flags = [
-            Flag(
-                left=at(m.date),
-                date=m.date,
-                title=words.plain(m.title),
-                brief=words.plain(m.brief),
-                why=words.plain(m.why),
-                places=[words.place(self.cfg, c) for c in m.channels],
-                past=m.date < today,
-            )
-            for m in sorted(moments, key=lambda m: m.date)
-        ]
-        months = []
-        month = start
-        while month < end:
-            months.append((at(month), f"{month:%b}"))
-            month = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
-        return Year(blocks=blocks, flags=flags, months=months, today=at(today))
+        return skyline(self.app.season, self.today, lambda channel: words.place(self.cfg, channel))
 
     def headline(self) -> tuple[str, str]:
         """Where the plan stands today: the page's statement and the sentence under it."""
@@ -813,10 +726,6 @@ class Views:
             session.scalar(select(func.count()).select_from(CandidateRow).where(CandidateRow.status == "new"))
             or 0
         )
-
-
-def _weekly(phase: Phase) -> int:
-    return sum(phase.weekly_budget.values())
 
 
 def _mailto(content: Content) -> str:

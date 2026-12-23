@@ -180,8 +180,10 @@ class FakeProvider(LLMProvider):
         own: dict[str, Any] = next(
             (s for s in sources if s.get("kind") == "description"), sources[0] if sources else {}
         )
-        first_line = (own.get("text") or "").strip().splitlines()[:1]
-        name = own.get("title") or (first_line[0][:60] if first_line else "Our product")
+        # The capitalised words the text starts with: "Lantern is a small bike light" is about Lantern.
+        text = (own.get("text") or "").strip()
+        start = re.match(r"(?:(?:The|A|An|Our) )?([A-Z][\w-]*(?: [A-Z][\w-]*)*)", text)
+        name = own.get("title") or (start[1] if start else "Our product")
         websites = [s["ref"] for s in sources if s.get("kind") == "website"]
         facts = []
         for source in sources[:5]:
@@ -241,21 +243,19 @@ class FakeProvider(LLMProvider):
             ],
         }
 
-    def _onboarding_answer(self, ctx: dict[str, Any]) -> dict[str, Any]:
+    def _onboarding_answers(self, ctx: dict[str, Any]) -> dict[str, Any]:
         profile = dict(ctx.get("profile", {}))
-        question = ctx.get("question", "")
-        answer = (ctx.get("answer") or "").strip()
-        if answer and not ctx.get("skipped"):
-            profile["facts"] = [*profile.get("facts", []), {"text": answer[:300], "source": "interview"}]
-        profile["open_questions"] = [
-            q for q in profile.get("open_questions", []) if q.get("question") != question
-        ]
+        answers = ctx.get("new_answers", [])
+        said = [{"text": a["answer"][:300], "source": "interview"} for a in answers if not a.get("skipped")]
+        profile["facts"] = [*profile.get("facts", []), *said]
+        profile["open_questions"] = []
         return profile
 
     def _onboarding_retention(self, ctx: dict[str, Any]) -> dict[str, Any]:
         profile = ctx.get("profile", {})
         audience = next(iter(a["key"] for a in profile.get("audiences", [])), "users")
         return {
+            "headline": "One email that helps with the first task",
             "retained": "Someone is kept when they finish a task every week.",
             "stages": [
                 {"audience": audience, "stage": "signed up, nothing finished",
@@ -286,6 +286,7 @@ class FakeProvider(LLMProvider):
         name = profile.get("name") or "the product"
         link = next(iter(profile.get("links", {})), None)
         return {
+            "headline": "First the people who need it, then those who pass it on",
             "strategy": f"Reach {audience} first, on LinkedIn and through a newsletter, and ask "
             f"partners to pass {name} on.",
             "channels": [

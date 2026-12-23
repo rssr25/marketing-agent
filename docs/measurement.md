@@ -134,7 +134,7 @@ Opens and clicks count people, not events.
 | `console` | Nothing. It sends nothing. |
 
 When a provider cannot be reached, the other campaigns and sources are still imported. Then the signals job
-fails and names each one that failed, so the dashboard's job list shows the problem.
+fails and names each one that failed, and the dashboard's Team page shows the problem.
 
 Only totals per campaign are imported, never who opened or clicked.
 
@@ -148,7 +148,8 @@ Only totals per campaign are imported, never who opened or clicked.
   The model writes its summary and recommendations from the same numbers.
 - **The planner** sees the results of the last 28 days. It is told to do more of what brought sign-ups, and
   to say so when the numbers are too small to go on.
-- **The signals page** of the dashboard lists every imported number.
+- **The Results page** of the dashboard shows sign-ups by channel, post and email for 7, 28 or 90 days, compared
+  with the days before, how each email did, and every other imported number.
 
 ## Settings
 

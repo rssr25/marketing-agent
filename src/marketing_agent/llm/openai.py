@@ -98,6 +98,23 @@ class OpenAICompatibleProvider(LLMProvider):
             output_tokens=usage.get("completion_tokens"),
         )
 
+    def models(self) -> list[str]:
+        return [str(entry["id"]) for entry in self._listed()]
+
+    def _listed(self) -> list[dict[str, Any]]:
+        try:
+            response = request(
+                self._client,
+                "GET",
+                f"{self.base_url}/models",
+                params=self._query or None,
+                retries=1,
+                service=self.name,
+            )
+        except AdapterError as exc:
+            raise LLMError(str(exc), status=exc.status) from exc
+        return [entry for entry in response.json().get("data") or [] if entry.get("id")]
+
 
 class OpenAIProvider(OpenAICompatibleProvider):
     default_base_url = "https://api.openai.com/v1"
@@ -108,3 +125,12 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     """OpenRouter: one key for models from many vendors. ``model`` is an OpenRouter model id."""
 
     default_base_url = "https://openrouter.ai/api/v1"
+
+    def models(self) -> list[str]:
+        """Those that answer in text, right away."""
+        return [
+            str(entry["id"])
+            for entry in self._listed()
+            if not str(entry["id"]).endswith(":batch")
+            and "text" in (entry.get("architecture") or {}).get("output_modalities", ["text"])
+        ]

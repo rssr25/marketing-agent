@@ -333,6 +333,8 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
                     return
             time.sleep(0.05)
 
+    web.state.start_jobs = start_jobs
+
     # ------------------------------------------------------------------ one message
 
     @web.get("/items/{item_id}", response_class=HTMLResponse)

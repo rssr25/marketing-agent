@@ -1,32 +1,11 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Set up{% endblock %} · marketing-agent</title>
-<link rel="stylesheet" href="/static/style.css">
-</head>
-<body>
-<header class="top"><div class="inner">
-  <span class="brand">Set up a marketing team</span>
-  {% set reached = namespace(open=true) %}
-  <nav class="steps">
-    {% for key, label in steps %}
-      {% if key == current %}
-        <a class="current" href="/{{ key }}">{{ loop.index }}. {{ label }}</a>{% set reached.open = false %}
-      {% elif reached.open or current == 'done' %}
-        <a href="/{{ key }}">{{ loop.index }}. {{ label }}</a>
-      {% else %}
-        <span class="later">{{ loop.index }}. {{ label }}</span>
-      {% endif %}
-    {% endfor %}
-  </nav>
-  <div class="who small">{{ folder }}</div>
-</div></header>
-<main>
-  {% if error %}<div class="banner error">{{ error }}</div>{% endif %}
-  {% block content %}{% endblock %}
-</main>
-<footer>marketing-agent {{ version }}</footer>
-</body>
-</html>
+{% extends "base.html" %}
+{% block title %}The interview{% endblock %}
+{% block rooms %}
+<nav class="steps" aria-label="The interview">
+  {% for key, label in pages -%}
+  {% if key in open_pages %}<a href="/{{ key }}"{% if page == key %} aria-current="page"{% endif %}><i>{{ loop.index }}</i> <b>{{ label }}</b></a>
+  {%- else %}<span><i>{{ loop.index }}</i> <b>{{ label }}</b></span>{% endif %}
+  {% endfor %}
+</nav>
+{% if mind %}<div class="you"><span>Thinks with {{ mind }}. <a href="/model">Change</a></span></div>{% endif %}
+{% endblock %}

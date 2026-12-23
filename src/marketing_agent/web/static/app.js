@@ -87,6 +87,51 @@ function watch(marker) {
   }, interval);
 }
 
+// The interview, while the team works on what comes next: count the time, show what it has read, and go on
+// when it is done.
+function wait(page) {
+  const clock = page.querySelector("[data-clock]");
+  const started = Date.now() - 1000 * Number(clock.dataset.clock);
+  setInterval(() => {
+    const seconds = Math.round((Date.now() - started) / 1000);
+    clock.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  }, 1000);
+  const lines = page.querySelector("[data-lines]");
+  setInterval(async () => {
+    const reply = await fetch(page.dataset.wait).catch(() => null);
+    if (!reply || !reply.ok) return;
+    const now = await reply.json();
+    if (now.ready !== false) {
+      location.replace(page.dataset.then);
+      return;
+    }
+    page.querySelector("[data-title]").textContent = now.title;
+    page.querySelector("[data-first]").textContent = now.first;
+    now.lines.slice(lines.children.length).forEach((text) => {
+      const line = document.createElement("li");
+      line.textContent = text;
+      lines.append(line);
+    });
+  }, 1500);
+}
+
+// The same behind a page the person is busy with: one line, which never gets in the way.
+function meanwhile(line) {
+  const timer = setInterval(async () => {
+    const reply = await fetch(line.dataset.meanwhile).catch(() => null);
+    if (!reply || !reply.ok) return;
+    const now = await reply.json();
+    line.textContent = now.meanwhile || "";
+    line.classList.toggle("at-work", now.working === true);
+    if (!now.working) clearInterval(timer);
+  }, 3000);
+}
+
+// Choosing a value in a field also picks the option it belongs to.
+function picks(field) {
+  field.addEventListener("input", () => { document.getElementById(field.dataset.picks).checked = true; });
+}
+
 function copy(button) {
   button.addEventListener("click", async () => {
     await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
@@ -95,7 +140,10 @@ function copy(button) {
 }
 
 fitAll(document);
+document.querySelectorAll("[data-picks]").forEach(picks); // before the preview reads the form
 document.querySelectorAll("form[data-preview]").forEach(livePreview);
 document.querySelectorAll("form[data-busy]").forEach(busy);
 document.querySelectorAll("[data-pulse]").forEach(watch);
+document.querySelectorAll("[data-wait]").forEach(wait);
+document.querySelectorAll("[data-meanwhile]").forEach(meanwhile);
 document.querySelectorAll("[data-copy]").forEach(copy);

@@ -1,0 +1,30 @@
+{% extends "onboarding/base.html" %}
+{% block title %}The start{% endblock %}
+{% macro list(items) %}<ul class="lines">{% for n in items %}<li><b>{{ n.what | plain }}</b>
+  {% if n.why | length > 200 %}<details class="plain"><summary>What it has to do</summary><p>{{ n.why | plain }}</p></details>{% else %}<span>{{ n.why | plain | full }}</span>{% endif %}</li>{% endfor %}</ul>{% endmacro %}
+{% block content %}
+<section class="desk">
+  <h1 class="say">{{ 'Your team is set up' if state.created else 'Your team can start' }}</h1>
+  <p class="under">{% if state.created %}Everything is in {{ folder }}.{% else %}It plans the next two weeks and writes the first messages. None of them goes out: for that it needs your OK, and access to your accounts.{% endif %}</p>
+  {% if problem %}<div class="stop" role="alert"><p><b>That did not work.</b> {{ problem }}</p></div>{% endif %}
+  {% if not state.created %}
+  <form method="post" action="/start"><input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if conflicts %}<label class="tick"><input type="checkbox" name="overwrite" value="yes" required> Replace the {{ words.count(conflicts | length, 'file') }} that {{ 'is' if conflicts | length == 1 else 'are' }} there already: {{ words.join(conflicts) }}</label>{% endif %}
+    <button class="ok" name="action" value="write">Start the team</button></form>
+  {% elif command %}
+  <p class="under">Start it with this command:</p><pre>{{ command }}</pre>
+  {% else %}
+  <form method="post" action="/start"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ok" name="action" value="open">Open the dashboard</button></form>
+  {% endif %}
+  <div class="halves">{% for title, items in needs if items %}
+    {% if loop.index < 3 %}<div>{% endif %}<h2>{{ title }}</h2>{{ list(items) }}{% if loop.index != 2 or loop.last %}</div>{% endif %}
+  {% endfor %}</div>
+  {% if later %}<details class="needs"><summary>What makes it better, later</summary>{{ list(later) }}</details>{% endif %}
+  <details class="needs"><summary>{{ words.count(files | length, 'file') }} that {{ 'hold' if state.created else 'will hold' }} all this</summary>
+    <p>In {{ folder }}:</p>
+    <ul class="lines">{% for f in files %}<li>{{ f }}</li>{% endfor %}</ul>
+    {% if state.created %}<form method="post" action="/start"><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label class="tick"><input type="checkbox" name="overwrite" value="yes" required> Replace them, with everything that was changed by hand since</label>
+      <button name="action" value="write">Write them again</button></form>{% endif %}</details>
+</section>
+{% endblock %}

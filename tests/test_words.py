@@ -12,7 +12,9 @@ import pytest
 from marketing_agent.models import ActionKind
 from marketing_agent.pipeline import JOBS
 from marketing_agent.retention import TemplateSpec, TemplateVariable
+from marketing_agent.season import Moment, Phase, SeasonPlan
 from marketing_agent.web import words
+from marketing_agent.web.skyline import skyline
 
 
 @pytest.mark.parametrize(
@@ -52,6 +54,21 @@ def test_a_title_is_short_and_has_no_link():
     assert words.short(long) == (
         "One sentence that goes on for so long that no list would ever want to show all…"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("it needs no battery", "It needs no battery."),
+        ("Does it?", "Does it?"),
+        ("They said \u201cno.\u201d", "They said \u201cno.\u201d"),
+        ("It ends here (or not!)", "It ends here (or not!)"),
+        ("It has a note (short)", "It has a note (short)."),
+        ("  ", ""),
+    ],
+)
+def test_a_whole_sentence(text, expected):
+    assert words.full(text) == expected
 
 
 def test_channels_are_named_as_people_know_them(make_app):
@@ -149,3 +166,34 @@ def test_every_job_and_log_entry_has_words():
     recorded |= set(re.findall(r'"(item\.[a-z_]+)"', code)) - {"item.html"}
     assert len(recorded) > 20
     assert {e for e in recorded if words.event(e) == e.replace(".", " ").replace("_", " ")} == set()
+
+
+# --------------------------------------------------------------------------- the year as a picture
+
+
+def phase(name: str, start: date, end: date, **weekly: int) -> Phase:
+    return Phase(name=name, start=start, end=end, weekly_budget=weekly, channels=["linkedin_de"])
+
+
+def test_the_year_is_as_wide_as_it_is_long_and_as_tall_as_it_is_busy():
+    season = SeasonPlan(
+        campaign="Year",
+        phases=[
+            phase("busy", date(2027, 4, 1), date(2027, 4, 30), social_post=4, email_campaign=1),
+            phase("calm", date(2027, 3, 1), date(2027, 3, 31), social_post=1),
+        ],
+        moments=[
+            Moment(id="m", date=date(2027, 4, 10), title="site_added day", brief="", channels=["linkedin_de"])
+        ],
+    )
+    year = skyline(season, date(2027, 3, 15), words.places({"linkedin_de": "linkedin"}))
+    assert year is not None
+    calm, busy = year.blocks
+    assert (calm.name, calm.state, calm.height) == ("calm", "now", 20.0)
+    assert (busy.name, busy.state, busy.height) == ("busy", "next", 100.0)
+    assert calm.dates == "1 Mar to 31 Mar" and calm.places == ["LinkedIn"]
+    assert busy.per_week == "4 posts and 1 email"
+    assert calm.left == 0 and busy.left == calm.width and round(calm.width + busy.width) == 100
+    assert [name for _, name in year.months] == ["Mar", "Apr"]
+    assert year.flags[0].title == "site added day" and not year.flags[0].past
+    assert skyline(SeasonPlan(campaign="Empty"), date(2027, 3, 15), str) is None

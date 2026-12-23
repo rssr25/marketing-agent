@@ -30,7 +30,8 @@ llm:
       type: fake
     # claude:
     #   type: anthropic
-    #   model: claude-sonnet-5-5
+    #   model: claude-opus-5-6
+    #   max_tokens: 16000 # its thinking counts as well
     #   api_key: ${ANTHROPIC_API_KEY}
     # local:
     #   type: openai_compatible

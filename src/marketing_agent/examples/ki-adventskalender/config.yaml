@@ -29,7 +29,8 @@ llm:
   providers:
     claude:
       type: anthropic
-      model: claude-sonnet-5-5
+      model: claude-opus-5-6
+      max_tokens: 16000 # its thinking counts as well
       api_key: ${ANTHROPIC_API_KEY}
     # A local or EU-hosted model also works, e.g. through an OpenAI-compatible endpoint:
     # local:

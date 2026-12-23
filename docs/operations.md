@@ -38,7 +38,8 @@ Back up the database daily. It holds the audit log, consent records and the publ
 ## Monitoring
 
 - `GET /healthz` returns status, version and whether publishing is paused.
-- The Jobs page and `job_runs` table show every run with its summary or error.
+- The dashboard's Team page shows each job's last run, its next one and any error; the `job_runs` table keeps
+  every run.
 - Set `MA_LOG_JSON=1` for JSON logs.
 - Route `failed` and `needs_attention` events to a notifier someone watches.
 
@@ -60,5 +61,5 @@ marketing-agent doctor
 
 ## Emergencies
 
-`marketing-agent pause` (or "Pause all publishing" in the dashboard) stops the Publisher immediately. Scheduled
+`marketing-agent pause` (or "Pause everything" in the dashboard) stops the Publisher immediately. Scheduled
 items stay scheduled; nothing is lost. An admin resumes with `marketing-agent resume`.

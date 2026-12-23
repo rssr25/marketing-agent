@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import datetime as dt
 import re
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from marketing_agent.text import slug
 
@@ -71,8 +71,13 @@ class FAQEntry(BaseModel):
 
 class Question(BaseModel):
     id: str = Field(description="short snake_case id")
-    question: str
-    why: str = Field(default="", description="What the answer changes in the marketing")
+    question: str = Field(
+        description="one question as you would ask it across the table: at most twenty words, no brackets"
+    )
+    why: str = Field(
+        default="",
+        description="What the answer changes in the marketing, in a sentence; examples of an answer go here",
+    )
     priority: int = Field(
         default=2, ge=1, le=3, description="1: the plan would be guesswork without it; 3: nice to know"
     )
@@ -219,6 +224,11 @@ class Need(BaseModel):
 
 
 class MarketingPlan(BaseModel):
+    headline: str = Field(
+        default="",
+        description="The whole plan in one plain sentence of at most twelve words, as you would say it to "
+        "the team",
+    )
     strategy: str = Field(
         default="",
         description="Markdown, a few paragraphs: which audiences first and why, the main bets, what not "
@@ -265,7 +275,10 @@ _CHANNEL_WORDS = {
 
 
 class PlannedMessage(BaseModel):
-    when: str = Field(description="when it goes out, counted from the trigger, e.g. 'day 3'")
+    when: str = Field(
+        description="when it goes out, in a few plain words without names of events, e.g. 'three days after "
+        "signing up'"
+    )
     says: str = Field(description="what the message gives the person, in a sentence")
 
 
@@ -288,7 +301,9 @@ class RetentionProgram(BaseModel):
     stage: str = Field(default="", description="the stage it serves, named as in stages")
     need: str = Field(default="", description="What the person needs at that moment, from their side")
     trigger: str = Field(
-        default="", description="When it goes out, in terms of what the product records or a date"
+        default="",
+        description="What has happened, or not happened, when it goes out, or a date; in plain words, the "
+        "names of events belong into events",
     )
     events: list[str] = Field(
         default_factory=list,
@@ -315,7 +330,9 @@ class RetentionProgram(BaseModel):
     consent: str = Field(
         default="", description="A message the service needs in order to work, or the opt-in it relies on"
     )
-    hypothesis: str = Field(default="", description="If we ..., then ..., because ...")
+    hypothesis: str = Field(
+        default="", description="If we ..., then ..., because ...; in plain words, without names of events"
+    )
     metric: str = Field(
         default="", description="The one number that shows whether it works, and over what time"
     )
@@ -347,6 +364,11 @@ class Rejected(BaseModel):
 
 
 class RetentionStrategy(BaseModel):
+    headline: str = Field(
+        default="",
+        description="The decision in one plain sentence of at most twelve words, as you would say it to the "
+        "team",
+    )
     retained: str = Field(
         default="",
         description="Markdown: what a retained user means here, for each audience that matters, and the "
@@ -400,10 +422,20 @@ class Answer(BaseModel):
     question: str
     answer: str = ""
     skipped: bool = False
+    worked_in: bool = Field(default=False, description="the profile says what this answer says")
+
+
+class FoundLook(BaseModel):
+    """What the website shows of the brand: a first guess that the person confirms or changes."""
+
+    colors: list[str] = Field(default_factory=list, description="hex codes, the likeliest main colour first")
+    fonts: list[str] = Field(default_factory=list)
+    logos: list[str] = Field(default_factory=list, description="https addresses of images mail programs show")
+    notes: list[str] = Field(default_factory=list)
 
 
 class BrandKit(BaseModel):
-    provided: bool | None = Field(default=None, description="None until asked; False when there is no kit")
+    provided: bool | None = Field(default=None, description="None until asked; False without a brand")
     colors: list[str] = Field(default_factory=list)
     fonts: list[str] = Field(default_factory=list)
     files: list[str] = Field(default_factory=list)
@@ -411,39 +443,102 @@ class BrandKit(BaseModel):
     logo_url: str = Field(default="", description="https address of the logo, where mail clients can load it")
 
 
+# The interview's pages in order. The language model is asked for in between, when it is first needed.
+Step = Literal["product", "model", "questions", "look", "plan", "keep", "start"]
+# What the team does in the background, each with one call to the model.
+Job = Literal["read", "answers", "plan", "retention"]
+ROUNDS = 2  # the questions, and once more what the answers opened
+
+
 class OnboardingState(BaseModel):
-    version: int = 1
+    """Everything the interview knows. Both sides read from it what is next: :meth:`step` for the person,
+    :meth:`todo` for the team."""
+
+    version: int = 2
     model: ModelChoice | None = None
     description: str = ""
     website: str = ""
     repository: str = ""
     documents: list[str] = Field(default_factory=list)
+    read_again: bool = Field(default=False, description="the sources are to be read again")
     sources: list[SourceRecord] = Field(default_factory=list)
     skipped: list[str] = Field(default_factory=list)
+    found: FoundLook = Field(default_factory=FoundLook)
     profile: ProductProfile | None = None
+    understood: bool = Field(default=False, description="the person has seen what was understood so far")
     answers: list[Answer] = Field(default_factory=list)
+    rounds: int = Field(default=0, description="how often answers were worked in")
+    enough: bool = Field(default=False, description="the person wants no more questions")
     interview_done: bool = False
     brand: BrandKit = Field(default_factory=BrandKit)
     plan: MarketingPlan | None = None
+    plan_wish: str = Field(default="", description="what the plan is still to be changed for")
     plan_feedback: list[str] = Field(default_factory=list)
+    plan_agreed: bool = False
     retention: RetentionStrategy | None = None
+    retention_wish: str = ""
     retention_feedback: list[str] = Field(default_factory=list)
+    retention_agreed: bool = False
     created: list[str] = Field(default_factory=list)
+    took: dict[str, float] = Field(default_factory=dict, description="seconds the model last needed, by job")
 
-    def step(self) -> str:
-        """The first step that still needs the person."""
+    @model_validator(mode="before")
+    @classmethod
+    def _from_version_1(cls, data: Any) -> Any:
+        """Version 1 worked every answer in at once and had no separate OK for the plans."""
+        if not isinstance(data, dict) or data.get("version", 2) != 1:
+            return data
+        answers = [{**a, "worked_in": True} for a in data.get("answers") or []]
+        agreed = data.get("plan") is not None and data.get("retention") is not None
+        return {
+            **data,
+            "version": 2,
+            "answers": answers,
+            "understood": True,
+            "rounds": 1,
+            "plan_agreed": agreed,
+            "retention_agreed": agreed,
+        }
+
+    def has_sources(self) -> bool:
+        return bool(self.description or self.website or self.repository or self.documents)
+
+    def to_ask(self) -> list[Question]:
+        """The questions that were neither answered nor skipped."""
+        settled = {a.question_id for a in self.answers}
+        questions = self.profile.open_questions if self.profile else []
+        return [q for q in questions if q.id not in settled]
+
+    def step(self) -> Step:
+        """The page that needs the person next."""
+        if not self.has_sources() and self.profile is None:
+            return "product"
         if self.model is None:
             return "model"
-        if self.profile is None:
-            return "sources"
+        if self.profile is None or self.read_again:
+            return "product"
         if not self.interview_done:
-            return "interview"
+            return "questions"
         if self.brand.provided is None:
-            return "brand"
-        if self.plan is None:
+            return "look"
+        if not self.plan_agreed:
             return "plan"
-        if self.retention is None:
+        if not self.retention_agreed:
+            return "keep"
+        return "start"
+
+    def todo(self) -> Job | None:
+        """What the team can do now without the person."""
+        if self.model is None:
+            return None
+        if self.profile is None or self.read_again:
+            return "read" if self.has_sources() else None
+        if not self.interview_done:
+            return None
+        if any(not (a.worked_in or a.skipped) for a in self.answers):
+            return "answers"
+        if self.plan is None or self.plan_wish:
+            return "plan"
+        if self.retention is None or self.retention_wish:
             return "retention"
-        if not self.created:
-            return "review"
-        return "done"
+        return None

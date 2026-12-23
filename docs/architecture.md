@@ -4,7 +4,7 @@
 
 | Component | Module | Role |
 | --- | --- | --- |
-| Onboarding | `onboarding/` | Guided interview (`marketing-agent onboard`): reads the product's sources, asks, drafts the plan and the retention strategy, writes the project files after review. Model only, no adapters. |
+| Onboarding | `onboarding/` | The interview (`marketing-agent onboard`): reads the product's sources and look, asks, drafts the plan and the retention strategy in the background, writes the project files. Model only, no adapters. |
 | Knowledge base | `knowledge.py` | Facts, voice, FAQ, claims, assets. Read-only for agents; people edit it, ideally in git. |
 | Season plan | `season.py` | Phases with goals and weekly budgets, dated moments, metric triggers. |
 | Retention programs | `retention.py` | Messages the product sends to people who already use it (`retention.yaml`); each becomes a template item. |
@@ -19,7 +19,8 @@
 | Analyst | `agents/analyst.py` | Weekly report from signals, measurement results and the publishing history. |
 | Scout | `agents/scout.py` | Web search for channels and partners; proposes candidates only. |
 | Pipeline | `pipeline.py` | Jobs with lease locks and run records; the write-check-rewrite loop. |
-| Dashboard | `web/` | FastAPI + server-rendered pages; Slack interactivity; unsubscribe endpoint. |
+| Dashboard | `web/` | FastAPI + server-rendered pages: Today, Plan, Results, Team and the log; Slack interactivity; unsubscribe endpoint. |
+| Serving | `serving.py` | The dashboard with its timetable (`serve`), and the hand-over from the interview to the dashboard at the same address (`onboard`). |
 | CLI | `cli.py` | Setup, jobs, decisions, contacts, kill switch, demo. |
 
 ## Item lifecycle

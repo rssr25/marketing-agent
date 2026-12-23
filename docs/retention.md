@@ -34,8 +34,8 @@ approved, it replaces the earlier one in the product. A template a person reject
 its program or message changes. `active: false` stops new drafts and cancels the open ones. It does not take
 back a template the product already has: tell the product team to stop the program as well.
 
-`serve` reads `retention.yaml` when it starts, so restart it after a change; `marketing-agent run <job>` reads
-the file on every run.
+Every job reads `retention.yaml` again when it has changed, so a change counts from the next job on. A file that
+is not valid stops the job with an error, and the dashboard keeps the last valid version.
 
 ## `retention.yaml`
 

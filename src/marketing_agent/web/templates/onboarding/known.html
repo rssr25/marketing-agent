@@ -1,0 +1,43 @@
+{% extends "onboarding/base.html" %}
+{% set p = state.profile %}
+{% set name = p.name or 'your product' %}
+{% block title %}{{ name }}{% endblock %}
+{% block content %}
+<section class="desk">
+  <h1 class="say smaller-say">{{ 'What I know about' if told is defined else 'So this is' }} {{ name }}</h1>
+  <p class="under">{{ p.one_liner or p.description }}</p>
+  <div class="review draft">
+    <div class="known">
+      {% if p.usage.value %}<h2>What people get from it</h2><p>{{ p.usage.value | plain | full }}</p>{% endif %}
+      <h2>Who it is for</h2>
+      <ul class="lines">{% for a in p.audiences %}<li><b>{{ a.name }}</b> <span>{{ (a.message or a.who) | full }}{% if a.minors %} Some of them are under 16: no email, push notification or SMS ever goes to them.{% endif %}</span></li>
+        {% else %}<li>I do not know yet.</li>{% endfor %}</ul>
+      <h2>What you want to reach</h2>
+      {% if p.goals %}<ul>{% for g in p.goals %}<li>{{ g }}</li>{% endfor %}</ul>{% else %}<p>I do not know yet{{ ', so I ask' if state.to_ask() }}.</p>{% endif %}
+      {% if told %}
+      <h2>What you told me</h2>
+      <ul class="lines">{% for a in told %}<li><b>{{ a.question }}</b> <span>{{ a.answer }}</span></li>{% endfor %}</ul>
+      {% endif %}
+      <details class="needs"><summary>{{ words.count(p.facts | length, 'fact') }} I may use in texts</summary>
+        <ul class="lines">{% for f in p.facts %}<li>{{ f.text }}{% if f.source %} <span>{{ f.source }}</span>{% endif %}</li>{% endfor %}</ul></details>
+      <details class="needs"><summary>Dates, links and how it speaks</summary>
+        {% if p.dates %}<h3>Dates</h3><ul class="lines">{% for d in p.dates %}<li>{{ d.date.day }} {{ d.date.strftime('%B %Y') }} <span>{{ d.what or d.key | plain }}</span></li>{% endfor %}</ul>{% endif %}
+        {% if p.links %}<h3>Links</h3><ul class="lines">{% for key, url in p.links.items() %}<li>{{ key | plain | sentence }} <span>{{ url }}</span></li>{% endfor %}</ul>{% endif %}
+        {% if p.voice %}<h3>How it speaks</h3><div class="document">{{ p.voice | markdown | safe }}</div>{% endif %}</details>
+    </div>
+    <aside class="verdict">
+      <h2>{{ 'Anything to add?' if told is defined else 'Did I get that right?' }}</h2>
+      <div class="acts"><form method="post" action="/questions">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label for="answer">{{ 'What is new, wrong or missing' if told is defined else 'What is wrong or missing' }}</label>
+        <textarea id="answer" name="answer" rows="5"{% if told is defined %} required{% endif %}></textarea>
+        {% if told is defined %}<button class="big second" name="action" value="add">Add it{% if state.plan %} and change the plan{% endif %}</button>
+        {% else %}<button class="ok" name="action" value="understood">{% set n = state.to_ask() | length %}{{ 'Go on to ' ~ words.count(n, 'question') if n else 'Go on' }}</button>{% endif %}
+      </form></div>
+      {% if told is not defined %}<p class="fine"><a href="/product">Give me something else to read</a></p>
+      {% if state.skipped %}<details class="plain"><summary>What I could not read, or left out</summary><ul>{% for s in state.skipped %}<li>{{ s }}</li>{% endfor %}</ul></details>{% endif %}{% endif %}
+      {% include "onboarding/_meanwhile.html" %}
+    </aside>
+  </div>
+</section>
+{% endblock %}

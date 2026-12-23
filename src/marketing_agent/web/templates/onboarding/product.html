@@ -1,0 +1,45 @@
+{% extends "onboarding/base.html" %}
+{% block title %}What are we marketing?{% endblock %}
+{% block content %}
+<section class="desk">
+  <h1 class="say">What are we marketing?</h1>
+  <p class="under">Tell me as you would tell a new colleague. The more I can read, the less I have to ask.</p>
+  {% if problem %}
+  <div class="stop" role="alert"><p><b>I could not read that.</b> {{ problem }}</p>
+    {% if state.profile and state.read_again %}<form method="post" action="/product"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="keep">Go on with what I knew before</button></form>{% endif %}</div>
+  {% endif %}
+  <form method="post" action="/product" enctype="multipart/form-data">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="halves tell">
+      <div>
+        <label for="description">In your own words</label>
+        <textarea id="description" name="description" rows="12" autofocus>{{ state.description }}</textarea>
+        <p class="hint">What it is, who it is for, what you want to reach. Rough notes will do.</p>
+      </div>
+      <div>
+        <label for="website">Its website</label>
+        <input type="text" inputmode="url" id="website" name="website" value="{{ state.website }}" placeholder="example.org" autocapitalize="none" spellcheck="false">
+        <p class="hint">I read up to twelve pages, and pick up your colours, your font and your logo.</p>
+        <label for="documents">Documents</label>
+        {% for name in state.documents %}<label class="tick"><input type="checkbox" name="remove" value="{{ name }}"> {{ name }}: leave it out</label>{% endfor %}
+        <input type="file" id="documents" name="documents" multiple accept="{{ document_types | join(',') }}">
+        <p class="hint">A pitch, a flyer, a concept: anything you would hand to a new colleague.</p>
+        <details{% if state.repository %} open{% endif %}><summary>It is software, and you may read its code</summary>
+          <label for="repository">Folder or git address</label>
+          <input type="text" id="repository" name="repository" value="{{ state.repository }}" autocapitalize="none" spellcheck="false">
+          <p class="hint">I read what is written for people, and how the data is built. I run nothing, and leave folders alone that usually hold records about people.</p>
+        </details>
+      </div>
+    </div>
+    <button class="ok">{{ 'Read it again' if state.profile else 'Read it' }}</button>
+  </form>
+  <p class="fine">Leave out lists of customers and anything about single persons. What I read goes to the language model you choose, and nowhere else.</p>
+  {% if state.profile %}<p class="fine">Reading again starts over: new questions, a new plan. What you have stays until the new one is there.</p>{% endif %}
+  {% if state.sources %}
+  <details class="needs"><summary>What I have read</summary>
+    <ul class="lines">{% for s in state.sources %}<li>{{ s.title or s.ref }}{% if s.title and s.ref != s.title %} <span>{{ s.ref }}</span>{% endif %}</li>{% endfor %}</ul>
+    {% if state.skipped %}<h3>What I left out</h3><ul class="lines">{% for s in state.skipped %}<li><span>{{ s }}</span></li>{% endfor %}</ul>{% endif %}
+  </details>
+  {% endif %}
+</section>
+{% endblock %}

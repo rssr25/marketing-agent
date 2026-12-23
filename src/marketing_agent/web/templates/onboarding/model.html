@@ -1,33 +1,43 @@
 {% extends "onboarding/base.html" %}
-{% block title %}Model{% endblock %}
+{% set chosen = choice.provider if choice else 'openrouter' %}
+{% block title %}Who does the thinking?{% endblock %}
+{% macro service(id, name, what) %}<input type="radio" name="provider" id="{{ id }}" value="{{ id }}"{% if id == chosen %} checked{% endif %}>
+    <label for="{{ id }}"><b>{{ name }}</b> {{ what }}</label>{% endmacro %}
+{% macro key(id) %}<label for="{{ id }}_key">Your key{% if id == 'openai_compatible' %}, if it wants one{% endif %}</label>
+      <input type="password" id="{{ id }}_key" name="{{ id }}_key" autocomplete="off"{% if has_key[id] %} placeholder="Leave this empty to keep the one you gave"{% endif %}>{% endmacro %}
+{% macro model(id, value, hint) %}<label for="{{ id }}_model">Model</label>
+      {% if offered and offered | length <= 60 and chosen == id %}<select id="{{ id }}_model" name="{{ id }}_model" autofocus>{% for m in offered %}<option>{{ m }}</option>{% endfor %}</select>
+      {% else %}<input type="text" id="{{ id }}_model" name="{{ id }}_model" value="{{ value }}" autocapitalize="none" spellcheck="false"{% if offered and chosen == id %} list="offered" autofocus{% endif %}>
+      <p class="hint">{{ hint }}</p>{% endif %}{% endmacro %}
 {% block content %}
-{% set c = choice or state.model %}
-<h1>Which language model should the team work with?</h1>
-<p>The agents plan, write and check with it, starting with this interview. Everything you give in the next steps
-is sent to it. The key is saved in <code>.env</code> in the project folder, readable only by you.</p>
-<form method="post" action="/model" class="panel">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <label class="choice"><input type="radio" name="provider" value="openrouter" {% if not c or c.provider == 'openrouter' %}checked{% endif %}>
-    <span><strong>OpenRouter</strong>: one key for models from many vendors{% if has_key.openrouter %} <span class="chip">key saved</span>{% endif %}</span></label>
-  <label class="choice"><input type="radio" name="provider" value="anthropic" {% if c and c.provider == 'anthropic' %}checked{% endif %}>
-    <span><strong>Anthropic</strong>{% if has_key.anthropic %} <span class="chip">key saved</span>{% endif %}</span></label>
-  <label class="choice"><input type="radio" name="provider" value="openai_compatible" {% if c and c.provider == 'openai_compatible' %}checked{% endif %}>
-    <span><strong>Another OpenAI-compatible service</strong>: Ollama, vLLM, LM Studio, Azure OpenAI, ...{% if has_key.openai_compatible %} <span class="chip">key saved</span>{% endif %}</span></label>
-  <label class="choice"><input type="radio" name="provider" value="offline" {% if c and c.provider == 'offline' %}checked{% endif %}>
-    <span><strong>Offline trial</strong>: placeholder answers without a network, to see how the steps work</span></label>
-
-  <label for="model">Model id, as your provider lists it</label>
-  <input type="text" id="model" name="model" value="{{ c.model if c else '' }}" autocomplete="off">
-  <label for="base_url">Address of the service (only for OpenAI-compatible services)</label>
-  <input type="text" id="base_url" name="base_url" value="{{ c.base_url if c else '' }}" placeholder="http://localhost:11434/v1">
-  <label for="api_key">API key (leave empty to keep a saved key)</label>
-  <input type="password" id="api_key" name="api_key" autocomplete="off">
-  <label for="max_tokens">Longest reply, in tokens</label>
-  <input type="number" id="max_tokens" name="max_tokens" min="1000" max="200000" step="1000"
-         value="{{ c.max_tokens if c else 24000 }}">
-  <p class="small muted">Reasoning models count their thinking against this. If a step stops because the reply
-  was cut off at the limit, raise it here. The project keeps the same limit.</p>
-  <p><button class="primary">Save and test</button></p>
-  <p class="small muted">The test sends one short request to the model.</p>
-</form>
+<section class="desk">
+  <h1 class="say">Who does the thinking?</h1>
+  <p class="under">Your team reads, plans and writes with a language model. It runs at a service that you choose and pay. Your key stays in this folder.</p>
+  {% if problem %}<div class="stop" role="alert"><p><b>That did not work.</b> {{ problem }}</p></div>
+  {% elif offered %}<div class="look" role="status"><p><b>Connected.</b> Now choose one of the {{ offered | length }} models it offers. Take a strong one: what it writes goes out in your name.</p></div>{% endif %}
+  <form method="post" action="/model" class="minds" data-busy="Trying it out">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="mind">{{ service('openrouter', 'OpenRouter', 'One account for nearly every model there is. The easiest start.') }}
+      <div class="fields">{{ key('openrouter') }}
+      <p class="hint"><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get a key</a></p>
+      {{ model('openrouter', choice.model if chosen == 'openrouter' and choice else '', 'Start to type, for example claude or mistral, and pick one.' if offered else 'Leave it empty to see what there is.') }}</div></div>
+    <div class="mind">{{ service('anthropic', 'Anthropic', 'Claude, straight from the company that makes it.') }}
+      <div class="fields">{{ key('anthropic') }}
+      <p class="hint"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key</a></p>
+      {{ model('anthropic', (choice.model if chosen == 'anthropic' and choice else '') or claude, 'This one is a good choice. Empty the field to see the others.') }}</div></div>
+    <div class="mind">{{ service('openai_compatible', 'Another service, or your own server', 'Your university, your company, or a model on this computer (Ollama, vLLM, LM Studio).') }}
+      <div class="fields"><label for="openai_compatible_url">Its address</label>
+      <input type="text" inputmode="url" id="openai_compatible_url" name="openai_compatible_url" value="{{ choice.base_url if chosen == 'openai_compatible' and choice else '' }}" placeholder="https://models.example.org/v1" autocapitalize="none" spellcheck="false">
+      <p class="hint">Any service with the same interface as OpenAI's will do.</p>
+      {{ key('openai_compatible') }}
+      {{ model('openai_compatible', choice.model if chosen == 'openai_compatible' and choice else '', 'Leave it empty to see what there is.') }}</div></div>
+    <div class="mind">{{ service('offline', 'None yet', 'Just show me around, with placeholders instead of real texts.') }}</div>
+    <details><summary>If replies get cut off</summary>
+      <label for="max_tokens">Longest reply, in tokens</label>
+      <input type="number" id="max_tokens" name="max_tokens" min="1000" max="200000" step="1000" value="{{ choice.max_tokens if choice else 24000 }}">
+      <p class="hint">Models that think before they answer need more: their thinking counts as well.</p></details>
+    <button class="ok">{{ 'Use this one' if offered else 'Connect' }}</button>
+    {% if offered %}<datalist id="offered">{% for m in offered %}<option value="{{ m }}">{% endfor %}</datalist>{% endif %}
+  </form>
+</section>
 {% endblock %}

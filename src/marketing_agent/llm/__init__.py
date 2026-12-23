@@ -33,6 +33,23 @@ class LLMResponse:
     output_tokens: int | None = None
 
 
+_IN_WORDS = {
+    401: "the service of the language model does not accept the key",
+    402: "the account at the service of the language model has no credit left",
+    403: "the service of the language model does not let this key use the model",
+    404: "the service does not know this model, or its address is wrong",
+    429: "the service of the language model asks for a pause: too many requests, or the quota is used up",
+}
+
+
+def plain_error(exc: LLMError) -> str:
+    """What went wrong with the model, in words, with the technical message in brackets."""
+    words = _IN_WORDS.get(exc.status or 0)
+    if words is None and (exc.status or 0) >= 500:
+        words = "the service of the language model does not work right now; try again in a few minutes"
+    return f"{words} ({exc})" if words else str(exc)
+
+
 class LLMProvider(ABC):
     """Implement :meth:`complete`; everything else is shared."""
 
@@ -59,7 +76,11 @@ class LLMProvider(ABC):
         except ReplyCutOff:
             return []  # it answered, so key and model work; a reasoning model thinks past 16 tokens
         except LLMError as exc:
-            return [str(exc)]
+            return [plain_error(exc)]
+        return []
+
+    def models(self) -> list[str]:
+        """The ids of the models this key may use, or nothing when the service keeps no list of them."""
         return []
 
 

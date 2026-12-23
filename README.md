@@ -1,13 +1,13 @@
 # marketing-agent
 
-Self-hosted marketing automation for small teams. AI agents watch your numbers, plan the next days, write
-posts and email campaigns from your own knowledge base, and check every draft. People approve anything that
-leaves the building, with one click in Slack, Teams, email or the dashboard. Adapters publish to whatever
-email provider and social networks you already use.
+A marketing team for products that do not have one. AI agents learn your product, plan the year, write posts
+and emails from your own facts, and check every draft. A person says OK to whatever goes out, with one click in
+the dashboard, Slack, Teams or an email. Adapters publish through the email provider and social networks you
+already use. You host it yourself.
 
-It was built for the [KI-Adventskalender](https://ki-adventskalender.de), a small research team's free AI
-advent calendar for schools, and works for any organisation with the same problem: real marketing work,
-no marketing department.
+It is not made for one kind of product: an interview in your browser learns yours. The project began with the
+[KI-Adventskalender](https://ki-adventskalender.de), a small research team's free AI advent calendar for schools,
+which is included as an example.
 
 ```
  Signals ─┐
@@ -21,12 +21,11 @@ no marketing department.
 
 ## What it does
 
-- **Learns the product** in a guided interview: it reads your description, website, code repository and
-  documents, asks about what they do not say, takes your brand kit, and drafts a twelve-month plan in which every
-  channel, phase and dated moment has a reason. It then decides how the product keeps the people who use it:
-  which few messages would help them, which problems the product should fix instead, and how each program's
-  effect is measured. It writes the project files and a checklist of what it still needs from you
-  ([docs/onboarding.md](docs/onboarding.md)).
+- **Learns the product** in an interview: it reads your description, website, documents and code, asks about
+  what they do not say, picks up your look, and drafts a twelve-month plan in which every channel, phase and
+  dated moment has a reason. It then decides how the product keeps the people who use it: which few messages
+  would help them, which problems the product should fix instead, and how each program's effect is measured. You
+  change both plans in your own words until they are right ([docs/onboarding.md](docs/onboarding.md)).
 - **Plans** from a season plan (phases, weekly budgets, dated moments) and data-driven triggers, then asks a
   model to fill the remaining budget with proposals that each carry a reason.
 - **Writes** in every configured language from a knowledge base people own (facts, voice guide, FAQ,
@@ -51,6 +50,17 @@ no marketing department.
   report shows the results and the planner uses them.
 - **Scouts** for listings, associations, newsletters, events and partners where your audience is, for people
   to follow up on.
+
+## The dashboard
+
+Four pages, each with one question:
+
+- **Today:** what needs you now? You see each message as its reader will, with the decision beside it: say OK,
+  change it, ask for a change, move it, or keep it from going out. An OK can be taken back until the message is
+  sent. Below is what goes out in the next two weeks.
+- **Plan:** what happens this year, and why?
+- **Results:** what did it bring, and which post or email brought it?
+- **Team:** who is working on what, what is it connected to, and what does it still need from you?
 
 ## Safety model
 
@@ -88,20 +98,23 @@ Requires Python 3.11+.
 
 ```bash
 pip install git+https://github.com/rssr25/marketing-agent
-marketing-agent demo                 # full offline cycle: plan, write, check, approve, publish to files
-
-marketing-agent onboard my-project   # guided interview in the browser that writes the project for you
-# or start from an example instead:
-marketing-agent init my-project      # quickstart example; or: --example ki-adventskalender
-cd my-project
-marketing-agent doctor
-marketing-agent db upgrade
-marketing-agent serve                # dashboard on http://127.0.0.1:8765 plus the job scheduler
+marketing-agent onboard my-product
 ```
 
-The quickstart runs without any accounts: a deterministic offline model and console channels that write to
-`./data/outbox`. To go live, set a real model under `llm`, switch channels from `type: console` to their
-provider, add credentials to `.env`, and run `marketing-agent doctor --online`.
+That opens the interview at http://127.0.0.1:8765. At its end the team starts to work, and its dashboard takes the
+interview's place. Later, `marketing-agent -c my-product/config.yaml serve` starts the dashboard and the timetable.
+
+You need no accounts to begin: posts and emails are written to files in `my-product/data/outbox`. To go live,
+switch channels from `type: console` to their provider in `config.yaml`, add credentials to `.env`, and run
+`marketing-agent doctor --online`.
+
+To look around first, without a language model:
+
+```bash
+marketing-agent demo                 # one full cycle on this computer: plan, write, check, approve, publish to files
+marketing-agent init my-example      # a finished example project; or: --example ki-adventskalender
+marketing-agent -c my-example/config.yaml serve
+```
 
 With Docker: put your project in `./project` and run `docker compose up -d --build`.
 
@@ -113,13 +126,13 @@ marketing-agent run analyst          # weekly report now
 marketing-agent items list --status pending_approval
 marketing-agent approve 3f2a --as ana@example.org
 marketing-agent pause                # kill switch
-marketing-agent contacts import list.csv --audience teachers --consent-source "registration form 2027"
+marketing-agent contacts import list.csv --audience customers --consent-source "newsletter form 2027"
 marketing-agent hash-password        # for auth.users[].password_hash
 ```
 
 ## Documentation
 
-- [Onboarding](docs/onboarding.md): the guided interview that sets up a project
+- [Onboarding](docs/onboarding.md): the interview that sets up a project
 - [Architecture](docs/architecture.md): components, item lifecycle, data model
 - [Configuration](docs/configuration.md): every section of `config.yaml`, knowledge base and season plan
 - [Adapters](docs/adapters.md): provider notes and how to write your own

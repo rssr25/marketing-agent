@@ -10,6 +10,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -148,19 +149,38 @@ def onboard(
     directory: Annotated[Path, typer.Argument(help="The project folder to set up")] = Path("."),
     host: Annotated[str, typer.Option(help="Only localhost addresses are allowed")] = "127.0.0.1",
     port: Annotated[int, typer.Option(envvar="MA_PORT")] = 8765,
+    browser: Annotated[bool, typer.Option(help="Open the interview in your browser")] = True,
+    scheduler: Annotated[bool, typer.Option(help="Run scheduled jobs once the team has started")] = True,
 ) -> None:
-    """Set up a project through a guided interview in the browser: the product, the plan, what is needed."""
+    """Set up a project through an interview in the browser, then start its team and dashboard there."""
+    import threading
+    import webbrowser
+
     import uvicorn
 
-    from marketing_agent.onboarding.web import create_onboarding_app
+    from marketing_agent.serving import FrontDoor
     from marketing_agent.web.auth import LOCAL_ADDRESSES
 
     if host not in LOCAL_ADDRESSES:
         _fail(ValueError("onboarding has no sign-in, so it only listens on localhost"))
     directory.mkdir(parents=True, exist_ok=True)
-    web = create_onboarding_app(directory)
-    typer.echo(f"Open http://{'[::1]' if host == '::1' else host}:{port}/ in your browser. Ctrl+C stops it.")
-    uvicorn.run(web, host=host, port=port, log_level="warning")
+    url = f"http://{'[::1]' if host == '::1' else host}:{port}"
+    door = FrontDoor(directory, base_url=url, scheduler=scheduler)
+    server = uvicorn.Server(uvicorn.Config(door, host=host, port=port, log_level="warning"))
+
+    def open_browser() -> None:
+        while not (server.started or server.should_exit):
+            time.sleep(0.05)
+        if server.started:
+            webbrowser.open(url)
+
+    typer.echo(f"The interview is at {url}. Leave this window open; Ctrl+C stops it, and nothing is lost.")
+    if browser:
+        threading.Thread(target=open_browser, daemon=True).start()
+    try:
+        server.run()
+    finally:
+        door.close()
 
 
 @app.command()
@@ -282,26 +302,25 @@ def serve(
     """Run the dashboard (and, by default, the job scheduler)."""
     import uvicorn
 
-    from marketing_agent.pipeline import Pipeline
-    from marketing_agent.scheduler import build_scheduler
-    from marketing_agent.web.app import create_app
+    from marketing_agent.serving import Dashboard
     from marketing_agent.web.auth import LOCAL_ADDRESSES
 
     instance = _app(ctx)
     if instance.cfg.auth.mode == "none" and host not in LOCAL_ADDRESSES:
         _fail(ValueError("auth.mode 'none' is only allowed when binding to localhost"))
-    instance.db.upgrade()
-    pipeline = Pipeline(instance)
-    web = create_app(instance, pipeline, on_timer=scheduler)
-    sched = build_scheduler(pipeline) if scheduler else None
-    if sched:
-        sched.start()
+    dashboard = Dashboard(instance, scheduler=scheduler)
+    dashboard.start()
     try:
-        uvicorn.run(web, host=host, port=port, proxy_headers=True, forwarded_allow_ips="*", log_level="info")
+        uvicorn.run(
+            dashboard.web,
+            host=host,
+            port=port,
+            proxy_headers=True,
+            forwarded_allow_ips="*",
+            log_level="info",
+        )
     finally:
-        if sched:
-            sched.shutdown(wait=False)
-        instance.close()
+        dashboard.close()
 
 
 @app.command()

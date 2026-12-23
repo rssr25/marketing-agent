@@ -1,6 +1,9 @@
 {% extends "onboarding/base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<h1>{{ title }}</h1>
-<div class="panel"><p>{{ message }}</p><p><a href="/">Back to the current step</a></p></div>
+<section class="desk">
+  <h1 class="say smaller-say">{{ title }}</h1>
+  <p class="under">{{ message }}</p>
+  <p class="under"><a href="/">Back to the interview</a></p>
+</section>
 {% endblock %}

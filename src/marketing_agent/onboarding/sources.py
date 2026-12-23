@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import zipfile
 from collections import deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
@@ -31,12 +31,15 @@ import httpx
 
 from marketing_agent.errors import OnboardingError
 from marketing_agent.http import make_client
+from marketing_agent.onboarding.look import find_look
+from marketing_agent.onboarding.models import FoundLook
 
 SourceKind = Literal["description", "website", "repository", "document"]
 
 ROBOTS_AGENT = "marketing-agent"
 MAX_PAGES = 12
 MAX_PAGE_BYTES = 2_000_000
+MAX_STYLESHEET_BYTES = 1_500_000
 MAX_TEXT_CHARS = 15_000
 MAX_DOCUMENT_CHARS = 40_000
 MAX_REPO_CHARS = 150_000
@@ -65,6 +68,15 @@ class SourceText:
 class ReadResult:
     texts: list[SourceText] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
+    look: FoundLook = field(default_factory=FoundLook)
+
+
+# Hears about each text as it is read, so that a person can follow.
+Tell = Callable[[str], None]
+
+
+def _quiet(_line: str) -> None:
+    return
 
 
 def email_addresses(text: str) -> int:
@@ -224,16 +236,18 @@ def _fetch_html(client: httpx.Client, url: str, host: str | None) -> tuple[str, 
                 if resp.is_redirect:
                     target = urljoin(current, resp.headers.get("location", ""))
                     if not target.startswith(("https://", "http://")):
-                        raise OnboardingError(f"{current}: redirects to {target!r}, which is not a web page")
+                        raise OnboardingError(f"{current} leads to {target!r}, which is not a web page")
                     if host is not None and _host(target) != host:
-                        raise OnboardingError(f"{current}: redirects to another site ({target})")
+                        raise OnboardingError(f"{current} leads to another website ({target})")
                     current = _normalize(target)
                     continue
                 if resp.status_code >= 400:
-                    raise OnboardingError(f"{current}: HTTP {resp.status_code}")
+                    raise OnboardingError(_refused(current, resp.status_code))
                 content_type = resp.headers.get("content-type", "")
                 if "html" not in content_type.lower():
-                    raise OnboardingError(f"{current}: not a web page ({content_type or 'no content type'})")
+                    raise OnboardingError(
+                        f"{current} is not a web page but {content_type or 'something else'}"
+                    )
                 body = bytearray()
                 for chunk in resp.iter_bytes():
                     body.extend(chunk)
@@ -245,12 +259,59 @@ def _fetch_html(client: httpx.Client, url: str, host: str | None) -> tuple[str, 
                 except LookupError:
                     return current, raw.decode("utf-8", errors="replace")
         except httpx.HTTPError as exc:
-            raise OnboardingError(f"{current}: {exc.__class__.__name__}") from exc
-    raise OnboardingError(f"{url}: too many redirects")
+            raise OnboardingError(_unreachable(current, exc)) from exc
+    raise OnboardingError(f"{url} leads from one address to the next without an end")
 
 
-def read_website(url: str, *, client: httpx.Client | None = None, max_pages: int = MAX_PAGES) -> ReadResult:
-    """Read the start page and up to ``max_pages - 1`` pages of the same site, about and FAQ pages first.
+def _refused(url: str, status: int) -> str:
+    if status in (404, 410):
+        return f"there is no page at {url}"
+    if status in (401, 403, 429):
+        return (
+            f"{url} does not let me read it (HTTP {status}). Save its pages as PDF and add them as documents"
+        )
+    return f"{url} answers with an error (HTTP {status}). Try again later"
+
+
+def _unreachable(url: str, exc: httpx.HTTPError) -> str:
+    if isinstance(exc, httpx.TimeoutException):
+        return f"{url} takes too long to answer. Try again later"
+    if "certificate" in str(exc).lower():
+        return f"{url} cannot prove that it is the right website: its certificate is not valid"
+    if isinstance(exc, httpx.ConnectError):
+        return f"nothing answers at {url}. Is the address right?"
+    return f"I could not load {url} ({exc.__class__.__name__})"
+
+
+def _fetch_stylesheet(
+    client: httpx.Client, url: str, host: str, robots: RobotFileParser | None
+) -> str | None:
+    """A stylesheet the start page links to: from the same site, or by https from the host that serves it."""
+    target = _host(url)
+    public = "." in target and not re.fullmatch(r"[\d.]+|.*:.*", target)
+    if target != host and not (url.startswith("https://") and public):
+        return None
+    if target == host and robots is not None and not robots.can_fetch(ROBOTS_AGENT, url):
+        return None
+    try:
+        with client.stream("GET", url, headers={"Accept": "text/css"}) as resp:
+            if resp.status_code != 200 or "css" not in resp.headers.get("content-type", "").lower():
+                return None
+            body = bytearray()
+            for chunk in resp.iter_bytes():
+                body.extend(chunk)
+                if len(body) > MAX_STYLESHEET_BYTES:
+                    break
+            return bytes(body[:MAX_STYLESHEET_BYTES]).decode("utf-8", errors="replace")
+    except httpx.HTTPError:
+        return None  # the look is a first guess: it does without this file
+
+
+def read_website(
+    url: str, *, client: httpx.Client | None = None, max_pages: int = MAX_PAGES, tell: Tell = _quiet
+) -> ReadResult:
+    """Read the start page and up to ``max_pages - 1`` pages of the same site, about and FAQ pages first, and
+    how the start page looks.
 
     robots.txt is respected. The start page may redirect to another host (http to https, a www prefix); the
     pages after it must stay on the host the start page ended up on.
@@ -271,6 +332,7 @@ def read_website(url: str, *, client: httpx.Client | None = None, max_pages: int
         final, markup = _fetch_html(http, start, None)
         fetched = 1
         host = _host(final)
+        result.look = find_look(markup, final, lambda css: _fetch_stylesheet(http, css, host, robots))
         seen = {start, final}
         preferred: deque[str] = deque()
         others: deque[str] = deque()
@@ -279,6 +341,7 @@ def read_website(url: str, *, client: httpx.Client | None = None, max_pages: int
             page = html_to_text(markup)
             if page.text:
                 result.texts.append(SourceText("website", page_url, clip(page.text), page.title))
+                tell(page.title or page_url)
             if page.scripted:
                 result.skipped.append(
                     f"{page_url}: the page builds its content with JavaScript, so "
@@ -409,7 +472,7 @@ def _walk(root: Path, data_dirs: list[str]) -> Iterator[Path]:
                 yield path
 
 
-def _read_tree(root: Path) -> ReadResult:
+def _read_tree(root: Path, tell: Tell) -> ReadResult:
     ranked: list[tuple[int, int, str, Path]] = []
     data_dirs: list[str] = []
     for path in _walk(root, data_dirs):
@@ -447,6 +510,7 @@ def _read_tree(root: Path) -> ReadResult:
             continue
         text = clip(text, MAX_CODE_FILE_CHARS if is_code else MAX_TEXT_CHARS)
         result.texts.append(SourceText("repository", rel_path, text, title))
+        tell(rel_path)
         total += len(text)
         if is_code:
             code_total += len(text)
@@ -492,7 +556,7 @@ def _clone(url: str, target: Path) -> Path:
     return target
 
 
-def read_repository(location: str, workdir: Path) -> ReadResult:
+def read_repository(location: str, workdir: Path, *, tell: Tell = _quiet) -> ReadResult:
     """Read a local folder, or clone a git URL (https://, ssh://, git@host:path, file://) into ``workdir``.
 
     README files, docs, package metadata, translation files, page templates and data-model files are read, in
@@ -500,6 +564,7 @@ def read_repository(location: str, workdir: Path) -> ReadResult:
     """
     location = location.strip()
     if _REMOTE.match(location):
+        tell(f"Fetching {location}")
         root = _clone(location, workdir / "repository")
     else:
         root = Path(location).expanduser()
@@ -507,7 +572,7 @@ def read_repository(location: str, workdir: Path) -> ReadResult:
             raise OnboardingError(
                 f"repository {location!r} is neither a folder nor a git URL (https://, ssh://, git@host:path)"
             )
-    return _read_tree(root.resolve())
+    return _read_tree(root.resolve(), tell)
 
 
 # --------------------------------------------------------------------------- documents

@@ -8,6 +8,7 @@ project.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -18,7 +19,6 @@ from marketing_agent.errors import OnboardingError
 from marketing_agent.llm import LLMProvider, build_provider, complete_json
 from marketing_agent.onboarding.models import (
     Answer,
-    BrandKit,
     MarketingPlan,
     ModelChoice,
     ProductProfile,
@@ -28,7 +28,8 @@ from marketing_agent.onboarding.sources import SourceText
 from marketing_agent.text import slug as text_slug
 
 SOURCE_BUDGET = 120_000
-MAX_OPEN_QUESTIONS = 12
+MAX_OPEN_QUESTIONS = 8  # one page each, so more would tire people before the plan
+MAX_FOLLOW_UPS = 3
 PLAN_MONTHS = 12
 KEY_VARIABLES = {
     "openrouter": "OPENROUTER_API_KEY",
@@ -36,6 +37,13 @@ KEY_VARIABLES = {
     "openai_compatible": "LLM_API_KEY",
 }
 _SOURCE_ORDER = {"description": 0, "document": 1, "website": 2, "repository": 3}
+# A bracket that only says where something was read, "(website https://…)" or "(source: document facts.md)",
+# or which field of the profile it comes from, "(usage.sends_already)".
+_SOURCE_NOTE = re.compile(
+    r"\s*\((?:sources?:\s*[^()]*|(?:website|repository|document|description|interview)\s+[^()\s]*[./][^()]*"
+    r"|(?:profile[. ])?usage\.\w+[^()]*)(?:\([^()]*\)[^()]*)*\)",
+    re.IGNORECASE,
+)
 
 
 # A reasoning model can take ten minutes and more for a long reply; a timeout makes it start over.
@@ -80,6 +88,26 @@ def build_onboarding_provider(choice: ModelChoice, api_key: str | None) -> LLMPr
     return build_provider("onboarding", provider_config(choice, api_key))
 
 
+def models_to_choose(choice: ModelChoice, api_key: str | None) -> list[str]:
+    """What the service offers to someone who has not named a model yet."""
+    anything = choice.model_copy(update={"model": "any"})  # the adapters want one before they are asked
+    return build_onboarding_provider(anything, api_key).models()
+
+
+def tidy_text(text: str) -> str:
+    """Without the notes on its source that some models put into every sentence."""
+    return _SOURCE_NOTE.sub("", text).strip()
+
+
+def tidy_texts(value: Any) -> Any:
+    """:func:`tidy_text` for every text in what a model returned."""
+    if isinstance(value, str):
+        return tidy_text(value)
+    if isinstance(value, dict):
+        return {key: tidy_texts(entry) for key, entry in value.items()}
+    return [tidy_texts(entry) for entry in value] if isinstance(value, list) else value
+
+
 # --------------------------------------------------------------------------- tidying model output
 
 
@@ -103,8 +131,9 @@ def source_bundle(
 
 
 def tidy_profile(profile: ProductProfile, answers: list[Answer] | None = None) -> ProductProfile:
-    """Make keys usable as identifiers, drop links that are not URLs and questions already asked."""
-    profile = profile.model_copy(deep=True)
+    """Make keys usable as identifiers, drop links that are not URLs and questions already asked, and leave
+    out where each thing was read: people who read these texts are no longer looking at the sources."""
+    profile = ProductProfile.model_validate(tidy_texts(profile.model_dump()))
     languages = []
     for code in profile.languages:
         code = code.strip().lower()[:2]
@@ -155,6 +184,16 @@ class Onboarder:
         system = render_prompt(prompt, **values)
         return complete_json(self.provider, system=system, user=context_block(context), schema=schema)
 
+    @staticmethod
+    def _known(profile: ProductProfile, answers: list[Answer]) -> dict[str, Any]:
+        """What the interview brought, and what stayed open."""
+        return {
+            "profile": profile.model_dump(mode="json", exclude={"open_questions"}),
+            "interview": [a.model_dump(include={"question", "answer"}) for a in answers if not a.skipped],
+            "unanswered_questions": [a.question for a in answers if a.skipped]
+            + [q.question for q in profile.open_questions],
+        }
+
     def draft_profile(self, texts: list[SourceText]) -> ProductProfile:
         if not texts:
             raise OnboardingError("there is nothing to read yet: describe the product or give a source")
@@ -163,25 +202,29 @@ class Onboarder:
         profile = self._ask("onboarding_profile", context, ProductProfile, max_questions=MAX_OPEN_QUESTIONS)
         return tidy_profile(profile)
 
-    def apply_answer(self, profile: ProductProfile, answers: list[Answer]) -> ProductProfile:
-        """Fold the latest answer (the last of ``answers``) into the profile."""
-        latest = answers[-1]
+    def apply_answers(
+        self, profile: ProductProfile, answers: list[Answer], *, follow_ups: int = 0
+    ) -> ProductProfile:
+        """Work the answers the profile does not know yet into it, all at once. Up to ``follow_ups`` new
+        questions may come back."""
+        kept = {"question", "answer", "skipped"}
         context = {
             "today": self.today.isoformat(),
             "profile": profile.model_dump(mode="json"),
-            "question": latest.question,
-            "answer": latest.answer,
-            "skipped": latest.skipped,
-            "earlier_answers": [a.model_dump(mode="json") for a in answers[:-1]],
+            "new_answers": [a.model_dump(include=kept) for a in answers if not a.worked_in],
+            "earlier_answers": [a.model_dump(include=kept) for a in answers if a.worked_in],
         }
-        updated = self._ask("onboarding_answer", context, ProductProfile, max_questions=MAX_OPEN_QUESTIONS)
-        return tidy_profile(updated, answers)
+        updated: ProductProfile = self._ask(
+            "onboarding_answers", context, ProductProfile, max_questions=follow_ups
+        )
+        updated = tidy_profile(updated, answers)
+        updated.open_questions = updated.open_questions[:follow_ups]
+        return updated
 
     def draft_plan(
         self,
         profile: ProductProfile,
         *,
-        brand: BrandKit,
         answers: list[Answer],
         feedback: str = "",
         previous: MarketingPlan | None = None,
@@ -189,16 +232,13 @@ class Onboarder:
         context: dict[str, Any] = {
             "today": self.today.isoformat(),
             "months": PLAN_MONTHS,
-            "profile": profile.model_dump(mode="json", exclude={"open_questions"}),
-            "unanswered_questions": [q.question for q in profile.open_questions],
-            "interview": [a.model_dump(mode="json") for a in answers if not a.skipped],
-            "brand_kit": "provided" if brand.provided else "none yet",
+            **self._known(profile, answers),
         }
         if feedback:
             context["feedback_on_previous_plan"] = feedback
         if previous is not None:
             context["previous_plan"] = previous.model_dump(mode="json")
-        return self._ask(
+        plan = self._ask(
             "onboarding_plan",
             context,
             MarketingPlan,
@@ -206,6 +246,7 @@ class Onboarder:
             months=PLAN_MONTHS,
             revising=bool(feedback),
         )
+        return MarketingPlan.model_validate(tidy_texts(plan.model_dump()))
 
     def draft_retention(
         self,
@@ -216,22 +257,18 @@ class Onboarder:
         previous: RetentionStrategy | None = None,
     ) -> RetentionStrategy:
         """How the product keeps the people who use it, and whether messages are part of that."""
-        context: dict[str, Any] = {
-            "today": self.today.isoformat(),
-            "profile": profile.model_dump(mode="json", exclude={"open_questions"}),
-            "unanswered_questions": [q.question for q in profile.open_questions],
-            "interview": [a.model_dump(mode="json") for a in answers if not a.skipped],
-        }
+        context: dict[str, Any] = {"today": self.today.isoformat(), **self._known(profile, answers)}
         if feedback:
             context["feedback_on_previous_strategy"] = feedback
         if previous is not None:
             context["previous_strategy"] = previous.model_dump(mode="json")
-        strategy: RetentionStrategy = self._ask(
+        drafted = self._ask(
             "onboarding_retention",
             context,
             RetentionStrategy,
             product=profile.name or "the product",
             revising=bool(feedback),
         )
+        strategy = RetentionStrategy.model_validate(tidy_texts(drafted.model_dump()))
         strategy.programs.sort(key=lambda p: p.priority)
         return strategy

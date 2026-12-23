@@ -26,7 +26,7 @@ Run `marketing-agent doctor` after every change; `--online` also tests credentia
 llm:
   default: claude
   providers:
-    claude: {type: anthropic, model: claude-sonnet-5-5, api_key: "${ANTHROPIC_API_KEY}"}
+    claude: {type: anthropic, model: claude-opus-5-6, api_key: "${ANTHROPIC_API_KEY}", max_tokens: 16000}
     local: {type: openai_compatible, base_url: "http://localhost:11434/v1", model: llama3.1}
   roles:            # optional per-agent override
     checker: claude

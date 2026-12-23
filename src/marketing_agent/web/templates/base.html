@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="{{ at }}/static/style.css?v={{ assets_stamp }}">
 <style>:root { --brand: {{ look.color }}; --on-brand: {{ look.button_text }}; --brand-text: {{ look.link_color }}; }</style>
 <script src="{{ at }}/static/app.js?v={{ assets_stamp }}" defer></script>
+{% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
 <a class="skip" href="#main">Skip to the page</a>
@@ -21,7 +22,7 @@
   <{{ 'a href="' ~ at ~ '/"' | safe if user else 'span' }} class="mark{{ ' has-logo' if look.logo_url }}">
     {%- if look.logo_url %}<img src="{{ look.logo_url }}" alt="{{ look.name }}">{% else %}{{ look.name }}{% endif -%}
   </{{ 'a' if user else 'span' }}>
-  {% if user %}
+  {% block rooms %}{% if user %}
   <nav aria-label="Pages">
     {% for key, label, href in rooms -%}
     <a href="{{ at }}{{ href }}"{% if room == key %} aria-current="page"{% endif %}>{{ label }}{% if key == 'today' and waiting %}<sup>{{ waiting }}<span class="sr"> waiting</span></sup>{% endif %}</a>
@@ -32,7 +33,7 @@
     {% if can_decide and not paused %}<form method="post" action="{{ at }}/pause"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet" title="Nothing goes out until you start again">Pause everything</button></form>{% endif %}
     {% if auth_mode == 'password' %}<form method="post" action="{{ at }}/logout"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="quiet">Sign out</button></form>{% endif %}
   </div>
-  {% endif %}
+  {% endif %}{% endblock %}
 </header>
 {% if flash %}
 <div class="told{{ ' wrong' if flash.error }}" role="status">

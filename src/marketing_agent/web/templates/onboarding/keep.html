@@ -1,0 +1,41 @@
+{% extends "onboarding/base.html" %}
+{% block title %}Keeping people{% endblock %}
+{% block content %}
+<section class="desk">
+  <h1 class="say smaller-say">{{ strategy.headline | plain or ('How people stay' if programs else 'No messages for now') }}</h1>
+  <div class="review draft">
+    <div class="known">
+      {% if programs %}
+      <h2>{{ 'The message your product should send' if programs | length == 1 and programs[0].p.messages | length == 1 else 'Messages your product should send' }}</h2>
+      {% for x in programs %}
+      <div class="program">
+        <h3>{{ x.p.name | plain }}</h3>
+        <p>{{ x.what }}, to {{ x.to }}</p>
+        <ul class="lines">{% for m in x.p.messages %}<li>{% if m.when %}<b>{{ m.when | plain | sentence }}</b> {% endif %}<span>{{ m.says | plain | full }}</span></li>{% endfor %}</ul>
+        {% if x.p.hypothesis %}<p class="because">{{ x.p.hypothesis | plain | full }}</p>{% endif %}
+        <details class="plain"><summary>How your product runs it</summary>
+          <dl class="facts">
+            {% for label, value in [('When', x.p.trigger), ('It has to know', x.events), ('It fills in', x.fills_in), ('Never', x.p.limits), ('Why it may', x.p.consent), ('What counts', x.p.metric)] if value %}<dt>{{ label }}</dt><dd>{{ value | plain }}</dd>{% endfor %}
+            <dt>To compare</dt><dd>{{ x.p.holdout_percent ~ '% of these people get nothing' if x.p.holdout_percent else 'Everyone gets it, so its effect cannot be shown' }}</dd>
+          </dl></details>
+      </div>
+      {% endfor %}
+      {% else %}<p class="says">Your product should not send messages yet. Below is why, and what helps more.</p>{% endif %}
+      {% if strategy.retained %}<h2>What keeping someone means here</h2><div class="says">{{ strategy.retained | plain | markdown | safe }}</div>{% endif %}
+      {% if strategy.not_sending %}<h2>What I would not send</h2>
+      <ul class="lines">{% for r in strategy.not_sending %}<li><b>{{ r.message | plain }}</b> <span>{{ r.why | plain | full }}</span></li>{% endfor %}</ul>{% endif %}
+      {% if strategy.product_changes %}<h2>What your product should do better</h2>
+      <ul class="lines">{% for c in strategy.product_changes %}<li>{{ c | plain | full }}</li>{% endfor %}</ul>{% endif %}
+      {% if stages %}<details class="needs"><summary>The stages people go through</summary>
+        <ul class="lines">{% for who, s in stages %}<li><b>{{ who }}: {{ s.stage | plain }}</b> <span>{{ s.what_happens | plain | full }} {{ {'message': 'A message can help.', 'product': 'The product has to change.', 'nothing': 'Nothing to do.'}[s.lever] }}{% if s.why %} {{ s.why | plain | full }}{% endif %}</span></li>{% endfor %}</ul></details>{% endif %}
+      {% if strategy.unknowns %}<details class="needs"><summary>What I do not know yet</summary><ul class="lines">{% for u in strategy.unknowns %}<li>{{ u | plain | full }}</li>{% endfor %}</ul></details>{% endif %}
+      {% if notes %}<details class="needs"><summary>What I had to leave out</summary><ul class="lines">{% for n in notes %}<li>{{ n }}</li>{% endfor %}</ul></details>{% endif %}
+    </div>
+    <aside class="verdict">
+      <h2>{{ 'You agreed to this' if state.retention_agreed else 'Shall we do it like this?' }}</h2>
+      <p>This is about people who use {{ state.profile.name or 'your product' }} already. {{ 'I write these messages, you say OK, your product sends them.' if programs }}</p>
+      {% with where = '/keep', yes = 'Go on' if state.retention_agreed else 'Yes, like this', ask = 'No messages at weekends', asked = state.retention_feedback %}{% include "onboarding/_decide.html" %}{% endwith %}
+    </aside>
+  </div>
+</section>
+{% endblock %}

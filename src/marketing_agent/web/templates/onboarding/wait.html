@@ -1,0 +1,22 @@
+{% extends "onboarding/base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}{% if now %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
+{% block content %}
+{% if now %}
+<section class="desk" data-wait="/pulse?page={{ page }}" data-then="/{{ page if page != 'product' }}">
+  <h1 class="say" data-title>{{ title }}</h1>
+  <p class="under">{{ expect }} The page goes on by itself.</p>
+  <p class="at-work"><span data-clock="{{ seconds }}" aria-hidden="true">{{ '%d:%02d' | format(seconds // 60, seconds % 60) }}</span> <span data-first role="status">{{ first }}</span></p>
+  <ol class="read" data-lines>{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ol>
+  {% if now.job == 'read' %}<p class="under"><a href="/product?change=1">Change what I read</a></p>{% endif %}
+</section>
+{% else %}
+<section class="desk">
+  <h1 class="say smaller-say">{{ 'That did not work' if problem else 'Where were we?' }}</h1>
+  <p class="under">{% if problem %}{{ problem.message | full }}{% else %}The program was stopped before I was done.{% endif %} Nothing you told me is lost.</p>
+  <form method="post" action="/again"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="{{ page }}">
+    <button class="ok">{{ 'Try again' if problem else 'Go on' }}</button></form>
+  {% if problem and problem.blames_model %}<p><a href="/model">Change the language model or its settings</a></p>{% endif %}
+</section>
+{% endif %}
+{% endblock %}

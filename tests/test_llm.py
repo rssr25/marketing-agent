@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from marketing_agent.config import LLMProviderConfig
 from marketing_agent.errors import LLMError, ReplyCutOff
-from marketing_agent.llm import LLMMessage, complete_json, extract_json
+from marketing_agent.llm import LLMMessage, complete_json, extract_json, plain_error
 from marketing_agent.llm.anthropic import AnthropicProvider
 from marketing_agent.llm.fake import FakeProvider
 from marketing_agent.llm.openai import OpenAICompatibleProvider, OpenAIProvider
@@ -45,7 +45,7 @@ def test_anthropic_request(respx_mock):
     route = respx_mock.post("https://api.anthropic.com/v1/messages").respond(
         json={
             "content": [{"type": "text", "text": "hello"}],
-            "model": "claude-sonnet-5-5",
+            "model": "claude-opus-5-6",
             "usage": {"input_tokens": 3, "output_tokens": 1},
         }
     )
@@ -54,7 +54,7 @@ def test_anthropic_request(respx_mock):
     req = route.calls[0].request
     assert req.headers["x-api-key"] == "sk" and req.headers["anthropic-version"] == "2023-06-01"
     body = json.loads(req.content)
-    assert body["model"] == "claude-sonnet-5-5" and body["system"] == "sys" and body["max_tokens"] == 100
+    assert body["model"] == "claude-opus-5-6" and body["system"] == "sys" and body["max_tokens"] == 100
     assert "temperature" not in body
     assert response.text == "hello" and response.input_tokens == 3
 
@@ -107,6 +107,49 @@ def test_provider_config_errors():
         AnthropicProvider("c", LLMProviderConfig(type="anthropic"))
     with pytest.raises(LLMError, match="model"):
         OpenAIProvider("o", LLMProviderConfig(type="openai", api_key="k"))
+
+
+def test_the_models_a_key_may_use(respx_mock):
+    listed = {"data": [{"id": "small"}, {"id": "large"}, {"object": "model"}]}
+    route = respx_mock.get("https://llm.example/v1/models").respond(json=listed)
+    local = LLMProviderConfig(
+        type="openai_compatible", api_key="k", base_url="https://llm.example/v1", model="x"
+    )
+    assert OpenAICompatibleProvider("local", local).models() == ["small", "large"]
+    assert route.calls[0].request.headers["authorization"] == "Bearer k"
+
+    route = respx_mock.get("https://api.anthropic.com/v1/models").respond(
+        json={"data": [{"id": "claude-opus-5-6"}]}
+    )
+    claude = AnthropicProvider("c", LLMProviderConfig(type="anthropic", api_key="sk"))
+    assert claude.models() == ["claude-opus-5-6"]
+    assert route.calls[0].request.headers["x-api-key"] == "sk"
+    assert FakeProvider("f", LLMProviderConfig(type="fake")).models() == []
+
+    route.respond(401, json={"error": "bad key"})
+    with pytest.raises(LLMError) as refused:
+        claude.models()
+    assert refused.value.status == 401
+
+
+@pytest.mark.parametrize(
+    ("status", "words"),
+    [
+        (401, "does not accept the key"),
+        (402, "has no credit left"),
+        (404, "does not know this model"),
+        (429, "asks for a pause"),
+        (503, "try again in a few minutes"),
+    ],
+)
+def test_a_refusal_is_said_in_words_and_keeps_the_technical_message(respx_mock, status: int, words: str):
+    respx_mock.post("https://api.anthropic.com/v1/messages").respond(
+        status, json={"error": "x"}, headers={"retry-after": "3600"}
+    )
+    claude = AnthropicProvider("c", LLMProviderConfig(type="anthropic", api_key="sk"))
+    [problem] = claude.check()
+    assert words in problem and f"HTTP {status}" in problem
+    assert plain_error(LLMError("something else")) == "something else"
 
 
 def test_a_reply_cut_off_at_the_token_limit_fails_clearly(respx_mock):
