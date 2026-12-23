@@ -81,6 +81,37 @@ def test_website_reads_about_and_faq_pages_first_and_stays_on_the_site():
 
 
 @respx.mock
+@pytest.mark.parametrize(
+    ("start", "links", "read"),
+    [
+        (  # a shop: what it is before single products, the blog last
+            "/",
+            "/blog/how-we-price /products/red-bag /collections/all /visit /pages/about-us /pricing",
+            "/pricing /visit /pages/about-us /products/red-bag /collections/all /blog/how-we-price",
+        ),
+        (  # one project on the site of a larger organisation: its own pages before the organisation's
+            "/projects/lamp/",
+            "/about /news /projects/lamp/parts/list /projects/lamp/faq /imprint /projects",
+            "/projects/lamp/faq /imprint /projects/lamp/parts/list /about /projects /news",
+        ),
+        (  # the same page in another language says nothing new
+            "/",
+            "/de/preise /de /en/pricing /menu.html /en/blog",
+            "/en/pricing /menu.html /en/blog /de/preise /de",
+        ),
+    ],
+    ids=["shop", "folder", "languages"],
+)
+def test_website_reads_what_tells_most_first(start: str, links: str, read: str):
+    respx.get("https://example.org/robots.txt").respond(404)
+    menu = "".join(f'<a href="{link}">x</a>' for link in links.split())
+    respx.get(f"https://example.org{start}").respond(200, html=f'<html lang="en-GB"><p>Hi</p>{menu}</html>')
+    respx.get(url__regex=r"https://example\.org/.+").respond(200, html="<p>A page.</p>")
+    result = read_website(f"https://example.org{start}")
+    assert [t.ref.removeprefix("https://example.org") for t in result.texts] == [start, *read.split()]
+
+
+@respx.mock
 def test_website_follows_the_start_redirect_but_no_redirect_off_the_site():
     respx.get("http://example.org/robots.txt").respond(404)
     respx.get("http://example.org/").respond(301, headers={"location": "https://www.example.org/"})

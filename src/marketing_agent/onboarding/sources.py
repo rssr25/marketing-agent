@@ -11,6 +11,7 @@ a few email addresses is left out or refused as data about people.
 
 from __future__ import annotations
 
+import heapq
 import html
 import io
 import os
@@ -18,13 +19,12 @@ import re
 import shutil
 import subprocess
 import zipfile
-from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from typing import Literal
-from urllib.parse import urldefrag, urljoin, urlsplit
+from urllib.parse import unquote, urldefrag, urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
 import httpx
@@ -33,6 +33,7 @@ from marketing_agent.errors import OnboardingError
 from marketing_agent.http import make_client
 from marketing_agent.onboarding.look import find_look
 from marketing_agent.onboarding.models import FoundLook
+from marketing_agent.text import fold
 
 SourceKind = Literal["description", "website", "repository", "document"]
 
@@ -116,6 +117,7 @@ class _TextExtractor(HTMLParser):
         self.links: list[str] = []
         self.title = ""
         self.description = ""
+        self.language = ""
         self.scripts = 0
         self._skip = 0
         self._in_title = False
@@ -127,7 +129,9 @@ class _TextExtractor(HTMLParser):
             self._skip += 1
             return
         values = {k: v or "" for k, v in attrs}
-        if tag == "title":
+        if tag == "html":
+            self.language = _language(values.get("lang", "").strip().lower())
+        elif tag == "title":
             self._in_title = True
         elif tag == "a" and values.get("href"):
             self.links.append(values["href"])
@@ -174,6 +178,7 @@ class Page:
     text: str
     links: list[str]
     scripted: bool = False  # the content is built by JavaScript; only the description could be read
+    language: str = ""  # the one the page names, as two letters
 
 
 def html_to_text(markup: str) -> Page:
@@ -185,18 +190,44 @@ def html_to_text(markup: str) -> Page:
     if parser.description and parser.description not in body:
         body = f"{parser.description}\n\n{body}".strip()
     return Page(
-        title=re.sub(r"\s+", " ", parser.title).strip(), text=body, links=parser.links, scripted=scripted
+        title=re.sub(r"\s+", " ", parser.title).strip(),
+        text=body,
+        links=parser.links,
+        scripted=scripted,
+        language=parser.language,
     )
 
 
 # --------------------------------------------------------------------------- website
 
 
-_PRIORITY_WORDS = (
-    "about", "ueber", "uber", "faq", "help", "hilfe", "how", "teacher", "lehr", "school", "schul", "parent",
-    "eltern", "press", "presse", "contact", "kontakt", "imprint", "impressum", "privacy", "datenschutz",
-    "team", "partner", "pricing", "preise", "features", "funktion",
+# What pages are called that say what a product is, for whom, at what price, how it works and who is behind
+# it, whatever the product: the first letters of a word in the last part of the address.
+_TELLING = (
+    "about", "ueber", "uber", "propos", "acerca", "nosotros", "quien", "chi", "over", "sobre", "hakkimizda",
+    "product", "produkt", "produit", "prodott", "service", "leistung", "angebot", "solution", "loesung",
+    "feature", "funktion", "fonction", "funcion", "funzion", "functie", "how", "works", "tour",
+    "pric", "preis", "prix", "tarif", "precio", "prezz", "prijs", "preco", "cennik", "fiyat", "plans",
+    "faq", "help", "hilfe", "aide", "ayuda", "aiuto", "question", "fragen",
+    "customer", "kunden", "client", "testimonial", "referen", "stories", "cases", "team", "partner",
+    "contact", "kontakt", "contatt", "contacto", "press", "prensa", "media", "brand", "donat", "spenden",
 )  # fmt: skip
+# The pages whose addresses an email footer needs, wherever on the site they are.
+_LEGAL = (
+    "imprint", "impressum", "legal", "mentions", "privacy", "datenschutz", "confidential", "privacidad",
+)  # fmt: skip
+# Pages that tell little about the product, by any part of the address.
+_LITTLE = {
+    "blog", "news", "post", "posts", "tag", "tags", "category", "categories", "kategorie", "archive",
+    "archiv", "author", "page", "career", "careers", "karriere", "job", "jobs", "login", "signin", "logout",
+    "account", "konto", "cart", "warenkorb", "basket", "checkout", "kasse", "wishlist", "terms", "agb",
+    "cookie", "cookies", "changelog", "release", "releases", "status", "search", "suche", "feed",
+}  # fmt: skip
+_LANGUAGES = {
+    "ar", "bg", "ca", "cs", "da", "de", "el", "en", "es", "et", "fa", "fi", "fr", "he", "hi", "hr", "hu",
+    "id", "it", "ja", "ko", "lt", "lv", "ms", "nb", "nl", "no", "pl", "pt", "ro", "ru", "sk", "sl", "sr",
+    "sv", "th", "tr", "uk", "ur", "vi", "zh",
+}  # fmt: skip
 _SKIP_SUFFIXES = {
     ".pdf", ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".avif", ".ico", ".zip", ".gz", ".mp4", ".webm",
     ".mp3", ".wav", ".css", ".js", ".mjs", ".map", ".xml", ".json", ".rss", ".woff", ".woff2", ".ttf",
@@ -206,6 +237,49 @@ _SKIP_SUFFIXES = {
 
 def _host(url: str) -> str:
     return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+
+
+def _parts(url: str) -> list[str]:
+    return [part for part in fold(unquote(urlsplit(url).path)).split("/") if part]
+
+
+def _language(part: str) -> str:
+    """The language a part of an address stands for: "de" and "de-at" are German, "shop" is none."""
+    code = re.fullmatch(r"([a-z]{2})(?:[-_][a-z]{2,4})?", part)
+    return code[1] if code and code[1] in _LANGUAGES else ""
+
+
+def reading_rank(url: str, start: str, language: str = "") -> int:
+    """How late to read a page of the site that ``start`` belongs to; the lowest comes first.
+
+    First come the pages that say what the product is, then the others near the start page, then deeper ones.
+    A start page in a folder is about one of several things on that site, so pages outside the folder come
+    later. Last are pages that tell little, such as the blog, and those in another language than
+    ``language``, the one of the start page.
+    """
+    home, here = _parts(start), _parts(url)
+    if home and "." in home[-1]:  # index.html stands for its folder
+        home.pop()
+    words = [set(re.split(r"[^a-z0-9]+", part)) for part in here]
+    last = words[-1] if words else set()
+    if any(word.startswith(_LEGAL) for word in last):
+        return 1
+    inside = here[: len(home)] == home
+    below = here[len(home) :] if inside else here
+    own = next(filter(None, map(_language, home)), language)
+    spoken = next(filter(None, map(_language, here)), "")
+    if spoken and spoken == own:
+        below = [part for part in below if _language(part) != spoken]
+    rank = min(max(len(below) - 1, 0), 2)
+    if not any(word.startswith(_TELLING) for word in last):
+        rank += 1
+    if not inside:
+        rank += 4
+    if urlsplit(url).query or any(part & _LITTLE for part in words[-len(below) :] if below):
+        rank += 10
+    if spoken and spoken != own:
+        rank += 20
+    return rank
 
 
 def _normalize(url: str) -> str:
@@ -310,8 +384,8 @@ def _fetch_stylesheet(
 def read_website(
     url: str, *, client: httpx.Client | None = None, max_pages: int = MAX_PAGES, tell: Tell = _quiet
 ) -> ReadResult:
-    """Read the start page and up to ``max_pages - 1`` pages of the same site, about and FAQ pages first, and
-    how the start page looks.
+    """Read the start page and up to ``max_pages - 1`` pages of the same site, those that tell most about the
+    product first (:func:`reading_rank`), and how the start page looks.
 
     robots.txt is respected. The start page may redirect to another host (http to https, a www prefix); the
     pages after it must stay on the host the start page ended up on.
@@ -334,11 +408,12 @@ def read_website(
         host = _host(final)
         result.look = find_look(markup, final, lambda css: _fetch_stylesheet(http, css, host, robots))
         seen = {start, final}
-        preferred: deque[str] = deque()
-        others: deque[str] = deque()
+        waiting: list[tuple[int, int, str]] = []  # how late to read it, when it was found, its address
+        language = ""
         page_url: str | None = final
         while page_url is not None:
             page = html_to_text(markup)
+            language = language or page.language
             if page.text:
                 result.texts.append(SourceText("website", page_url, clip(page.text), page.title))
                 tell(page.title or page_url)
@@ -357,11 +432,10 @@ def read_website(
                 if PurePosixPath(urlsplit(link).path).suffix.lower() in _SKIP_SUFFIXES:
                     continue
                 seen.add(link)
-                lowered = link.lower()
-                (preferred if any(w in lowered for w in _PRIORITY_WORDS) else others).append(link)
+                heapq.heappush(waiting, (reading_rank(link, final, language), len(seen), link))
             page_url = None
-            while (preferred or others) and fetched < max_pages:
-                candidate = preferred.popleft() if preferred else others.popleft()
+            while waiting and fetched < max_pages:
+                *_, candidate = heapq.heappop(waiting)
                 if robots is not None and not robots.can_fetch(ROBOTS_AGENT, candidate):
                     result.skipped.append(f"{candidate}: robots.txt asks crawlers to stay away")
                     continue
@@ -373,9 +447,8 @@ def read_website(
                     continue
                 seen.add(page_url)
                 break
-        left = len(preferred) + len(others)
-        if left:
-            result.skipped.append(f"{left} more pages of {host} not read (limit {max_pages})")
+        if waiting:
+            result.skipped.append(f"{len(waiting)} more pages of {host} not read (limit {max_pages})")
     finally:
         if own_client:
             http.close()
