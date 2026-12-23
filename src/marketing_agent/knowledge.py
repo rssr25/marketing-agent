@@ -118,6 +118,13 @@ def _figures(text: str) -> dict[str, str]:
     return found
 
 
+def given_away(text: str, *, public: str, internal: str) -> list[str]:
+    """The numbers in ``text`` that stand in ``internal`` and not in ``public``: only the team knows them."""
+    secret = _figures(internal).keys() - _figures(public).keys()
+    said = _figures(text).items()
+    return [written for digits, written in said if digits in secret and not _YEAR.fullmatch(written)]
+
+
 @dataclass
 class KnowledgeBase:
     root: Path
@@ -154,12 +161,9 @@ class KnowledgeBase:
         return "\n".join([*self.facts.facts, self.claims, self.faq, *self.docs.values()])
 
     def gives_away(self, text: str) -> list[str]:
-        """The numbers in ``text`` that stand in the internal files and nowhere else: only the team knows
-        them."""
-        public = _figures(f"{self.facts.model_dump_json()}\n{self.prose()}")
-        secret = _figures("\n".join(self.internal.values())).keys() - public.keys()
-        said = _figures(text).items()
-        return [written for digits, written in said if digits in secret and not _YEAR.fullmatch(written)]
+        """The numbers in ``text`` that stand in the internal files and nowhere else."""
+        public = f"{self.facts.model_dump_json()}\n{self.prose()}"
+        return given_away(text, public=public, internal="\n".join(self.internal.values()))
 
     def voice_for(self, language: str) -> str:
         return self.voice.get(language) or self.voice.get("", "")

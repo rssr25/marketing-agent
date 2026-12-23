@@ -21,6 +21,7 @@ from marketing_agent.agents.base import context_block, render_prompt
 from marketing_agent.config import LLMProviderConfig
 from marketing_agent.dates import first_weekday, moving_days
 from marketing_agent.errors import OnboardingError
+from marketing_agent.knowledge import given_away
 from marketing_agent.languages import language_code, language_name
 from marketing_agent.llm import LLMProvider, build_provider, complete_json
 from marketing_agent.onboarding.models import (
@@ -52,8 +53,8 @@ ESSENTIAL = (
     Question(
         id="channels",
         question="Where do you reach people today, and how many of them?",
-        why="I start with what works already: a newsletter with 500 people, Instagram with 2,000, a stand at "
-        "the market.",
+        why="I start with what works already: a monthly newsletter to 500 people, Instagram with 2,000, a "
+        "stand at the market.",
         priority=1,
     ),
     Question(
@@ -421,12 +422,16 @@ class Onboarder:
         lines = {f"line_{n}": line for n, line in enumerate(lines_of(draft), 1)}
         if not lines:
             return draft
+        public = profile.model_dump_json(include={"one_liner", "description", "facts", "claims", "faq"})
+        internal = profile.model_dump_json(include={"goals", "internal", "audiences", "usage"})
         context = {
             "today": self._day(self.today),
             "known": self._known(profile, answers),
             "lines": [
                 {"id": key, "use": line.use, "when": line.when, "text": line.text}
+                | ({"only_the_team_may_know": secret} if secret else {})
                 for key, line in lines.items()
+                for secret in [given_away(line.text, public=public, internal=internal)]
             ],
         }
         check: FactCheck = self._ask(

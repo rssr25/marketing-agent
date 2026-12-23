@@ -280,6 +280,9 @@ class MarketingPlan(BaseModel):
     themes: list[Theme] = Field(
         default_factory=list, description="Three to five subjects the posts and emails take turns with"
     )
+    messages_a_week: int | None = Field(
+        default=None, ge=1, description="how many messages of all kinds the team can read and OK in a week"
+    )
     phases: list[PlannedPhase] = Field(default_factory=list)
     moments: list[PlannedMoment] = Field(default_factory=list)
     metrics: list[Metric] = Field(default_factory=list)

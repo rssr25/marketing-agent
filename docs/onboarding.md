@@ -63,8 +63,13 @@ wait says what for, and moves on by itself.
 4. **Plan.** The year as a picture, why it is planned this way, the days that matter, what each part of the year is
    for, and the subjects the posts take turns with, each with an example of a first line. The plan promises nothing
    you did not mention: an idea for a discount or an event becomes a question to you. To make sure of that, the team
-   goes through every line that people will read a second time and takes out what nobody told it. Agree, or say in
-   your own words what should be different, as often as you like.
+   goes through every line that people will read a second time and takes out what nobody told it, and with it your
+   goals and the numbers that are only for you. Agree, or say in your own words what should be different, as often
+   as you like.
+
+   The page also says how many messages a week you will have to read at most. For a small team that is three to
+   five, all channels together, because somebody has to read each one, find a picture for some and send the personal
+   ones. Say so if you have time for more.
 5. **Keeping people.** How the product keeps the people who already use it: what keeping someone means for this
    product, at most three programs of messages that your product sends, what not to send, and what the product
    itself should do better. "No messages" is a possible result. If it does not know the page a message should lead
@@ -105,8 +110,9 @@ last page.
 The plan becomes configuration by code, not by the model, and the result is loaded the way `serve` loads it before
 anything is written. What does not fit is left out, and the plan's page says so under "What I had to leave out": a
 channel the plan does not have, a newsletter or a program that would email, push or text children under 16, a program
-for an audience nobody described, an email that comes too soon after the one before, a program that would email
-everyone on the same day (that is what the newsletter is for).
+for an audience nobody described, an email that comes too soon after the one before (a few days early are fine), a
+program that would email everyone on the same day (that is what the newsletter is for), and more messages a week than
+your team can read: personal emails go first, then posts.
 
 The programs run in the product, which knows each person. marketing-agent writes each message as a template, a
 person approves it, and the product channel hands it to the product. The product fills in the template for the

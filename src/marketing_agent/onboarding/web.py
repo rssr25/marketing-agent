@@ -697,6 +697,7 @@ def create_onboarding_app(
             plan=state.plan,
             year=skyline(season, today(), settled.channels.called),
             channels=channels,
+            a_week=max((sum(phase.weekly_budget.values()) for phase in season.phases), default=0),
             notes=settled.notes,
             problem=worker.problem if state.plan_wish else None,
         )

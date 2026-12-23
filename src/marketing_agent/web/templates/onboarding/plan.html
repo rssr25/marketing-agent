@@ -23,7 +23,7 @@
     </div>
     <aside class="verdict">
       <h2>{{ 'You agreed to this plan' if state.plan_agreed else 'Is this the plan?' }}</h2>
-      <p>It can change at any time, and every single message still needs an OK.</p>
+      <p>It can change at any time, and every single message still needs an OK{% if a_week %}: up to {{ a_week }} a week{% endif %}.</p>
       {% with where = '/plan', yes = 'Go on' if state.plan_agreed else 'Yes, this is the plan', ask = 'Less on LinkedIn, more for the people who already know us', asked = state.plan_feedback %}{% include "onboarding/_decide.html" %}{% endwith %}
     </aside>
   </div>

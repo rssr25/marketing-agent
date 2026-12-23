@@ -207,6 +207,16 @@ def _lists(readers: list[Audience], called: str, *, separate: bool) -> dict[str,
     return {key: {"description": _oneline(text), "basis": "consent"} for key, text in who.items()}
 
 
+def _within(budget: dict[str, int], most: int | None) -> dict[str, int]:
+    """A weekly budget cut to what the team can read. Personal emails give way first, because a person also
+    picks who gets them and sends them, then posts; the last of each kind goes at the very end."""
+    budget = dict(budget)
+    for kind, least in (("outreach", 1), ("social_post", 1), ("outreach", 0), ("email_campaign", 0)):
+        while most and sum(budget.values()) > most and budget.get(kind, 0) > least:
+            budget[kind] -= 1
+    return {kind: number for kind, number in budget.items() if number}
+
+
 def _season(
     plan: MarketingPlan, profile: ProductProfile, channels: _Channels, notes: list[str]
 ) -> dict[str, Any]:
@@ -238,6 +248,12 @@ def _season(
                 )
             elif number > 0:
                 budget[kind] = int(number)
+        wanted, budget = sum(budget.values()), _within(budget, plan.messages_a_week)
+        if (left := sum(budget.values())) < wanted:
+            notes.append(
+                f"{_named(phase.name)} asked for {count(wanted, 'message')} a week. I cut it to {left}: "
+                "one of you reads every message."
+            )
         if phases and phase.start <= phases[-1]["end"]:
             notes.append(
                 f"{_named(phases[-1]['name'])} and {_named(phase.name)} overlap. Until the first one ends, "
@@ -278,7 +294,7 @@ def _season(
                 continue
             earlier, apart = last_email.get((name, audience)), channels.days_apart[name]
             days = (moment.date - earlier.date).days if earlier else apart
-            if earlier and days < apart:
+            if earlier and days < apart * 3 / 4:  # a few days early do no harm
                 names.remove(name)
                 before = f"{count(days, 'day')} earlier" if days else "on the same day"
                 notes.append(

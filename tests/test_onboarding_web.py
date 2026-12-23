@@ -125,6 +125,8 @@ def test_the_way_from_the_first_page_to_a_team_that_plans(browser, clock):
 
     page = b.see("/plan")
     assert "First the people who need it" in page and "Introducing Lantern" in page
+    assert "every single message still needs an OK: up to 4 a week." in page
+    assert "At most one email every 2 weeks" in page
     assert "--brand: #c2410c" in page  # from here on in the product's own colour
     b.send("/plan", action="change", wish="Nothing in summer")
     assert "“Nothing in summer”" in b.see("/plan")

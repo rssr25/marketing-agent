@@ -162,6 +162,24 @@ def second_look(*lines: CheckedLine) -> Onboarder:
     return Onboarder(provider, today=TODAY)
 
 
+def test_the_second_look_is_shown_the_numbers_only_the_team_may_know():
+    state = make_state()
+    assert state.plan is not None and state.profile is not None
+    state.profile.goals = ["1,800 new classes by December"]
+    state.profile.facts.append(Sourced(text="24 doors, 300 puzzles", source="website"))
+    plan = state.plan.model_copy(deep=True)
+    plan.moments = []
+    plan.themes = [
+        Theme(name="Together", first_line="1.800 classes, and yours is one of them."),
+        Theme(name="Puzzles", first_line="300 puzzles are waiting."),
+    ]
+    agent = second_look()
+    agent.put_right(plan, state.profile, state.answers)
+    [call] = agent.provider.calls  # type: ignore[attr-defined]
+    lines = call["context"]["lines"]
+    assert [line.get("only_the_team_may_know") for line in lines] == [["1.800"], None]
+
+
 def test_the_second_look_takes_out_what_nobody_said():
     state = make_state()
     assert state.plan is not None and state.retention is not None and state.profile is not None
@@ -570,9 +588,9 @@ def test_a_mailing_list_keeps_the_rhythm_its_readers_signed_up_for(tmp_path: Pat
     assert state.plan is not None
     state.plan.channels[1].days_apart = 28
     days = {"first": date(2027, 9, 4), "same-day": date(2027, 9, 4), "soon": date(2027, 9, 18)}
-    state.plan.moments = [
+    state.plan.moments = [  # a month later, but for a day
         PlannedMoment(id=key, date=day, title=key, channels=["Instagram", "newsletter"])
-        for key, day in {**days, "month-later": date(2027, 10, 2)}.items()
+        for key, day in {**days, "month-later": date(2027, 10, 1)}.items()
     ]
     draft = render_project(state, OnboardingStore(tmp_path), today=TODAY)
     policy = yaml.safe_load(draft.files["config.yaml"])["policy"]
@@ -588,6 +606,29 @@ def test_a_mailing_list_keeps_the_rhythm_its_readers_signed_up_for(tmp_path: Pat
         "earlier, and people there get at most one email a month."
     ) in draft.notes
     assert "Cadence: at most one email a month" in draft.files["knowledge/internal/strategy.md"]
+
+
+@pytest.mark.parametrize(
+    ("most", "left"),
+    [
+        (None, {"social_post": 6, "email_campaign": 1, "outreach": 5}),
+        (12, {"social_post": 6, "email_campaign": 1, "outreach": 5}),
+        (5, {"social_post": 3, "email_campaign": 1, "outreach": 1}),
+        (2, {"social_post": 1, "email_campaign": 1}),
+        (1, {"social_post": 1}),
+    ],
+)
+def test_the_plan_asks_for_no_more_than_the_team_can_read(tmp_path: Path, most, left):
+    state = make_state()
+    assert state.plan is not None
+    state.plan.messages_a_week = most
+    state.plan.phases = state.plan.phases[:1]
+    state.plan.phases[0].weekly_budget = {"social_post": 6, "email_campaign": 1, "outreach": 5}
+    draft = render_project(state, OnboardingStore(tmp_path), today=TODAY)
+    [phase] = yaml.safe_load(draft.files["season.yaml"])["phases"]
+    assert phase["weekly_budget"] == left
+    cut = f"asked for 12 messages a week. I cut it to {most}: one of you reads every message."
+    assert any(cut in note for note in draft.notes) == (sum(left.values()) < 12)
 
 
 def test_what_everyone_gets_on_the_same_day_is_not_the_products_job(tmp_path: Path):
