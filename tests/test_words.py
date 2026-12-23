@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from marketing_agent.config import CapRule
 from marketing_agent.models import ActionKind
 from marketing_agent.pipeline import JOBS
 from marketing_agent.retention import TemplateSpec, TemplateVariable
@@ -163,6 +164,27 @@ def test_how_often_a_list_gets_an_email(days, often):
     assert words.rhythm(days) == f"at most one email {often}"
 
 
+@pytest.mark.parametrize(
+    ("budget", "emails", "expected"),
+    [
+        ({"social_post": 3, "email_campaign": 1}, None, "3 posts and 1 email a week"),
+        ({"social_post": 3, "email_campaign": 1}, 1.5, "3 posts and 1 email a week"),  # three lists, one each
+        ({"social_post": 3, "email_campaign": 1}, 0.5, "3 posts a week, an email every 2 weeks"),
+        (
+            {"social_post": 1, "email_campaign": 1, "outreach": 1},
+            0.25,
+            "1 post and 1 personal email a week, an email a month",
+        ),
+        ({"email_campaign": 1}, 7 / 80, "an email every 80 days"),
+        ({"email_campaign": 3}, 1.0, "1 email a week"),
+        ({"social_post": 2, "email_campaign": 1}, 0, "2 posts a week"),  # no mailing list in this phase
+        ({"social_post": 0}, 0.5, ""),
+    ],
+)
+def test_a_phase_promises_no_more_emails_than_its_lists_get(budget, emails, expected):
+    assert words.per_week(budget, emails) == expected
+
+
 def test_a_run_that_failed_says_why():
     assert words.outcome("plan", "error", {}, "no key") == "did not finish: no key"
 
@@ -203,8 +225,12 @@ def test_the_year_is_as_wide_as_it_is_long_and_as_tall_as_it_is_busy():
     assert (calm.name, calm.state, calm.height) == ("calm", "now", 20.0)
     assert (busy.name, busy.state, busy.height) == ("busy", "next", 100.0)
     assert calm.dates == "1 Mar to 31 Mar" and calm.places == ["LinkedIn"]
-    assert busy.per_week == "4 posts and 1 email"
+    assert busy.per_week == "4 posts and 1 email a week"
     assert calm.left == 0 and busy.left == calm.width and round(calm.width + busy.width) == 100
     assert [name for _, name in year.months] == ["Mar", "Apr"]
     assert year.flags[0].title == "site added day" and not year.flags[0].past
     assert skyline(SeasonPlan(campaign="Empty"), date(2027, 3, 15), str) is None
+    letter = CapRule(channel="news", kind="email_campaign", max_items=1, per_days=28)
+    season.phases[0].channels.append("news")
+    year = skyline(season, date(2027, 3, 15), str, lists=["news"], caps=[letter])
+    assert year is not None and year.blocks[1].per_week == "4 posts a week, an email a month"

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from marketing_agent.config import CapRule
 from marketing_agent.models import ActionKind, Autonomy, ItemStatus
+from marketing_agent.policy import emails_a_week
 from tests.conftest import add_item
 
 
@@ -36,6 +38,19 @@ def test_whoever_plans_knows_the_rules(make_app):
         "no email_campaign on sat, sun",
         "nothing on 2027-03-26",
     ]
+
+
+def test_how_many_emails_a_week_the_caps_leave_room_for():
+    monthly = CapRule(channel="news", kind="email_campaign", max_items=1, per_days=28)
+    weekly = CapRule(channel="club-*", kind="email_campaign", max_items=2, per_days=7)
+    posts = CapRule(channel="*", kind="social_post", max_items=1, per_days=1)
+    caps, lists = [monthly, weekly, posts], ["news", "club-north"]
+    assert emails_a_week(caps, lists) == 2.25
+    assert emails_a_week(caps, lists, ["linkedin", "news"]) == 0.25
+    assert emails_a_week(caps, lists, ["linkedin"]) == 0  # this phase writes to no list
+    assert emails_a_week([posts], lists) is None and emails_a_week(caps, []) is None
+    every_message = CapRule(channel="*", max_items=1, per_days=70)
+    assert emails_a_week([*caps, every_message], ["news"]) == 0.1  # the strictest one counts
 
 
 def test_quiet_hours_move_to_morning(app):

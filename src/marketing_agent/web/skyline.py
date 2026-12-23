@@ -3,10 +3,12 @@ busy, with a mark for every day that matters. The dashboard and the interview dr
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+from marketing_agent.config import CapRule
+from marketing_agent.policy import emails_a_week
 from marketing_agent.season import Phase, SeasonPlan
 from marketing_agent.web import words
 
@@ -53,17 +55,16 @@ def _weekly(phase: Phase) -> int:
     return sum(phase.weekly_budget.values())
 
 
-def _per_week(phase: Phase) -> str:
-    parts = [
-        words.count(n, *words.KIND_COUNTS.get(kind, (kind.replace("_", " "),)))
-        for kind, n in phase.weekly_budget.items()
-        if n
-    ]
-    return words.join(parts)
-
-
-def skyline(season: SeasonPlan, today: date, place: Callable[[str], str]) -> Year | None:
-    """``place`` names a channel the way people know it."""
+def skyline(
+    season: SeasonPlan,
+    today: date,
+    place: Callable[[str], str],
+    *,
+    lists: Collection[str] = (),
+    caps: Sequence[CapRule] = (),
+) -> Year | None:
+    """``place`` names a channel the way people know it. ``lists`` are the email channels, which send no more
+    than ``caps`` allow."""
     phases, moments = season.phases, season.moments
     if not phases:
         return None
@@ -82,7 +83,7 @@ def skyline(season: SeasonPlan, today: date, place: Callable[[str], str]) -> Yea
             goal=words.plain(p.goal),
             why=words.plain(p.why),
             places=[place(c) for c in p.channels],
-            per_week=_per_week(p),
+            per_week=words.per_week(p.weekly_budget, emails_a_week(caps, lists, p.channels)),
             left=at(p.start),
             width=round(100 * ((p.end - p.start).days + 1) / total, 3),
             height=round(100 * max(_weekly(p) / busiest, 0.06), 1),

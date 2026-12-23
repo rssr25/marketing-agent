@@ -5,7 +5,7 @@ import pytest
 from marketing_agent.models import Content
 from marketing_agent.rendering import markdown_to_text, page_markdown_to_html, render_email
 from marketing_agent.text import slug
-from marketing_agent.utm import add_utm, find_urls, tag_links
+from marketing_agent.utm import add_utm, find_urls, tag_links, untag_links
 
 
 def test_tag_only_own_domains_and_keep_punctuation():
@@ -20,6 +20,14 @@ def test_tag_only_own_domains_and_keep_punctuation():
 def test_existing_utm_is_kept():
     url = "https://example.org/?utm_source=partner"
     assert add_utm(url, source="a", medium="b", campaign="c") == url
+
+
+def test_tags_come_off_again():
+    text = (
+        "Join https://example.org/register?ref=a. [Shop](https://example.org/shop) or https://other.com/x?b!"
+    )
+    tagged = tag_links(text, domains=["example.org"], source="a", medium="b", campaign="c", content="d")
+    assert tagged.count("utm_content=d") == 2 and untag_links(tagged) == text
 
 
 def test_markdown_links_are_found():

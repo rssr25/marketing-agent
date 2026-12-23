@@ -44,7 +44,7 @@ from marketing_agent.pictures import (
 from marketing_agent.repository import report_of
 from marketing_agent.retention import DIRECT_CHANNELS, VARIABLE, TemplateSpec, fill, spec_of, used_variables
 from marketing_agent.text import shorten
-from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm
+from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm, untag_links
 
 log = logging.getLogger(__name__)
 
@@ -460,7 +460,10 @@ class Checker:
 
     def llm_review(self, item: ItemRow, content: Content) -> list[Issue]:
         network = channel_network(self.cfg, item.channel) if item.channel in self.cfg.channels else None
-        draft = content.model_dump(mode="json", exclude={"picture_idea"})
+        draft = {
+            part: untag_links(said) if isinstance(said, str) else said
+            for part, said in content.model_dump(mode="json", exclude={"picture_idea"}).items()
+        }
         system = render_prompt(
             "checker",
             kind=item.kind,

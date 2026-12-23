@@ -235,15 +235,33 @@ def member(job: str) -> str:
     return next((name for name, jobs, _ in TEAM if job in jobs), job)
 
 
+def often(days: int) -> str:
+    """How often something comes that has ``days`` between two times."""
+    if days == 1:
+        return "a day"
+    if days == 7:
+        return "a week"
+    if 28 <= days <= 31:
+        return "a month"
+    return f"every {count(days // 7, 'week') if days % 7 == 0 else count(days, 'day')}"
+
+
 def rhythm(days: int) -> str:
     """How often people on a mailing list get an email, when ``days`` lie between two of them at least."""
-    if days == 1:
-        return "at most one email a day"
-    if days == 7:
-        return "at most one email a week"
-    if 28 <= days <= 31:
-        return "at most one email a month"
-    return f"at most one email every {count(days // 7, 'week') if days % 7 == 0 else count(days, 'day')}"
+    return f"at most one email {often(days)}"
+
+
+def per_week(budget: Mapping[str, int], emails: float | None = None) -> str:
+    """What a phase brings: "3 posts and 1 email a week". ``emails`` is how many a week the mailing lists take
+    at most; where that is less than one: "3 posts a week, an email every 2 weeks"."""
+    left, seldom, email = {k: n for k, n in budget.items() if n}, "", ActionKind.EMAIL_CAMPAIGN.value
+    if emails is not None and left.get(email, 0) > emails:
+        left[email] = int(emails)
+        if not left[email]:
+            del left[email]
+            seldom = f"an email {often(round(7 / emails))}" if emails else ""
+    parts = [count(n, *KIND_COUNTS.get(kind, (kind.replace("_", " "),))) for kind, n in left.items()]
+    return ", ".join(part for part in (f"{join(parts)} a week" if parts else "", seldom) if part)
 
 
 def outcome(job: str, status: str, summary: Mapping[str, Any], error: str | None) -> str:

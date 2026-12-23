@@ -566,7 +566,13 @@ class Views:
     # ------------------------------------------------------------------ plan
 
     def year(self) -> Year | None:
-        return skyline(self.app.season, self.today, lambda channel: words.place(self.cfg, channel))
+        return skyline(
+            self.app.season,
+            self.today,
+            lambda channel: words.place(self.cfg, channel),
+            lists=[name for name, conf in self.cfg.channels.items() if conf.kind == "email"],
+            caps=self.cfg.policy.caps,
+        )
 
     def headline(self) -> tuple[str, str]:
         """Where the plan stands today: the page's statement and the sentence under it."""

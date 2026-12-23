@@ -71,6 +71,16 @@ def tag_links(
     return URL_RE.sub(_replace, text)
 
 
+def untag_links(text: str) -> str:
+    """``text`` with its links as they were before ``tag_links``."""
+
+    def _replace(match: re.Match[str]) -> str:
+        url = match.group(0).rstrip(_TRAILING)
+        return (strip_utm(url) if "utm_" in url else url) + match.group(0)[len(url) :]
+
+    return URL_RE.sub(_replace, text)
+
+
 def slug(value: str, max_len: int = 60) -> str:
     return text.slug(value, max_len=max_len)
 

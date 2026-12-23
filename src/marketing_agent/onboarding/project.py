@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from marketing_agent.channels.base import NETWORK_MAX_LENGTH, NETWORKS_WITHOUT_LINKS
-from marketing_agent.config import RESERVED_CHANNELS, UTMConfig, load_config
+from marketing_agent.config import RESERVED_CHANNELS, CapRule, UTMConfig, load_config
 from marketing_agent.errors import ConfigError, OnboardingError
 from marketing_agent.knowledge import NO_CLAIMS, load_knowledge
 from marketing_agent.languages import imprint_needed
@@ -39,15 +39,16 @@ from marketing_agent.onboarding.models import (
     RetentionStrategy,
 )
 from marketing_agent.onboarding.store import OnboardingStore, env_values, set_env_values
+from marketing_agent.policy import emails_a_week
 from marketing_agent.retention import BUTTON_CHANNELS, DIRECT_CHANNELS, load_retention
 from marketing_agent.season import load_season
 from marketing_agent.utm import add_utm
 from marketing_agent.web.words import (
-    KIND_COUNTS,
     PRODUCT_MESSAGES,
     count,
     full,
     join,
+    per_week,
     places,
     rhythm,
     sentence,
@@ -112,6 +113,17 @@ class _Channels:
     def called(self, name: str) -> str:
         """The channel as people know it."""
         return places({n: c.get("settings", {}).get("network", "") for n, c in self.configured.items()})(name)
+
+    def caps(self) -> list[CapRule]:
+        """A post a day on each network, and on each mailing list the rhythm its readers signed up for."""
+        rules = []
+        for name, conf in self.configured.items():
+            if apart := self.days_apart.get(name):
+                emails = max(1, len(conf["audiences"]))
+                rules.append(CapRule(channel=name, kind="email_campaign", max_items=emails, per_days=apart))
+            else:
+                rules.append(CapRule(channel=name, kind="social_post", max_items=1, per_days=1))
+        return rules
 
     def by_hand(self) -> list[str]:
         """Networks no adapter posts to: the team writes, a person puts it up."""
@@ -371,13 +383,6 @@ def _config(
     assert state.model is not None
     configured = channels.configured
     languages = profile.languages or ["en"]
-    caps: list[dict[str, Any]] = []
-    for name, channel in configured.items():
-        if channel["kind"] == "social":
-            caps.append({"channel": name, "kind": "social_post", "max_items": 1, "per_days": 1})
-        else:
-            emails = {"max_items": max(1, len(channel["audiences"])), "per_days": channels.days_apart[name]}
-            caps.append({"channel": name, "kind": "email_campaign", **emails})
     config: dict[str, Any] = {
         "project": {
             "name": profile.name or "My product",
@@ -404,7 +409,7 @@ def _config(
                 "report": "auto",
                 "retention_message": "one_tap",
             },
-            "caps": caps,
+            "caps": [rule.model_dump() for rule in channels.caps()],
             "audience_cooldown_days": min(channels.days_apart.values(), default=DAYS_APART),
             "quiet_hours": {"start": "21:00", "end": "07:00"},
         },
@@ -634,13 +639,14 @@ def _strategy_doc(plan: MarketingPlan, season: dict[str, Any], channels: _Channe
         parts.append("")
     parts += ["## Phases", ""]
     for phase in season["phases"]:
-        budget = ", ".join(count(n, *KIND_COUNTS[k]) for k, n in phase["weekly_budget"].items()) or "nothing"
+        emails = emails_a_week(channels.caps(), channels.days_apart, phase["channels"])
+        budget = sentence(per_week(phase["weekly_budget"], emails)) or "Nothing but the moments"
         parts += [
             f"### {phase['name']}: {phase['start']} to {phase['end']}",
             "",
             f"Goal: {phase['goal']}",
             f"Why: {phase['why']}",
-            f"Channels: {', '.join(phase['channels']) or 'none'}. Each week: {budget}.",
+            f"Channels: {', '.join(phase['channels']) or 'none'}. {budget}.",
             "",
         ]
     parts += ["## Dated moments", ""]

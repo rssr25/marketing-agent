@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from fnmatch import fnmatch
@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from marketing_agent.clock import ensure_utc
-from marketing_agent.config import WEEKDAYS, AppConfig
+from marketing_agent.config import WEEKDAYS, AppConfig, CapRule
 from marketing_agent.models import (
     COMMITTED_STATUSES,
     MAX_AUTONOMY,
@@ -29,6 +29,29 @@ from marketing_agent.repository import count_items
 
 OUTBOUND_KINDS = {ActionKind.EMAIL_CAMPAIGN, ActionKind.SOCIAL_POST}
 ON_TIME = timedelta(hours=1)  # up to this late, a message still goes out as planned
+
+
+def emails_a_week(
+    caps: Iterable[CapRule], lists: Iterable[str], planned: Collection[str] = ()
+) -> float | None:
+    """How many emails a week the caps leave room for on the email channels ``lists``: on those a phase plans
+    with, or on all when it names no channel. None when nothing limits them."""
+    lists, caps = list(lists), list(caps)
+    if not lists:
+        return None
+    room = 0.0
+    for name in lists:
+        if planned and name not in planned:
+            continue
+        limits = [
+            7 * cap.max_items / cap.per_days
+            for cap in caps
+            if cap.kind in (None, ActionKind.EMAIL_CAMPAIGN.value) and fnmatch(name, cap.channel)
+        ]
+        if not limits:
+            return None
+        room += min(limits)
+    return room
 
 
 @dataclass

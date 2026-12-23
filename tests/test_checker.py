@@ -226,6 +226,13 @@ def test_an_objection_has_to_quote_the_draft(make_app, quote: str, severity: Sev
     assert [i.severity for i in report.issues if i.source == "llm"] == [severity]
 
 
+def test_the_review_reads_links_without_the_tags_we_put_on_them(make_app):
+    app = make_app(reviewer([]))
+    review(app, "Join https://example.org/register?utm_source=linkedin&utm_medium=social&utm_campaign=x.")
+    [call] = [call for call in app.llm.for_role("checker").calls if call["role"] == "checker"]
+    assert call["context"]["draft"]["body"] == "Join https://example.org/register."
+
+
 def test_the_review_may_change_its_mind_and_does_not_think_aloud(make_app):
     talk = "The facts name no laptop. " * 40
     found = [objection("Win", "none", message=""), objection("a laptop", message=talk)]
