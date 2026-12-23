@@ -145,9 +145,12 @@ class Content(BaseModel):
     hashtags: list[str] = Field(default_factory=list)
     media: list[MediaRef] = Field(default_factory=list)
     recipient: str | None = None
+    picture_idea: str | None = Field(
+        default=None, description="What a picture for it could show: a note to the team, never published"
+    )
 
     def canonical_hash(self) -> str:
-        data = self.model_dump(mode="json")
+        data = self.model_dump(mode="json", exclude={"picture_idea"})
         for key in _HASHED_WHEN_SET:
             if data[key] is None:
                 del data[key]

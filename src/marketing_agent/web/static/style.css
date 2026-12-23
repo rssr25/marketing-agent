@@ -141,7 +141,10 @@ pre { white-space: pre-wrap; font: 13.5px/1.55 ui-monospace, SFMono-Regular, Men
 .by { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; line-height: 1.3; font-size: 14px; color: var(--soft); }
 .by b { color: var(--ink); font-size: 16px; }
 .by i { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--brand); color: var(--on-brand); font: 800 24px/1 var(--display); }
-.feed img { display: block; width: calc(100% + 44px); margin: 18px -22px 0; }
+.feed img, .frame { display: block; width: calc(100% + 44px); margin: 18px -22px 0; }
+.frame { box-sizing: border-box; padding: 30px 44px 32px; background: var(--glass); color: var(--soft); text-align: center; }
+.frame p { max-width: 44ch; margin: 4px auto 0; }
+.feed img + .words, .frame + .words { margin-top: 18px; }
 .inside { background-image: linear-gradient(#fff 0 0), linear-gradient(#fff 0 0), linear-gradient(#fff 0 0), linear-gradient(#fff 0 0); background-repeat: no-repeat;
   background-size: 34% 16px, 100% 1px, 22% 12px, 30% 12px; background-position: 44px 34px, 0 72px, 44px 98px, 44px 122px; padding-top: 110px; }
 .notice { background: #fff; max-width: 420px; margin-left: auto; padding: 20px 22px; box-shadow: 0 10px 34px rgb(0 0 0 / .16); }

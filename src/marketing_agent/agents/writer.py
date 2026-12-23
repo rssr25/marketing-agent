@@ -3,18 +3,27 @@ guide and any style skills (for example antialgorithm). Your own links get UTM t
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from datetime import timedelta
 
-from marketing_agent.agents.base import context_block, render_prompt
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from marketing_agent.agents.base import context_block, public_brief, render_prompt, timing
 from marketing_agent.agents.checker import MAX_HASHTAGS
 from marketing_agent.app import App
-from marketing_agent.channels.base import channel_max_length, channel_network
+from marketing_agent.channels.base import (
+    NETWORKS,
+    channel_max_length,
+    channel_network,
+    channel_takes_links,
+)
 from marketing_agent.clock import to_local
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import ConfigError
 from marketing_agent.languages import language_name
 from marketing_agent.llm import complete_json
-from marketing_agent.models import ActionKind, Content, Issue, MediaRef
+from marketing_agent.models import ActionKind, Content, Issue, ItemStatus, MediaRef
+from marketing_agent.repository import content_of
 from marketing_agent.retention import BUTTON_CHANNELS, spec_of
 from marketing_agent.skills import skills_prompt
 from marketing_agent.utm import item_tags, tag_links
@@ -31,6 +40,10 @@ CHANNEL_LABELS = {
     "push": "a push notification",
     "sms": "an SMS",
 }
+# How long a good post usually is. Where it is not listed, the length limit says enough.
+USUAL_WORDS = {"instagram": "50 to 110", "facebook": "40 to 90", "linkedin": "80 to 180"}
+# The writer sees what went out on a channel before, so that no two messages sound the same.
+EARLIER_DAYS, EARLIER_ITEMS, EARLIER_CHARS = 45, 6, 500
 
 
 class EmailDraft(BaseModel):
@@ -50,6 +63,11 @@ class SocialDraft(BaseModel):
     text: str
     hashtags: list[str] = Field(default_factory=list)
     asset_ids: list[str] = Field(default_factory=list)
+    picture_idea: str = Field(
+        default="",
+        description="what a photo or short video for this post should show, in one sentence, for the "
+        "colleague who takes it",
+    )
 
 
 class OutreachDraft(BaseModel):
@@ -83,6 +101,9 @@ class Writer:
         max_length = channel_max_length(self.app.cfg, item.channel) if conf else None
         brief = item.brief or {}
         cta_url = kb.link(brief.get("cta_link"))
+        network = channel_network(self.app.cfg, item.channel) if conf else None
+        links = conf is None or channel_takes_links(self.app.cfg, item.channel)
+        goes_out = to_local(item.scheduled_for, self.app.tz)
         audience_desc = ""
         if conf and item.audience and item.audience in conf.audiences:
             audience_desc = conf.audiences[item.audience].description
@@ -98,6 +119,9 @@ class Writer:
             "writer",
             kind=kind.value,
             kind_label=KIND_LABELS.get(kind, kind.value),
+            place=NETWORKS.get(network or "", "this channel"),
+            links=links,
+            usual_words=USUAL_WORDS.get(network or ""),
             product=kb.facts.product.name,
             org=kb.facts.organization.name,
             language=item.language,
@@ -120,14 +144,14 @@ class Writer:
             "item": {
                 "kind": kind.value,
                 "channel": item.channel,
-                "network": (channel_network(self.app.cfg, item.channel) or conf.type) if conf else None,
+                "network": (network or conf.type) if conf else None,
                 "audience": item.audience,
                 "audience_description": audience_desc,
                 "language": item.language,
-                "publish_at_local": f"{to_local(item.scheduled_for, self.app.tz):%A %d %B %Y %H:%M}",
-                "brief": brief,
-                "cta_url": cta_url,
+                "brief": public_brief(brief),
+                "cta_url": cta_url if links else None,
                 "max_length": max_length,
+                **timing(kb, goes_out),
             },
             "hashtags": kb.facts.hashtags,
         }
@@ -136,7 +160,8 @@ class Writer:
             assert isinstance(item_context, dict)
             item_context["audience_description"] = spec.audience_name
             item_context["channel"] = spec.channel  # how the product reaches the person, not the hand-off
-            for key in ("network", "publish_at_local", "max_length"):  # the product decides when, per person
+            # The product decides when, for each person.
+            for key in ("network", "goes_out", "days_seen_from_then", "max_length"):
                 item_context.pop(key)
             context["template"] = spec.model_dump(
                 mode="json", exclude={"version", "consent", "hypothesis", "metric", "holdout_percent"}
@@ -146,6 +171,7 @@ class Writer:
                 {"id": a.id, "alt": a.alt_for(item.language), "tags": a.tags}
                 for a in kb.assets_for(item.channel)
             ]
+            context["earlier_messages"] = self._earlier(item)
         if previous is not None:
             context["previous_draft"] = previous.model_dump(mode="json")
         if issues:
@@ -188,9 +214,40 @@ class Writer:
             s = complete_json(llm, system=system, user=user, schema=SocialDraft)
             tags = list(dict.fromkeys(t.strip().lstrip("#") for t in s.hashtags if t.strip()))
             content = Content(
-                body=s.text.strip(), hashtags=tags, media=self._pictures(s.asset_ids, item.language)
+                body=s.text.strip(),
+                hashtags=tags,
+                media=self._pictures(s.asset_ids, item.language),
+                picture_idea=s.picture_idea.strip() or None,
             )
         return self.tag(item, content)
+
+    def _earlier(self, item: ItemRow) -> list[dict[str, str]]:
+        """What people on the same channel got, or will have got, before this message; the newest first."""
+        with self.app.db.session() as session:
+            rows = session.scalars(
+                select(ItemRow)
+                .where(
+                    ItemRow.channel == item.channel,
+                    ItemRow.language == item.language,
+                    ItemRow.id != item.id,
+                    ItemRow.scheduled_for <= item.scheduled_for,
+                    ItemRow.scheduled_for > item.scheduled_for - timedelta(days=EARLIER_DAYS),
+                    ItemRow.status.not_in([ItemStatus.REJECTED.value, ItemStatus.CANCELLED.value]),
+                    ItemRow.content.is_not(None),
+                )
+                .order_by(ItemRow.scheduled_for.desc())
+                .limit(EARLIER_ITEMS)
+            ).all()
+            earlier = [(row.scheduled_for, content_of(row)) for row in rows]
+        return [
+            {
+                "when": f"{to_local(when, self.app.tz):%A %d %B}",
+                **({"subject": content.subject} if content.subject else {}),
+                "text": content.body[:EARLIER_CHARS],
+            }
+            for when, content in earlier
+            if content
+        ]
 
     def _pictures(self, asset_ids: list[str], language: str) -> list[MediaRef]:
         assets = (self.app.kb.asset(asset_id) for asset_id in asset_ids)

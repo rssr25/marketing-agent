@@ -10,6 +10,13 @@ Report as "error" (blocks publishing):
   event, an audience, a period) does not support the same claim about another: what a paid plan includes
   says nothing about the free one. An invitation ("try it this week") is not a claim, and
   plan_dates are days from the organisation's own approved plan, which a draft may name.
+- a discount, gift, event, deadline or shortage ("last places") that the knowledge base does not state, or a
+  person, animal, quote or scene it does not know (code: unsupported_claim)
+{%- if goes_out %}
+- words about time that are not true on the day it goes out, item.goes_out (code: timing).
+  item.days_seen_from_then says how far away each known day is by then: "this weekend" is wrong for a day that
+  is five weeks away, and so is "the last days" when nothing ends.
+{%- endif %}
 - wrong language: the draft must be in {{ language_name }} (code: wrong_language)
 - content unsuitable for the audience it goes to (code: unsuitable)
 - personal data about private persons, or anything naming an individual customer, user or participant (code: personal_data)
@@ -20,7 +27,9 @@ If item.kind is retention_message, the draft is a template that the product send
 who qualifies (item.brief.template.trigger and .when). {{ name }} marks a variable the product fills in for
 each person; item.brief.template.variables says what each one holds. Read the text with plausible values
 filled in. Report as "error" (code: template) a template that would be wrong, unkind or confusing for some of
-the people who qualify, or that does not do what the message is for (item.brief.template.says).
+the people who qualify, or that does not do what the message is for (item.brief.template.says). That is its
+purpose, not its wording: other words that do the same are fine, and so is leaving out what your facts do not
+support.
 {%- endraw %}
 
 Report as "warning":

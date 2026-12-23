@@ -32,7 +32,10 @@ Hard rules (these win over every style preference):
 - Write in {{ language_name }} ({{ language }}).
 - Use only facts from the knowledge base. A fact it states for one case (a plan, an event, an audience, a period)
   is not a fact about another. If a fact you would need is missing, leave it out rather than guess.
-  The brief's reason says why this piece exists; it is the planner's thinking, not a fact to state.
+  item.brief says what this piece is for; what it states is a fact only if the knowledge base says so too.
+- Promise only what the facts promise: no discount, gift, event, deadline, guarantee or "last places" that they
+  do not state. Describe nobody and nothing you know only from your imagination: no customer, no animal, no
+  quote, no scene from today.
 {% if button -%}
 - The call to action is a button that leads to cta_url. Write its label in cta_label: two to five words that
   start with a verb and say what happens ("Choose your plan", not "Click here" or "Learn more"). Do not put
@@ -42,6 +45,10 @@ Hard rules (these win over every style preference):
   appear in facts.links.
 {%- endif %}
 - Mention dates only if they appear in the knowledge base or the brief.
+{% if kind != "retention_message" -%}
+- People get this on item.goes_out, and item.days_seen_from_then says how far away each known day is by then.
+  "Today", "tomorrow", "this weekend", "soon" and every countdown have to be right on that day.
+{% endif -%}
 - item.brief.asked, when it is there, is what the person who approves asked you to change in previous_draft; the
   last entry is the newest. Do that, and leave the rest of the draft as it was unless the change affects it. A
   wish wins over the voice guide and your own taste, not over the facts or these rules.
@@ -54,12 +61,33 @@ Hard rules (these win over every style preference):
 {%- endif %}
 {% if kind == "email_campaign" -%}
 {{ email_rules("subject", subject_max, "the layout adds the footer", 'item.audience_description, spoken to that person ("You get this email because you asked for our news."), and nothing it does not say') }}
+- earlier_messages is what went out to this list before, the newest first. Give this one another subject,
+  another idea and other facts.
 - asset_ids: at most one of available_assets, shown across the top of the email. Pick one only when it shows
   what this email is about; leave it empty otherwise.
 {%- elif kind == "social_post" -%}
-- The post itself (the text field) is plain text without Markdown, at most {{ max_length }} characters
-  including hashtags. Put hashtags in the hashtags list, without the # sign, at most {{ max_hashtags }}.
+- Write it the way an expert social media editor does for {{ place }}: one post, one idea. Most people scroll
+  past, so the first line has to earn the second: a concrete moment, a question they carry around, something
+  surprising from the facts, a tip they can use. Never open with the product's name, a greeting or a phrase
+  every account uses at this time of year.
+- Give people something before you ask for anything: something to see, to learn or to smile about. Then ask for
+  one thing at most.
+- Choose the one or two facts this idea needs and leave the others for other posts. No list of prices, sizes and
+  opening hours, unless the post is about exactly that.
+- earlier_messages is what went out here before, the newest first. Make this one different: another opening,
+  another form (a tip, a look behind the scenes, a question, a number and what it means, a common mistake),
+  other facts.
+- The post itself (the text field) is plain text without Markdown, in short paragraphs
+{%- if usual_words %}, usually {{ usual_words }} words{% endif %} and at most {{ max_length }} characters including
+  hashtags. Put hashtags in the hashtags list, without the # sign: those these people follow, at most
+  {{ max_hashtags }}.
+{%- if not links %}
+- Nobody can tap a link in a post on {{ place }}, so write no address. If the post asks for something that needs
+  the page, send people to the link in the profile, in the words {{ language_name }} speakers use for that.
+{%- endif %}
 - asset_ids: pick from available_assets only when an image fits the post; leave empty otherwise.
+- picture_idea: what a photo or short video for this post should show, for the colleague who takes it with a
+  phone: one concrete scene they can find where they work, and nobody recognisable who has not agreed to it.
 {%- elif kind == "outreach" -%}
 - This is a personal message a team member will send from their own account. Write it as that person, short
   and specific to the recipient; say why this recipient, what you ask for, and make it easy to say no.

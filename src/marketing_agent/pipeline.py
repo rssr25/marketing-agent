@@ -145,8 +145,8 @@ class Pipeline:
         while True:
             content = self.writer.draft(item, previous=previous, issues=issues)
             report = self.checker.check(item, content)
-            if report.passed or rewrites >= max_rewrites or not all(i.fixable for i in report.errors):
-                break  # passed, out of rewrites, or blocked by something only a person can fix
+            if rewrites >= max_rewrites or not any(i.fixable for i in report.errors):
+                break  # passed, out of rewrites, or only a person can put right what is left
             previous, issues = content, report.errors + report.warnings
             rewrites += 1
 

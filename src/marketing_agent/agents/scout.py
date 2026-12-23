@@ -75,7 +75,7 @@ class Scout:
             "scout",
             product=kb.facts.product.name,
             audience=kb.facts.product.audience or "the people it is for",
-            knowledge=kb.prompt_context(include_docs=False),
+            knowledge=kb.prompt_context(docs=False),
         )
         for start in range(0, len(results), BATCH):
             batch = results[start : start + BATCH]

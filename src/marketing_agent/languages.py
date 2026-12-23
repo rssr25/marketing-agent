@@ -1,5 +1,5 @@
-"""What the system knows about languages (languages.yaml): their names, how they write months, the words at
-the foot of an email, and where the law wants an imprint in it."""
+"""What the system knows about languages (languages.yaml): their names, how they write months and weekdays,
+the words at the foot of an email, and where the law wants an imprint in it."""
 
 from __future__ import annotations
 
@@ -41,6 +41,15 @@ def right_to_left(language: str) -> bool:
 def month_numbers() -> dict[str, int]:
     """Every month name of every language, with its number."""
     return {name: i for known in LANGUAGES.values() for i, name in enumerate(known.get("months", []), 1)}
+
+
+def weekday_numbers() -> dict[str, int]:
+    """Every weekday's name in every language, with its number; Monday is 0, as in ``date.weekday``."""
+    numbers: dict[str, int] = {}
+    for known in LANGUAGES.values():
+        for i, forms in enumerate(known.get("weekdays", [])):
+            numbers |= dict.fromkeys([forms] if isinstance(forms, str) else forms, i)
+    return numbers
 
 
 def missing_words(language: str, own: Mapping[str, str]) -> list[str]:

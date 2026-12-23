@@ -469,6 +469,7 @@ def create_app(app: App, pipeline: Pipeline | None = None, *, on_timer: bool = T
             hashtags=[t.strip().lstrip("#") for t in draft.hashtags.replace(",", " ").split() if t.strip()],
             media=[asset.media(item.language) for asset in chosen if asset],
             recipient=draft.recipient.strip() or None,
+            picture_idea=before.picture_idea if before else None,
         )
 
     @web.post("/items/{item_id}/edit")

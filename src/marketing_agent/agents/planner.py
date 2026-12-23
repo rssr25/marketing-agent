@@ -400,9 +400,10 @@ class Planner:
                 end=today - timedelta(days=1),
             )
         kb = self.app.kb
+        days = [f"{today + timedelta(days=n):%Y-%m-%d %A}" for n in range((horizon_end - today).days + 1)]
         context = {
-            "today": today.isoformat(),
-            "horizon": {"start": today.isoformat(), "end": horizon_end.isoformat()},
+            "today": days[0],
+            "horizon": days,
             "timezone": self.cfg.project.timezone,
             "languages": self.cfg.project.languages,
             "product": kb.facts.product.name,
@@ -420,7 +421,7 @@ class Planner:
             result=metric_name(self.cfg.signals.conversion_metric),
             org=kb.facts.organization.name,
             timezone=self.cfg.project.timezone,
-            knowledge=kb.prompt_context(include_docs=False),
+            knowledge=kb.prompt_context(internal=True),
         )
         plan = complete_json(
             self.app.llm.for_role("planner"), system=system, user=context_block(context), schema=PlanOutput

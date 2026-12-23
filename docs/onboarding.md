@@ -25,9 +25,11 @@ the team works while you go on: it drafts the plan, for example, while you choos
 wait says what for, and moves on by itself.
 
 1. **Product.** Tell it about the product in your own words, and give it what else there is:
-   - **Its website:** the start page and up to eleven more pages of the same site. robots.txt is respected. The
-     start page also shows how you look: colours, font and logo. A site that builds its pages with JavaScript
-     gives only its description; the code or a document says more then.
+   - **Its website:** the start page and up to eleven more pages of the same site: first those that say what the
+     product is, what it costs, how it works and who is behind it, last the blog and pages in another language.
+     If the product is one of several things on a larger site, give the address of its own part, and the pages
+     there come first. robots.txt is respected. The start page also shows how you look: colours, font and logo. A
+     site that builds its pages with JavaScript gives only its description; the code or a document says more then.
    - **Documents:** PDF, DOCX, Markdown, HTML or plain text, up to 25 MB each. Scanned PDFs need text
      recognition first. A document with more than five email addresses is refused as data about people.
    - **Its code**, if it is software: a local folder or a git address (https, ssh, `git@host:path`). Cloning a
@@ -44,7 +46,8 @@ wait says what for, and moves on by itself.
    tried first, then saved in `my-product/.env`, readable only by you. "Change" at the top of each page leads back
    here.
 2. **Questions.** First it says what it understood: what people get from the product, who it is for, what you want
-   to reach, and which facts it may use in texts. Correct what is wrong. Then come at most eight questions, one
+   to reach, by which number it sees whether marketing works (sign-ups, orders, bookings), and which facts it may
+   use in texts. Correct what is wrong. Then come at most eight questions, one
    at a time, the most important first, each with the reason it matters. "I do not know" is an answer, and "That
    is enough questions" ends them. Your answers can raise new questions, once. You can add or correct something at
    any time later; a plan that exists then changes with it.

@@ -66,7 +66,7 @@ class FakeProvider(LLMProvider):
     def _planner(self, ctx: dict[str, Any]) -> dict[str, Any]:
         actions: list[dict[str, Any]] = []
         budget = ctx.get("budget_remaining", {})
-        today = date.fromisoformat(ctx.get("today", date.today().isoformat()))
+        today = date.fromisoformat(ctx.get("today", date.today().isoformat())[:10])  # "2027-03-02 Tuesday"
         language = (ctx.get("languages") or ["en"])[0]
         product = ctx.get("product", "our product")
         allowed = set(ctx.get("phase", {}).get("channels") or [])
@@ -286,7 +286,7 @@ class FakeProvider(LLMProvider):
 
     def _onboarding_plan(self, ctx: dict[str, Any]) -> dict[str, Any]:
         profile = ctx.get("profile", {})
-        today = date.fromisoformat(ctx.get("today", date.today().isoformat()))
+        today = date.fromisoformat(ctx.get("today", date.today().isoformat())[:10])  # "2027-03-02 Tuesday"
         audience = next(iter(a["key"] for a in profile.get("audiences", [])), "users")
         name = profile.get("name") or "the product"
         link = next(iter(profile.get("links", {})), None)

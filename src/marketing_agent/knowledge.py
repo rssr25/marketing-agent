@@ -7,10 +7,12 @@ Layout of the knowledge directory::
     faq.md            optional
     claims.md         optional list of approved claims
     assets.yaml       optional media library (images people made once, agents reuse)
-    docs/*.md         optional extra context, included in full up to a size limit
+    docs/*.md         optional: more about the product and its audiences; texts may state what they say
+    internal/*.md     optional: goals, numbers of the business, the marketing plan; only the planner reads it
 
-People own these files (ideally in git). Agents never write to them. When a person confirms on the dashboard
-that a statement is true, :func:`add_claim` puts it into claims.md.
+Each of these documents is included in full up to a size limit. People own these files (ideally in git).
+Agents never write to them. When a person confirms on the dashboard that a statement is true,
+:func:`add_claim` puts it into claims.md.
 """
 
 from __future__ import annotations
@@ -104,6 +106,7 @@ class KnowledgeBase:
     claims: str = ""
     assets: list[Asset] = field(default_factory=list)
     docs: dict[str, str] = field(default_factory=dict)
+    internal: dict[str, str] = field(default_factory=dict)  # for planning only, see prompt_context
 
     # ------------------------------------------------------------------ queries
 
@@ -141,16 +144,19 @@ class KnowledgeBase:
     def facts_yaml(self) -> str:
         return yaml.safe_dump(self.facts.model_dump(mode="json"), sort_keys=False, allow_unicode=True)
 
-    def prompt_context(self, *, include_docs: bool = True) -> str:
-        """Everything an agent should know, as one delimited block of reference text."""
+    def prompt_context(self, *, docs: bool = True, internal: bool = False) -> str:
+        """What an agent should know, as one delimited block of reference text. ``internal`` is for those who
+        plan: goals, numbers of the business, where people stop. Who writes or checks a text never gets it, so
+        that it neither ends up in public nor passes as a fact."""
         parts = ["<facts>", self.facts_yaml().strip(), "</facts>"]
         if self.claims:
             parts += ["<approved_claims>", self.claims.strip(), "</approved_claims>"]
         if self.faq:
             parts += ["<faq>", self.faq.strip(), "</faq>"]
-        if include_docs:
-            for name, text in sorted(self.docs.items()):
-                parts += [f'<doc name="{name}">', text.strip(), "</doc>"]
+        for name, text in sorted(self.docs.items()) if docs else []:
+            parts += [f'<doc name="{name}">', text.strip(), "</doc>"]
+        for name, text in sorted(self.internal.items()) if internal else []:
+            parts += [f'<internal name="{name}">', text.strip(), "</internal>"]
         return "\n".join(parts)
 
 
@@ -161,6 +167,10 @@ def _read_text(path: Path) -> str:
     if len(text) > MAX_DOC_CHARS:
         text = text[:MAX_DOC_CHARS] + f"\n\n[... truncated, {len(text) - MAX_DOC_CHARS} more characters]"
     return text
+
+
+def _read_docs(folder: Path) -> dict[str, str]:
+    return {p.stem: _read_text(p) for p in sorted(folder.glob("*.md"))} if folder.is_dir() else {}
 
 
 def load_knowledge(root: Path) -> KnowledgeBase:
@@ -196,12 +206,6 @@ def load_knowledge(root: Path) -> KnowledgeBase:
         if len(ids) != len(set(ids)):
             raise ConfigError(f"duplicate asset ids in {assets_file}")
 
-    docs = (
-        {p.stem: _read_text(p) for p in sorted((root / "docs").glob("*.md"))}
-        if (root / "docs").is_dir()
-        else {}
-    )
-
     return KnowledgeBase(
         root=root,
         facts=facts,
@@ -209,7 +213,8 @@ def load_knowledge(root: Path) -> KnowledgeBase:
         faq=_read_text(root / "faq.md"),
         claims=_read_text(root / "claims.md"),
         assets=assets,
-        docs=docs,
+        docs=_read_docs(root / "docs"),
+        internal=_read_docs(root / "internal"),
     )
 
 

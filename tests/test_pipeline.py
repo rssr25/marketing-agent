@@ -190,6 +190,43 @@ def test_failed_checks_end_in_needs_attention(make_app):
         assert {"placeholder", "unknown_link"} <= {i["code"] for i in row.check_report["issues"]}
 
 
+def test_the_text_is_put_right_before_a_person_has_to_help(make_app):
+    """The missing picture is for a person, the claim is not: they should find only the first."""
+    claim = {"code": "unsupported_claim", "severity": "error", "message": "no such prize"}
+    app = make_app(
+        {
+            "channels": {
+                "insta": {
+                    "kind": "social",
+                    "type": "console",
+                    "language": "en",
+                    "settings": {"network": "instagram"},
+                }
+            },
+            "llm": {
+                "providers": {
+                    "offline": {
+                        "type": "fake",
+                        "options": {
+                            "responses": {
+                                "writer": [json.dumps({"text": t}) for t in ("Win a car", "Write invoices")],
+                                "checker": [json.dumps({"issues": i}) for i in ([claim], [])],
+                            }
+                        },
+                    }
+                }
+            },
+        }
+    )
+    item_id = add_item(app, channel="insta", status=ItemStatus.PLANNED, when=T0 + timedelta(days=1))
+    assert Pipeline(app).prepare_one(item_id) == ItemStatus.NEEDS_ATTENTION
+    with app.db.session() as session:
+        row = get_item(session, item_id)
+        assert row.rewrite_count == 1
+        assert row.content["body"] == "Write invoices"
+        assert [i["code"] for i in row.check_report["issues"]] == ["media_required"]
+
+
 def test_a_problem_only_a_person_can_fix_is_not_rewritten(app):
     app.kb.facts.organization.imprint_url = None
     item_id = add_item(

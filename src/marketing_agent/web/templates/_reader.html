@@ -1,4 +1,5 @@
 {# The message as its reader sees it. Takes `pic` (a Picture) and `card`. #}
+{% macro pictures(content) %}{% for m in content.media %}<img src="{{ m.url }}" alt="{{ m.alt }}">{% else %}{% if content.picture_idea %}<div class="frame"><b>No picture yet</b><p>It could show this: {{ content.picture_idea }}</p></div>{% endif %}{% endfor %}{% endmacro %}
 {% if pic.view == 'none' %}
 <div class="window blank"><p>Not written yet. The writer takes it up on its next turn.</p></div>
 {% elif pic.view == 'email' %}
@@ -17,8 +18,9 @@
     {% if pic.limit %}<span class="count{{ ' over' if pic.text | length > pic.limit }}">{{ '{:,}'.format(pic.text | length) }} of {{ '{:,}'.format(pic.limit) }} characters</span>{% endif %}</div>
   <div class="stage"><div class="feed">
     <div class="by"><i aria-hidden="true">{{ pic.sender[:1] | upper }}</i><span><b>{{ pic.sender }}</b><br>{{ card.when }}</span></div>
+    {% if pic.picture_first %}{{ pictures(pic.content) }}{% endif %}
     <p class="words">{{ pic.text | post }}</p>
-    {% for m in pic.content.media %}<img src="{{ m.url }}" alt="{{ m.alt }}">{% endfor %}
+    {% if not pic.picture_first %}{{ pictures(pic.content) }}{% endif %}
   </div></div>
 </div>
 {% elif pic.view == 'app' %}

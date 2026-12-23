@@ -18,7 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from marketing_agent.app import App
-from marketing_agent.channels.base import channel_max_length
+from marketing_agent.channels.base import channel_max_length, channel_needs_media
 from marketing_agent.clock import local_to_utc, to_local
 from marketing_agent.db import AuditRow, CandidateRow, ItemRow, JobRunRow, ReportRow
 from marketing_agent.languages import language_name
@@ -39,7 +39,7 @@ GOING = (ItemStatus.SCHEDULED, ItemStatus.PUBLISHING)
 # Rules whose objection ends when someone confirms that a date or a link is right.
 DOUBTS = frozenset({"unknown_date", "unknown_link"})
 # What the model review reports that no fact can settle.
-NO_DOUBTS = frozenset({"wrong_language", "unsuitable", "personal_data", "template", "style"})
+NO_DOUBTS = frozenset({"wrong_language", "unsuitable", "personal_data", "template", "timing", "style"})
 NEXT_STEPS_FILE = "NEXT-STEPS.md"
 
 
@@ -74,6 +74,7 @@ class Picture:
     text: str = ""
     limit: int | None = None
     place: str = ""
+    picture_first: bool = False  # a post that is a picture with words below it
 
 
 @dataclass
@@ -253,6 +254,7 @@ class Views:
             out.view = "post"
             if item.channel in self.cfg.channels:
                 out.limit = channel_max_length(self.cfg, item.channel)
+                out.picture_first = channel_needs_media(self.cfg, item.channel)
         out.content = content
         out.text = content.social_text() if out.view == "post" else content.body
         if out.view == "email":

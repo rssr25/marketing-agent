@@ -108,6 +108,8 @@ NETWORK_MAX_LENGTH: dict[str, int] = {
 }
 # Networks that take no post without an image.
 NETWORKS_NEEDING_MEDIA = frozenset({"instagram"})
+# Networks where nobody can tap a link in a post: the way to the page is the link in the profile.
+NETWORKS_WITHOUT_LINKS = frozenset({"instagram", "tiktok"})
 
 
 def network_name(value: Any) -> str | None:
@@ -204,3 +206,7 @@ def channel_network(cfg: AppConfig, name: str) -> str | None:
 
 def channel_needs_media(cfg: AppConfig, name: str) -> bool:
     return channel_network(cfg, name) in NETWORKS_NEEDING_MEDIA
+
+
+def channel_takes_links(cfg: AppConfig, name: str) -> bool:
+    return channel_network(cfg, name) not in NETWORKS_WITHOUT_LINKS

@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from marketing_agent.agents.checker import Checker, extract_dates
+from marketing_agent.agents.checker import Checker
 from marketing_agent.channels.base import channel_max_length, channel_network
 from marketing_agent.knowledge import Asset
 from marketing_agent.models import ActionKind, Content, MediaRef, Severity
@@ -13,7 +13,6 @@ from marketing_agent.repository import get_item
 from marketing_agent.season import Moment
 from tests.conftest import add_item
 
-REF = date(2027, 3, 2)
 ISSUE = json.dumps(
     {"issues": [{"code": "unsupported_claim", "severity": "error", "message": "prize not in facts"}]}
 )
@@ -30,44 +29,6 @@ def check(app, content: Content, **kw):
     return Checker(app).check(item, content, use_llm=False, verify_links=False)
 
 
-def test_extract_dates_many_formats():
-    text = (
-        "Start 2027-12-01, Frist 24.12.2027, kurz 3.12., am 1. Dezember, on December 5th, 2027, "
-        "on 6 December, em 7 de dezembro de 2027. Version 1.5 and 10.30 Uhr are not dates."
-    )
-    found = {d for _, d in extract_dates(text, REF)}
-    assert found == {date(2027, 12, d) for d in (1, 24, 3, 5, 6, 7)} | {date(2027, 12, 1)}
-
-
-@pytest.mark.parametrize(
-    ("text", "day"),
-    [
-        ("Rendez-vous le 6 décembre 2027.", date(2027, 12, 6)),
-        ("Ci vediamo il 6 dicembre 2027.", date(2027, 12, 6)),
-        ("Tot 6 december 2027.", date(2027, 12, 6)),
-        ("Do zobaczenia 6 grudnia 2027.", date(2027, 12, 6)),
-        ("6 Eylül 2027 tarihinde.", date(2027, 9, 6)),
-        ("Nähdään 6. joulukuuta 2027.", date(2027, 12, 6)),
-        ("Offer ends 12/24/2027.", date(2027, 12, 24)),
-        ("Offre valable jusqu'au 24/12/2027.", date(2027, 12, 24)),
-    ],
-)
-def test_dates_are_found_in_many_languages(text, day):
-    assert [d for _, d in extract_dates(text, REF)] == [day]
-
-
-def test_a_date_that_reads_two_ways_counts_as_known_when_one_of_them_is(app):
-    app.kb.facts.dates["fair"] = date(2027, 6, 5)
-    for phrase in ("05/06/2027", "06/05/2027"):
-        assert "unknown_date" not in codes(check(app, Content(body=f"See you on {phrase}.")))
-    assert "unknown_date" in codes(check(app, Content(body="See you on 07/05/2027.")))
-    assert extract_dates("Open 24/7, about 1/2 off", REF) == []
-
-
-def test_year_inferred_near_reference():
-    assert extract_dates("am 2. Januar", date(2027, 12, 20))[0][1] == date(2028, 1, 2)
-
-
 def test_clean_post_passes(app):
     report = check(app, Content(body="Write your first invoice: https://example.org/signup?utm_source=x"))
     assert report.passed, report.issues
@@ -81,6 +42,27 @@ def test_unknown_link_is_an_error(app):
 
 def test_placeholder_is_an_error(app):
     assert "placeholder" in codes(check(app, Content(body="Join us on [insert date] TODO")))
+
+
+def test_everything_in_spanish_is_no_placeholder(app):
+    assert "placeholder" not in codes(check(app, Content(body="Para quienes ya lo tienen todo.")))
+    assert "placeholder" in codes(check(app, Content(body="Ver la agenda: TODO")))
+
+
+def test_a_date_beside_the_wrong_weekday_is_an_error(app):
+    app.kb.facts.dates["fair"] = date(2027, 6, 5)
+    report = check(app, Content(body="See you on Sunday, 5 June 2027."))
+    (issue,) = [i for i in report.errors if i.code == "wrong_weekday"]
+    assert issue.message == ("It says 'Sunday, 5 June 2027', but 5 June 2027 is a Saturday.")
+    assert issue.fixable
+    assert check(app, Content(body="See you on Saturday, 5 June 2027.")).passed
+
+
+def test_a_date_that_reads_two_ways_counts_as_known_when_one_of_them_is(app):
+    app.kb.facts.dates["fair"] = date(2027, 6, 5)
+    for phrase in ("05/06/2027", "06/05/2027"):
+        assert "unknown_date" not in codes(check(app, Content(body=f"See you on {phrase}.")))
+    assert "unknown_date" in codes(check(app, Content(body="See you on 07/05/2027.")))
 
 
 def test_unknown_date_is_an_error(app):
@@ -274,6 +256,19 @@ def test_other_networks_need_no_image(make_app, type_, settings):
     app = social(make_app, type_, settings)
     assert channel_network(app.cfg, "social") != "instagram"
     assert "media_required" not in codes(check(app, Content(body="Door 1 is open"), channel="social"))
+
+
+def test_a_link_nobody_can_tap_is_an_error(make_app):
+    app = social(make_app, "console", {"network": "instagram"})
+    image = MediaRef(url="https://example.org/door-1.png", alt="Door 1")
+    report = check(app, Content(body="See https://example.org/signup", media=[image]), channel="social")
+    (issue,) = report.errors
+    assert issue.code == "dead_link"
+    assert issue.message == (
+        "Nobody can tap a link in a post on Instagram. Take https://example.org/signup out and send people "
+        "to the link in your profile."
+    )
+    assert check(app, Content(body="Link in bio", media=[image]), channel="social").passed
 
 
 def test_a_missing_image_is_rewritten_when_the_library_has_one(make_app):

@@ -6,21 +6,28 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import defaultdict
 from collections.abc import Callable
-from datetime import date
 from typing import Literal
 
 import httpx
 from pydantic import BaseModel, Field
 
-from marketing_agent.agents.base import context_block, render_prompt
+from marketing_agent.agents.base import context_block, public_brief, render_prompt, timing
 from marketing_agent.app import App
-from marketing_agent.channels.base import NETWORKS, channel_max_length, channel_needs_media, channel_network
+from marketing_agent.channels.base import (
+    NETWORKS,
+    channel_max_length,
+    channel_needs_media,
+    channel_network,
+    channel_takes_links,
+)
 from marketing_agent.clock import to_local
+from marketing_agent.dates import extract_dates, wrong_weekdays
 from marketing_agent.db import ItemRow
 from marketing_agent.errors import LLMError
 from marketing_agent.http import USER_AGENT
-from marketing_agent.languages import footer_words, imprint_needed, language_name, month_numbers
+from marketing_agent.languages import footer_words, imprint_needed, language_name
 from marketing_agent.llm import complete_json
 from marketing_agent.models import ActionKind, CheckReport, Content, Issue, Severity
 from marketing_agent.retention import DIRECT_CHANNELS, VARIABLE, TemplateSpec, fill, spec_of, used_variables
@@ -28,28 +35,9 @@ from marketing_agent.utm import domain_matches, find_urls, host_of, strip_utm
 
 log = logging.getLogger(__name__)
 
-MONTHS = month_numbers() | {"jän": 1, "jänner": 1, "maerz": 3, "marco": 3, "sept": 9}
-for _abbreviations in (
-    "jan feb mar apr may jun jul aug sep oct nov dec",
-    "jan feb mär apr mai jun jul aug sep okt nov dez",
-):
-    for _i, _name in enumerate(_abbreviations.split(), 1):
-        MONTHS.setdefault(_name, _i)
-
-_MONTH_ALT = "|".join(sorted((re.escape(m) for m in MONTHS), key=len, reverse=True))
-_ISO = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
-_DOTTED = re.compile(r"(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{4}|\d{2})?(?![\d])")
-# 24/12/2027 in most of the world, 12/24/2027 in the USA. Without the year it could be 24/7.
-_SLASHED = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(\d{4})(?![\d/])")
-_DAY_MONTH = re.compile(
-    rf"(?<!\d)(\d{{1,2}})\.?\s*(?:de\s+)?({_MONTH_ALT})\b\.?(?:\s+(?:de\s+)?(\d{{4}}))?", re.IGNORECASE
-)
-_MONTH_DAY = re.compile(
-    rf"\b({_MONTH_ALT})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?:,?\s+(\d{{4}}))?", re.IGNORECASE
-)
-
+# "todo" in small letters is everything in Spanish and Portuguese.
 _PLACEHOLDER = re.compile(
-    r"\b(TODO|TBD|TBA|FIXME|XXX|lorem ipsum)\b|\[(insert|your|link|name)[^\]]*\]|\{\{|\}\}", re.IGNORECASE
+    r"\b(?:TODO|TBD|TBA|FIXME|XXX)\b|\b(?i:lorem ipsum)\b|\[(?i:insert|your|link|name)[^\]]*\]|\{\{|\}\}"
 )
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 _PHONE = re.compile(r"(?<!\w)(?:\+|00)\d[\d\s/().-]{7,}\d")
@@ -99,66 +87,6 @@ class ReviewOutput(BaseModel):
     issues: list[LLMIssue] = Field(default_factory=list)
 
 
-def _infer_year(month: int, day: int, ref: date) -> date | None:
-    """Dates without a year usually point ahead (an upcoming event) or slightly back (a thank-you)."""
-    try:
-        candidate = date(ref.year, month, day)
-    except ValueError:
-        return None
-    try:
-        if (ref - candidate).days > 60:
-            candidate = candidate.replace(year=ref.year + 1)
-        elif (candidate - ref).days > 300:
-            candidate = candidate.replace(year=ref.year - 1)
-    except ValueError:  # 29 February
-        return None
-    return candidate
-
-
-def _make_date(year: str | None, month: int, day: int, ref: date) -> date | None:
-    if year:
-        y = int(year)
-        if y < 100:
-            y += 2000
-        try:
-            return date(y, month, day)
-        except ValueError:
-            return None
-    return _infer_year(month, day, ref)
-
-
-def extract_dates(text: str, ref: date) -> list[tuple[str, date]]:
-    """Find dates written as 2027-12-01, 01.12.2027, 1.12., 1. Dezember, December 1st, 1 de dezembro, ...
-    A date that can be read in two ways, as 5/6/2027, is there twice."""
-    found: list[tuple[str, date]] = []
-    taken: list[tuple[int, int]] = []
-
-    def add(match: re.Match[str], *readings: date | None) -> None:
-        values = [value for value in readings if value is not None]
-        if not values or any(s <= match.start() < e for s, e in taken):
-            return
-        taken.append((match.start(), match.end()))
-        found.extend((match.group(0).strip(), value) for value in dict.fromkeys(values))
-
-    for m in _ISO.finditer(text):
-        try:
-            add(m, date(int(m.group(1)), int(m.group(2)), int(m.group(3))))
-        except ValueError:
-            continue
-    for m in _SLASHED.finditer(text):
-        one, other, year = int(m.group(1)), int(m.group(2)), m.group(3)
-        add(m, _make_date(year, other, one, ref), _make_date(year, one, other, ref))
-    for m in _DAY_MONTH.finditer(text):
-        add(m, _make_date(m.group(3), MONTHS[m.group(2).lower()], int(m.group(1)), ref))
-    for m in _MONTH_DAY.finditer(text):
-        add(m, _make_date(m.group(3), MONTHS[m.group(1).lower()], int(m.group(2)), ref))
-    for m in _DOTTED.finditer(text):
-        day, month = int(m.group(1)), int(m.group(2))
-        if 1 <= month <= 12:
-            add(m, _make_date(m.group(3), month, day, ref))
-    return found
-
-
 class Checker:
     def __init__(self, app: App) -> None:
         self.app = app
@@ -179,7 +107,8 @@ class Checker:
             item, content, verify_links=self.cfg.checks.verify_links if verify_links is None else verify_links
         )
         run_llm = self.cfg.checks.llm_review if use_llm is None else use_llm
-        if run_llm and not any(i.severity == Severity.ERROR for i in issues):
+        # Not while the writer has to change it anyway. What only a person can put right does not wait for it.
+        if run_llm and not any(i.severity == Severity.ERROR and i.fixable for i in issues):
             issues += self.llm_review(item, content)
         return CheckReport(
             issues=issues, checked_at=self.app.clock.now(), content_hash=content.canonical_hash()
@@ -269,7 +198,14 @@ class Checker:
         allowed = [d.lower() for d in self.cfg.checks.allowed_link_domains]
         known = {strip_utm(u).rstrip("/") for u in self.app.kb.known_urls()}
         urls = sorted(set(find_urls(full_text)) | ({content.cta_url} if content.cta_url else set()))
-        for url in urls:
+        links = item.channel not in self.cfg.channels or channel_takes_links(self.cfg, item.channel)
+        if urls and not links:
+            err(
+                "dead_link",
+                f"Nobody can tap a link in a post on {place}. Take {urls[0]} out and send people to the link "
+                "in your profile.",
+            )
+        for url in urls if links else []:
             bare = strip_utm(url).rstrip("/")
             if not (domain_matches(host_of(url), allowed) or bare in known):
                 err(
@@ -284,7 +220,7 @@ class Checker:
                 if problem:
                     issues.append(problem)
         cta = self.app.kb.link((item.brief or {}).get("cta_link"))
-        if cta and strip_utm(cta).rstrip("/") not in {strip_utm(u).rstrip("/") for u in urls}:
+        if cta and links and strip_utm(cta).rstrip("/") not in {strip_utm(u).rstrip("/") for u in urls}:
             warn("cta_missing", f"The link it should lead to is missing: {cta}")
         if content.cta_url and not (content.cta_label or "").strip():
             warn(
@@ -301,9 +237,9 @@ class Checker:
         ref = to_local(item.scheduled_for, self.app.tz).date()
         allowed_dates = self.app.kb.known_dates() | {m.date for m in self.app.season.moments} | {ref}
         allowed_dates |= {value for _, value in extract_dates(self.app.kb.prose(), ref)}
-        readings: dict[str, list[date]] = {}
+        readings = defaultdict(list)
         for phrase, value in extract_dates(full_text, ref):
-            readings.setdefault(phrase, []).append(value)
+            readings[phrase].append(value)
         for phrase, values in readings.items():
             if not allowed_dates.intersection(values):
                 value = values[0]
@@ -313,6 +249,9 @@ class Checker:
                     warn("unknown_date", message)
                 else:
                     err("unknown_date", message)
+
+        for phrase, value in wrong_weekdays(full_text, ref):
+            err("wrong_weekday", f"It says {phrase!r}, but {value.day} {value:%B %Y} is a {value:%A}.")
 
         # Personal data in public posts and in templates that go to many people.
         if kind in (ActionKind.SOCIAL_POST, ActionKind.RETENTION_MESSAGE):
@@ -436,6 +375,7 @@ class Checker:
     def llm_review(self, item: ItemRow, content: Content) -> list[Issue]:
         system = render_prompt(
             "checker",
+            goes_out=item.kind != ActionKind.RETENTION_MESSAGE.value,
             product=self.app.kb.facts.product.name,
             language_name=language_name(item.language),
             voice=self.app.kb.voice_for(item.language),
@@ -445,6 +385,8 @@ class Checker:
         conf = self.cfg.channels.get(item.channel)
         if conf and item.audience and item.audience in conf.audiences:
             audience_desc = conf.audiences[item.audience].description
+        template = item.kind == ActionKind.RETENTION_MESSAGE.value  # goes out on many days
+        when = {} if template else timing(self.app.kb, to_local(item.scheduled_for, self.app.tz))
         user = context_block(
             {
                 "item": {
@@ -453,10 +395,11 @@ class Checker:
                     "audience": item.audience,
                     "audience_description": audience_desc,
                     "language": item.language,
-                    "brief": item.brief,
+                    "brief": public_brief(item.brief),
+                    **when,
                 },
                 "plan_dates": {m.date.isoformat(): m.title for m in self.app.season.moments},
-                "draft": content.model_dump(mode="json"),
+                "draft": content.model_dump(mode="json", exclude={"picture_idea"}),
             }
         )
         try:

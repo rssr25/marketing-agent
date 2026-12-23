@@ -1,5 +1,7 @@
 # What the system knows about languages. The agents write in any language; these are the words around them.
 # months: as they stand in a date, for the check that a draft names no date that is not in your facts.
+# weekdays: from Monday on, for the check that the weekday beside a date is right; in brackets, all forms a
+# name takes there.
 # footer: the foot of every email and the page behind its unsubscribe link (stop, stop_text, stopped,
 # stopped_text). {name} is the product. A project adds a language, or its own words for one of these, under
 # brand.footer in config.yaml.
@@ -7,6 +9,7 @@
 en:
   name: English
   months: [january, february, march, april, may, june, july, august, september, october, november, december]
+  weekdays: [monday, tuesday, wednesday, thursday, friday, saturday, sunday]
   footer:
     unsubscribe: Unsubscribe
     imprint: Legal notice
@@ -20,6 +23,7 @@ en:
 de:
   name: German
   months: [januar, februar, märz, april, mai, juni, juli, august, september, oktober, november, dezember]
+  weekdays: [montag, dienstag, mittwoch, donnerstag, freitag, [samstag, sonnabend], sonntag]
   footer:
     unsubscribe: Abmelden
     imprint: Impressum
@@ -33,6 +37,7 @@ de:
 fr:
   name: French
   months: [janvier, février, mars, avril, mai, juin, juillet, août, septembre, octobre, novembre, décembre]
+  weekdays: [lundi, mardi, mercredi, jeudi, vendredi, samedi, dimanche]
   footer:
     unsubscribe: Se désabonner
     imprint: Mentions légales
@@ -47,6 +52,7 @@ es:
   name: Spanish
   months: [enero, febrero, marzo, abril, mayo, junio, julio, agosto, septiembre, octubre, noviembre,
     diciembre]
+  weekdays: [lunes, martes, miércoles, jueves, viernes, sábado, domingo]
   footer:
     unsubscribe: Darse de baja
     imprint: Aviso legal
@@ -61,6 +67,7 @@ pt:
   name: Portuguese
   months: [janeiro, fevereiro, março, abril, maio, junho, julho, agosto, setembro, outubro, novembro,
     dezembro]
+  weekdays: [segunda-feira, terça-feira, quarta-feira, quinta-feira, sexta-feira, sábado, domingo]
   footer:
     unsubscribe: Cancelar subscrição
     imprint: Informação legal
@@ -75,6 +82,7 @@ it:
   name: Italian
   months: [gennaio, febbraio, marzo, aprile, maggio, giugno, luglio, agosto, settembre, ottobre, novembre,
     dicembre]
+  weekdays: [lunedì, martedì, mercoledì, giovedì, venerdì, sabato, domenica]
   footer:
     unsubscribe: Annulla l'iscrizione
     imprint: Note legali
@@ -89,6 +97,7 @@ nl:
   name: Dutch
   months: [januari, februari, maart, april, mei, juni, juli, augustus, september, oktober, november,
     december]
+  weekdays: [maandag, dinsdag, woensdag, donderdag, vrijdag, zaterdag, zondag]
   footer:
     unsubscribe: Afmelden
     imprint: Colofon
@@ -103,6 +112,7 @@ pl:
   name: Polish
   months: [stycznia, lutego, marca, kwietnia, maja, czerwca, lipca, sierpnia, września, października,
     listopada, grudnia]
+  weekdays: [poniedziałek, wtorek, [środa, środę], czwartek, piątek, [sobota, sobotę], [niedziela, niedzielę]]
   footer:
     unsubscribe: Wypisz się
     imprint: Informacje prawne
@@ -116,6 +126,7 @@ pl:
 tr:
   name: Turkish
   months: [ocak, şubat, mart, nisan, mayıs, haziran, temmuz, ağustos, eylül, ekim, kasım, aralık]
+  weekdays: [pazartesi, salı, çarşamba, perşembe, cuma, cumartesi, pazar]
   footer:
     unsubscribe: Abonelikten çık
     imprint: Yasal bilgiler
@@ -129,6 +140,8 @@ tr:
 sv:
   name: Swedish
   months: [januari, februari, mars, april, maj, juni, juli, augusti, september, oktober, november, december]
+  weekdays: [[måndag, måndagen], [tisdag, tisdagen], [onsdag, onsdagen], [torsdag, torsdagen],
+    [fredag, fredagen], [lördag, lördagen], [söndag, söndagen]]
   footer:
     unsubscribe: Avsluta prenumerationen
     imprint: Juridisk information
@@ -142,6 +155,7 @@ sv:
 da:
   name: Danish
   months: [januar, februar, marts, april, maj, juni, juli, august, september, oktober, november, december]
+  weekdays: [mandag, tirsdag, onsdag, torsdag, fredag, lørdag, søndag]
   footer:
     unsubscribe: Afmeld
     imprint: Juridiske oplysninger
@@ -155,6 +169,7 @@ da:
 nb:
   name: Norwegian
   months: [januar, februar, mars, april, mai, juni, juli, august, september, oktober, november, desember]
+  weekdays: [mandag, tirsdag, onsdag, torsdag, fredag, lørdag, søndag]
   footer:
     unsubscribe: Meld deg av
     imprint: Juridisk informasjon
@@ -169,6 +184,8 @@ fi:
   name: Finnish
   months: [tammikuuta, helmikuuta, maaliskuuta, huhtikuuta, toukokuuta, kesäkuuta, heinäkuuta, elokuuta,
     syyskuuta, lokakuuta, marraskuuta, joulukuuta]
+  weekdays: [[maanantai, maanantaina], [tiistai, tiistaina], [keskiviikko, keskiviikkona],
+    [torstai, torstaina], [perjantai, perjantaina], [lauantai, lauantaina], [sunnuntai, sunnuntaina]]
   footer:
     unsubscribe: Peruuta tilaus
     imprint: Oikeudelliset tiedot
@@ -182,6 +199,7 @@ fi:
 cs:
   name: Czech
   months: [ledna, února, března, dubna, května, června, července, srpna, září, října, listopadu, prosince]
+  weekdays: [pondělí, úterý, [středa, středu], čtvrtek, pátek, [sobota, sobotu], [neděle, neděli]]
   footer:
     unsubscribe: Odhlásit odběr
     imprint: Právní informace
